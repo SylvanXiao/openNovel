@@ -1,0 +1,375 @@
+@import "tailwindcss";
+
+:root {
+  /* 默认使用极简主题 */
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #f8fafc;
+  --card-foreground: #0f172a;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #475569;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #3b82f6;
+  --accent-foreground: #ffffff;
+  --border: #e2e8f0;
+  --ring: #3b82f6;
+}
+
+/* 赛博朋克主题 */
+[data-theme="cyberpunk"] {
+  --background: #0a0a0f;
+  --foreground: #e2e8f0;
+  --card: #1a1a2e;
+  --card-foreground: #e2e8f0;
+  --primary: #00f5ff;
+  --primary-foreground: #0a0a0f;
+  --secondary: #16213e;
+  --secondary-foreground: #a5b4fc;
+  --muted: #1e1e3f;
+  --muted-foreground: #94a3b8;
+  --accent: #ff00ff;
+  --accent-foreground: #ffffff;
+  --border: #2d2d5a;
+  --ring: #00f5ff;
+}
+
+/* 书本主题 */
+[data-theme="book"] {
+  --background: #faf8f5;
+  --foreground: #2d2a26;
+  --card: #fffef9;
+  --card-foreground: #2d2a26;
+  --primary: #8b4513;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f0e6;
+  --secondary-foreground: #5c4d3c;
+  --muted: #f0e8d8;
+  --muted-foreground: #8b7355;
+  --accent: #d4a574;
+  --accent-foreground: #2d2a26;
+  --border: #d4c4a8;
+  --ring: #8b4513;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--muted);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--muted-foreground);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--foreground);
+}
+
+/* 选中文本样式 */
+::selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Prose样式（文章内容） */
+.prose h1 {
+  font-size: 2rem;
+  font-weight: bold;
+  margin-bottom: 1.5rem;
+  color: var(--foreground);
+}
+
+.prose p {
+  margin-bottom: 1rem;
+  line-height: 1.8;
+  text-indent: 2em;
+}
+
+.prose pre {
+  font-family: monospace;
+  font-size: 0.875rem;
+  margin: 1rem 0;
+  border-radius: 0.5rem;
+}
+
+/* 赛博朋克特效 */
+[data-theme="cyberpunk"] .prose h1 {
+  text-shadow: 0 0 10px var(--primary), 0 0 20px var(--primary);
+}
+
+[data-theme="cyberpunk"] button:hover {
+  box-shadow: 0 0 15px var(--primary);
+}
+
+/* 书本主题特效 */
+[data-theme="book"] .prose {
+  font-family: 'Noto Serif SC', Georgia, serif;
+}
+
+[data-theme="book"] .prose p {
+  text-align: justify;
+}
+
+/* 动画 */
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 5px var(--primary);
+  }
+  50% {
+    box-shadow: 0 0 20px var(--primary);
+  }
+}
+
+.glow-animation {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* 呼吸灯效果 - 用于AI处理中状态 */
+@keyframes breathing {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+    box-shadow: 0 0 20px 10px rgba(59, 130, 246, 0.2);
+  }
+}
+
+@keyframes breathing-text {
+  0%, 100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.breathing-animation {
+  animation: breathing 2s ease-in-out infinite;
+}
+
+.breathing-text {
+  animation: breathing-text 1.5s ease-in-out infinite;
+}
+
+/* 处理中状态的蓝色光晕 */
+@keyframes processing-glow {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(59, 130, 246, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 25px rgba(59, 130, 246, 0.6), 0 0 50px rgba(59, 130, 246, 0.3);
+  }
+}
+
+.processing-glow {
+  animation: processing-glow 1.5s ease-in-out infinite;
+}
+
+/* 响应式调整 */
+@media (max-width: 768px) {
+  .prose h1 {
+    font-size: 1.5rem;
+  }
+  
+  .prose p {
+    font-size: 0.95rem;
+  }
+}
+
+/* 移动端基础响应式 */
+@media (max-width: 640px) {
+  html {
+    font-size: 14px;
+  }
+  
+  .hidden-mobile {
+    display: none !important;
+  }
+  
+  .mobile-full {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+  
+  .mobile-p-2 {
+    padding: 0.5rem !important;
+  }
+  
+  .mobile-m-0 {
+    margin: 0 !important;
+  }
+  
+  .mobile-flex-col {
+    flex-direction: column !important;
+  }
+  
+  .mobile-text-sm {
+    font-size: 0.875rem !important;
+  }
+  
+  .mobile-text-xs {
+    font-size: 0.75rem !important;
+  }
+}
+
+/* 平板响应式 */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .hidden-tablet {
+    display: none !important;
+  }
+  
+  .tablet-full {
+    width: 100% !important;
+  }
+}
+
+/* 桌面端响应式 */
+@media (min-width: 1025px) {
+  .hidden-desktop {
+    display: none !important;
+  }
+}
+
+/* 移动端导航栏 */
+@media (max-width: 640px) {
+  .navbar-mobile {
+    height: 3.5rem;
+    padding: 0 0.75rem;
+  }
+  
+  .navbar-mobile-items {
+    gap: 0.5rem;
+  }
+  
+  .navbar-mobile-title {
+    font-size: 1rem;
+  }
+}
+
+/* 移动端侧边栏 */
+@media (max-width: 768px) {
+  .sidebar-mobile {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 80%;
+    max-width: 280px;
+    z-index: 50;
+    transform: translateX(-100%);
+    transition: transform 0.3s ease;
+  }
+  
+  .sidebar-mobile.open {
+    transform: translateX(0);
+  }
+  
+  .sidebar-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+  
+  .sidebar-overlay.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 移动端卡片 */
+@media (max-width: 640px) {
+  .card-mobile {
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+  }
+  
+  .card-mobile-title {
+    font-size: 1rem;
+  }
+}
+
+/* 移动端按钮 */
+@media (max-width: 640px) {
+  .btn-mobile {
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
+    border-radius: 0.375rem;
+  }
+  
+  .btn-mobile-full {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+}
+
+/* 移动端输入框 */
+@media (max-width: 640px) {
+  .input-mobile {
+    padding: 0.625rem;
+    font-size: 0.875rem;
+  }
+}
+
+/* 移动端模态框 */
+@media (max-width: 640px) {
+  .modal-mobile {
+    width: 95%;
+    max-width: none;
+    margin: 0.5rem;
+    padding: 1rem;
+    border-radius: 0.75rem;
+  }
+  
+  .modal-mobile-title {
+    font-size: 1.125rem;
+  }
+}
+
+/* 移动端网格 */
+@media (max-width: 640px) {
+  .grid-mobile-1 {
+    grid-template-columns: 1fr;
+  }
+  
+  .grid-mobile-2 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* 安全区域 - iOS刘海屏 */
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top);
+  }
+}

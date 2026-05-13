@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+.npm
+*.log
+npm-debug.log*
+
+# Next.js
+.next/
+out/
+
+# Environment
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+projects/
+data/*.json
+data/*.db
+!data/.gitkeep
+
+# Test screenshots
+*.jpg
+*.png
+*.jpeg
+
+# Model test results
+model_test_results.json
+
+# Worktrees
+.worktrees/
+worktrees/

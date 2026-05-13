@@ -1,0 +1,39 @@
+﻿# OpenNovel Dependencies
+
+# Web Framework
+fastapi>=0.104.0
+uvicorn>=0.24.0
+pydantic>=2.0.0
+
+# Async Support
+aiohttp>=3.9.0
+httpx>=0.25.0
+
+# Database
+sqlalchemy>=2.0.0
+aiosqlite>=0.19.0
+
+# AI/ML
+openai>=1.0.0
+tiktoken>=0.5.0
+
+# Utilities
+python-dotenv>=1.0.0
+pyyaml>=6.0
+bcrypt>=4.0.0
+slowapi>=0.1.9
+
+# Document Processing
+python-docx>=1.1.0
+reportlab>=4.0.0
+ebooklib>=0.18
+
+# Testing
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+httpx>=0.25.0
+
+# Development
+black>=23.0.0
+flake8>=6.1.0
+mypy>=1.7.0

@@ -1,0 +1,736 @@
+/**
+ * OpenNovel API 客户端
+ * 封装所有后端 API 调用
+ */
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
+
+// ============== 认证辅助函数 ==============
+
+function getAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem('token');
+}
+
+function setAuthToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem('token', token);
+}
+
+function clearAuthToken(): void {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+}
+
+function getCurrentUser(): Record<string, unknown> | null {
+  if (typeof window === 'undefined') return null;
+  const userStr = localStorage.getItem('user');
+  return userStr ? JSON.parse(userStr) : null;
+}
+
+// ============== 类型定义 ==============
+
+export interface Project {
+  project_id: string;
+  name: string;
+  genre: string;
+  style: string;
+  target_words: number;
+  current_words: number;
+  actual_words?: number;  // 实际章节字数（从章节文件计算）
+  chapter_words: number;
+  volume_count: number;
+  status: string;
+  created_at: string;
+  volumes: Volume[];
+}
+
+export interface Volume {
+  id: string;
+  number: number;
+  name: string;
+  chapters: Chapter[];
+}
+
+export interface Chapter {
+  id: string;
+  number: number;
+  title: string;
+  word_count: number;
+  status: 'draft' | 'reviewing' | 'completed';
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  role: string;
+  description: string;
+  color: string;
+  icon: string;
+  status: 'idle' | 'working' | 'completed' | 'error';
+}
+
+export interface Message {
+  id: string;
+  fromAgent: string;
+  toAgent?: string;
+  content: string;
+  timestamp: Date;
+  type: 'chat' | 'task' | 'notification';
+}
+
+export interface Foreshadow {
+  id: string;
+  description: string;
+  planted_chapter: number;
+  planted_context: string;
+  importance: string;
+  expected_chapter?: number;
+  status: 'planted' | 'resolved' | 'abandoned';
+  resolved_chapter?: number;
+  resolved_context?: string;
+}
+
+export interface CharacterState {
+  name: string;
+  location: string;
+  abilities: string[];
+  development_stage: string;
+  milestones: { chapter: number; event: string }[];
+  relationships: Record<string, string>;
+}
+
+export interface WorkflowProgress {
+  phase: string;
+  leader: string;
+  completed_phases: string[];
+  is_confirmed: boolean;
+  phase_history: PhaseHistory[];
+}
+
+export interface PhaseHistory {
+  phase: string;
+  started_at: string;
+  completed_at?: string;
+  confirmed: boolean;
+  output_summary: string;
+}
+
+export interface BookNameCheckResult {
+  is_unique: boolean;
+  platforms_checked: string[];
+  conflicts: { platform: string; url: string }[];
+}
+
+export interface ChapterWriteResult {
+  success: boolean;
+  content?: string;
+  word_count: number;
+  error?: string;
+}
+
+// ============== API 客户端 ==============
+
+class ApiClient {
+  private baseUrl: string;
+  private token: string | null = null;
+
+  constructor(baseUrl: string = API_BASE) {
+    this.baseUrl = baseUrl;
+    // 从 localStorage 读取 token
+    if (typeof window !== 'undefined') {
+      this.token = localStorage.getItem('token');
+    }
+  }
+
+  // 设置 token
+  setToken(token: string | null) {
+    this.token = token;
+    if (typeof window !== 'undefined') {
+      if (token) {
+        localStorage.setItem('token', token);
+      } else {
+        localStorage.removeItem('token');
+      }
+    }
+  }
+
+  // 获取当前用户
+  getCurrentUser() {
+    if (typeof window !== 'undefined') {
+      const userStr = localStorage.getItem('user');
+      return userStr ? JSON.parse(userStr) : null;
+    }
+    return null;
+  }
+
+  // 登出
+  logout() {
+    this.token = null;
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    }
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    const url = `${this.baseUrl}${endpoint}`;
+    
+    const defaultHeaders: HeadersInit = {
+      'Content-Type': 'application/json',
+    };
+
+    // 添加认证头
+    if (this.token) {
+      defaultHeaders['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const config: RequestInit = {
+      ...options,
+      headers: {
+        ...defaultHeaders,
+        ...options.headers,
+      },
+    };
+
+    const response = await fetch(url, config);
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+      throw new Error(error.detail || `HTTP ${response.status}`);
+    }
+
+    return response.json();
+  }
+
+  // ============== 基础 API ==============
+
+  async healthCheck(): Promise<{ status: string; agents_loaded: number }> {
+    return this.request('/health');
+  }
+
+  // ============== 项目管理 ==============
+
+  async createProject(data: {
+    name?: string;
+    genre: string;
+    style: string;
+    mode?: string;
+    target_words?: number;
+    chapter_words?: number;
+    protagonist_name?: string;
+    heroine_name?: string;
+    project_idea?: string;
+  }): Promise<{ success: boolean; project: Project; needs_book_name?: boolean }> {
+    return this.request('/projects', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // AI团队讨论书名
+  async discussBookName(projectId: string, context: string, userIdea?: string): Promise<{
+    success: boolean;
+    suggestions: Array<{ name: string; reason: string; agent: string; perspective: string }>;
+    final_recommendations: Array<{ name: string; reason: string; rank: number }>;
+    discussion_log: string[];
+  }> {
+    return this.request(`/projects/${projectId}/discuss-book-name`, {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        context,
+        user_idea: userIdea,
+      }),
+    });
+  }
+
+  async listProjects(): Promise<{ projects: Project[] }> {
+    return this.request('/projects');
+  }
+
+  async getProject(projectId: string): Promise<{ project: Project }> {
+    return this.request(`/projects/${projectId}`);
+  }
+
+  async deleteProject(projectId: string): Promise<{ success: boolean; message: string }> {
+    return this.request(`/projects/${projectId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getProjectProgress(projectId: string): Promise<{
+    project_progress: { words: number; chapters: number; percentage: number };
+    workflow_progress: WorkflowProgress;
+  }> {
+    return this.request(`/projects/${projectId}/progress`);
+  }
+
+  // ============== 书名管理 ==============
+
+  async checkBookName(bookName: string): Promise<BookNameCheckResult> {
+    return this.request('/book-name/check', {
+      method: 'POST',
+      body: JSON.stringify({ book_name: bookName }),
+    });
+  }
+
+  async confirmBookName(
+    projectId: string,
+    bookName: string,
+    platformNames?: Record<string, string>
+  ): Promise<{ success: boolean; book_name: string }> {
+    return this.request(`/projects/${projectId}/book-name`, {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        book_name: bookName,
+        platform_names: platformNames,
+      }),
+    });
+  }
+
+  async confirmNames(
+    projectId: string,
+    protagonistName: string,
+    heroineName: string
+  ): Promise<{ success: boolean; protagonist: string; heroine: string }> {
+    return this.request(`/projects/${projectId}/names`, {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        protagonist_name: protagonistName,
+        heroine_name: heroineName,
+      }),
+    });
+  }
+
+  // ============== 世界观构建 ==============
+
+  async buildWorld(
+    projectId: string,
+    data: { era?: string; setting?: string; special_notes?: string }
+  ): Promise<{ success: boolean; content?: string; error?: string }> {
+    return this.request(`/projects/${projectId}/world-building`, {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, ...data }),
+    });
+  }
+
+  // ============== 角色设计 ==============
+
+  async designCharacter(
+    projectId: string,
+    data: {
+      character_type: string;
+      name?: string;
+      basic_info?: Record<string, unknown>;
+    }
+  ): Promise<{ success: boolean; content?: string; error?: string }> {
+    return this.request(`/projects/${projectId}/character`, {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, ...data }),
+    });
+  }
+
+  // ============== 大纲规划 ==============
+
+  async createOutline(
+    projectId: string,
+    data: { volume_count?: number; volume_theme?: string }
+  ): Promise<{ success: boolean; content?: string; error?: string }> {
+    return this.request(`/projects/${projectId}/outline`, {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, ...data }),
+    });
+  }
+
+  // ============== 章节撰写 ==============
+
+  async writeChapter(
+    projectId: string,
+    data: {
+      volume: number;
+      chapter: number;
+      outline?: string;
+      character_info?: string;
+      world_info?: string;
+    }
+  ): Promise<ChapterWriteResult> {
+    return this.request(`/projects/${projectId}/chapters`, {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, ...data }),
+    });
+  }
+
+  // 批量写作所有剩余章节
+  async batchWriteChapters(
+    projectId: string,
+    data?: { start_volume?: number; start_chapter?: number }
+  ): Promise<{
+    success: boolean;
+    written_count: number;
+    total_words: number;
+    total_planned: number;
+    errors?: string[];
+    message: string;
+  }> {
+    return this.request(`/projects/${projectId}/chapters/batch`, {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    });
+  }
+
+  // ============== 审核 ==============
+
+  async reviewContent(
+    projectId: string,
+    data: {
+      volume: number;
+      chapter: number;
+      review_type: 'character' | 'plot' | 'worldview' | 'text';
+    }
+  ): Promise<{ success: boolean; review?: string; error?: string }> {
+    return this.request(`/projects/${projectId}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, ...data }),
+    });
+  }
+
+  // ============== 工作流 ==============
+
+  async getCurrentPhase(): Promise<WorkflowProgress> {
+    return this.request('/workflow/phase');
+  }
+
+  async confirmPhase(
+    projectId: string,
+    phase: string,
+    confirmed: boolean,
+    feedback?: string
+  ): Promise<{
+    success: boolean;
+    confirmed: boolean;
+    current_phase: string;
+    feedback?: string;
+  }> {
+    return this.request('/workflow/phase/confirm', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId,
+        phase,
+        confirmed,
+        feedback,
+      }),
+    });
+  }
+
+  // ============== 伏笔管理 ==============
+
+  async listForeshadows(projectId: string): Promise<{
+    foreshadows: Foreshadow[];
+    statistics: { planted: number; resolved: number; pending: number };
+  }> {
+    return this.request(`/projects/${projectId}/foreshadows`);
+  }
+
+  async createForeshadow(
+    projectId: string,
+    data: {
+      description: string;
+      planted_chapter: number;
+      planted_context?: string;
+      importance?: string;
+      expected_chapter?: number;
+    }
+  ): Promise<{ success: boolean; foreshadow: Foreshadow }> {
+    return this.request(`/projects/${projectId}/foreshadows`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async resolveForeshadow(
+    projectId: string,
+    foreshadowId: string,
+    resolvedChapter: number,
+    resolvedContext?: string
+  ): Promise<{ success: boolean; foreshadow: Foreshadow }> {
+    return this.request(`/projects/${projectId}/foreshadows/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({
+        foreshadow_id: foreshadowId,
+        resolved_chapter: resolvedChapter,
+        resolved_context: resolvedContext,
+      }),
+    });
+  }
+
+  // ============== 角色状态 ==============
+
+  async listCharacters(projectId: string): Promise<{ characters: CharacterState[] }> {
+    return this.request(`/projects/${projectId}/characters`);
+  }
+
+  async initCharacter(
+    projectId: string,
+    name: string
+  ): Promise<{ success: boolean; character: CharacterState }> {
+    return this.request(`/projects/${projectId}/characters`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  // ============== 追踪日志 ==============
+
+  async listLogs(projectId: string): Promise<{
+    logs: Array<{
+      id: string;
+      phase: string;
+      action: string;
+      chapter: string;
+      word_count: number;
+      created_at: string;
+    }>;
+    statistics: Record<string, unknown>;
+  }> {
+    return this.request(`/projects/${projectId}/logs`);
+  }
+
+  // ============== 导出 ==============
+
+  async exportBook(
+    projectId: string,
+    format: 'markdown' | 'txt' | 'epub' | 'pdf' | 'all' = 'all'
+  ): Promise<{ success: boolean; files: Record<string, string>; error?: string }> {
+    return this.request(`/projects/${projectId}/export`, {
+      method: 'POST',
+      body: JSON.stringify({ format }),
+    });
+  }
+
+  async getExportFormats(projectId: string): Promise<{
+    formats: Array<{
+      id: string;
+      name: string;
+      extension: string;
+      description: string;
+    }>;
+  }> {
+    return this.request(`/projects/${projectId}/export/formats`);
+  }
+
+  // ============== 追踪状态 ==============
+
+  async getTrackingStatus(projectId: string): Promise<{
+    project_id: string;
+    foreshadows: { planted: number; resolved: number; pending: number };
+    characters: number;
+    logs: number;
+  }> {
+    return this.request(`/projects/${projectId}/tracking/status`);
+  }
+
+  // ============== 意图识别 ==============
+
+  async recognizeIntent(data: {
+    user_input: string;
+    project_id?: string;
+    current_phase?: string;
+    has_chapters?: boolean;
+  }): Promise<{
+    success: boolean;
+    intent: string;
+    action: string;
+    params: Record<string, unknown>;
+    reply: string;
+    need_frontend_action?: boolean;
+    confidence: number;
+    error?: string;
+  }> {
+    return this.request('/intent/recognize', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 章节标题修复 ==============
+
+  async fixChapterTitles(
+    projectId: string,
+    options?: { maxChapters?: number; force?: boolean }
+  ): Promise<{
+    success: boolean;
+    fixed: number;
+    errors: string[];
+    message: string;
+  }> {
+    return this.request(`/projects/${projectId}/chapters/fix-titles`, {
+      method: 'POST',
+      body: JSON.stringify({
+        max_chapters: options?.maxChapters || 0,
+        force: options?.force || false,
+      }),
+    });
+  }
+
+  // ============== 章节标题重命名 ==============
+
+  async renameChapterTitle(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    newTitle: string
+  ): Promise<{
+    success: boolean;
+    volume: number;
+    chapter: number;
+    old_title: string;
+    new_title: string;
+    message: string;
+  }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/title`, {
+      method: 'PUT',
+      body: JSON.stringify({ new_title: newTitle }),
+    });
+  }
+
+  // ============== 检查主角名字 ==============
+
+  async checkProtagonistName(projectId: string): Promise<{
+    success: boolean;
+    correct_protagonist: string;
+    issues: Array<{
+      volume: number;
+      chapter: number;
+      wrong_name: string;
+      correct_name: string;
+      line: number;
+      context: string;
+    }>;
+    issue_count: number;
+    message: string;
+  }> {
+    return this.request(`/projects/${projectId}/check-protagonist`);
+  }
+
+  // ============== 章节结构修复 ==============
+
+  async fixChapterStructure(
+    projectId: string
+  ): Promise<{
+    success: boolean;
+    fixed: number;
+    errors: string[];
+    message: string;
+  }> {
+    return this.request(`/projects/${projectId}/chapters/fix-structure`, {
+      method: 'POST',
+    });
+  }
+
+  // ============== 章节列表 ==============
+
+  async listChapters(projectId: string): Promise<{
+    success: boolean;
+    chapters: Array<{
+      volume: number;
+      chapter: number;
+      title: string;
+      word_count: number;
+      file_path: string;
+      created_at: number;
+      modified_at: number;
+      has_title?: boolean;
+    }>;
+    total_words: number;
+    missing_title_chapters: Array<{
+      volume: number;
+      chapter: number;
+      file_path: string;
+      suggestion: string;
+    }>;
+  }> {
+    return this.request(`/projects/${projectId}/chapters`);
+  }
+
+  // ============== 审核历史 ==============
+
+  async getReviewHistory(projectId: string): Promise<{
+    reviews: Array<{
+      volume: number;
+      chapter: number;
+      score: number;
+      issues: string[];
+      content: string;
+    }>;
+  }> {
+    return this.request(`/projects/${projectId}/review/history`);
+  }
+
+  // ============== 资源状态 ==============
+
+  async getProjectResources(projectId: string): Promise<{
+    hasCharacters: boolean;
+    hasWorldview: boolean;
+    hasOutline: boolean;
+    hasChapters: boolean;
+    hasReviews: boolean;
+    characterCount: number;
+    outlineChapters: number;
+    chapterCount: number;
+    reviewCount: number;
+    reviewedChapters: Array<{ volume: number; chapter: number }>;
+  }> {
+    return this.request(`/projects/${projectId}/resources`);
+  }
+
+  // ============== 真相快照 ==============
+
+  async createSnapshot(projectId: string, chapter: number, volume: number = 1): Promise<{
+    success: boolean;
+    file: string;
+  }> {
+    return this.request(`/projects/${projectId}/truth/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({ chapter, volume }),
+    });
+  }
+
+  async listSnapshots(projectId: string): Promise<{
+    snapshots: Array<{
+      volume: number;
+      chapter: number;
+      file: string;
+      created_at: string;
+    }>;
+  }> {
+    return this.request(`/projects/${projectId}/truth/snapshots`);
+  }
+
+  async getSnapshot(projectId: string, volume: number, chapter: number): Promise<{
+    snapshot: Record<string, unknown>;
+  }> {
+    return this.request(`/projects/${projectId}/truth/snapshots/${volume}/${chapter}`);
+  }
+
+  async restoreSnapshot(projectId: string, chapter: number, volume: number = 1): Promise<{
+    success: boolean;
+  }> {
+    return this.request(`/projects/${projectId}/truth/snapshots/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ chapter, volume }),
+    });
+  }
+}
+
+// 导出单例
+export const api = new ApiClient();
+
+// 导出类型
+export type ApiClientType = InstanceType<typeof ApiClient>;

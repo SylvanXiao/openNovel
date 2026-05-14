@@ -1,0 +1,35 @@
+﻿{
+  \"team_id\": \"\",
+  \"project_id\": \"\",
+  \"discussion_protocol\": {
+    \"trigger\": \"阶段开始时由主导角色发起\",
+    \"flow\": [\"讨论\", \"方案\", \"用户确认\", \"执行\"],
+    \"conflict_resolution\": \"记录分歧点，交由用户裁决\"
+  },
+  \"knowledge_sharing\": {
+    \"world_manual\": \"所有角色可查阅\",
+    \"character_files\": \"人设维护，全员参考\",
+    \"outline_docs\": \"情策维护，全员参考\",
+    \"creation_log\": \"记录决策和修改历史\"
+  },
+  \"version_control\": {
+    \"major_changes\": \"创建新版本\",
+    \"traceability\": \"可查看修改历史\",
+    \"rollback\": \"支持回到之前版本\"
+  },
+  \"phase_leaders\": {
+    \"phase1\": \"系统\",
+    \"phase2\": \"世建\",
+    \"phase3\": \"人设\",
+    \"phase4\": \"情策\",
+    \"phase5\": \"笔墨\",
+    \"phase6\": \"校审\"
+  },
+  \"collaborators\": {
+    \"phase2\": [\"科渊\", \"史料\"],
+    \"phase3\": [\"情策\", \"世建\"],
+    \"phase4\": [\"世建\", \"人设\"],
+    \"phase5\": [\"世建\", \"情策\", \"人设\", \"科渊\", \"史料\", \"校审\"],
+    \"phase6\": [\"世建\", \"情策\", \"人设\", \"笔墨\", \"科渊\", \"史料\"]
+  }
+}

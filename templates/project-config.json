@@ -1,0 +1,49 @@
+﻿{
+  \"project_id\": \"\",
+  \"project_name\": \"\",
+  \"platform_names\": {
+    \"main\": \"\",
+    \"qidian\": \"\",
+    \"fanqie\": \"\",
+    \"jjwxc\": \"\",
+    \"feilu\": \"\"
+  },
+  \"genre\": \"\",
+  \"style\": \"\",
+  \"target_words\": 500000,
+  \"target_readers\": \"\",
+  \"creation_mode\": \"auto\",
+  \"protagonist\": {
+    \"name\": \"\",
+    \"is_global\": false
+  },
+  \"heroine\": {
+    \"name\": \"\",
+    \"is_global\": false
+  },
+  \"team_config\": {
+    \"core_team\": [
+      {\"role\": \"世建\", \"name\": \"世界观架构师\", \"responsibility\": \"设定背景、规则、势力\"},
+      {\"role\": \"情策\", \"name\": \"剧情策划师\", \"responsibility\": \"规划情节走向、伏笔、高潮\"},
+      {\"role\": \"人设\", \"name\": \"角色设计师\", \"responsibility\": \"塑造人物、关系、成长弧线\"},
+      {\"role\": \"笔墨\", \"name\": \"主笔作家\", \"responsibility\": \"实际撰写正文\"},
+      {\"role\": \"校审\", \"name\": \"编辑校对\", \"responsibility\": \"审核质量、修正问题\"},
+      {\"role\": \"科渊\", \"name\": \"科学顾问\", \"responsibility\": \"硬核设定、技术可行性\"},
+      {\"role\": \"史料\", \"name\": \"历史顾问\", \"responsibility\": \"时代细节、文化背景\"}
+    ],
+    \"promotion_team\": [
+      {\"role\": \"发布官\", \"name\": \"多平台发布官\", \"responsibility\": \"多平台发布管理\"},
+      {\"role\": \"短视频官\", \"name\": \"短视频运营官\", \"responsibility\": \"短视频内容运营\"},
+      {\"role\": \"音频官\", \"name\": \"音频制作官\", \"responsibility\": \"有声书制作\"},
+      {\"role\": \"分析师\", \"name\": \"数据分析师\", \"responsibility\": \"数据分析与优化\"}
+    ]
+  },
+  \"project_structure\": {
+    \"volumes\": 5,
+    \"chapters_per_volume\": 30,
+    \"words_per_chapter\": 3000
+  },
+  \"status\": \"init\",
+  \"created_at\": \"\",
+  \"updated_at\": \"\"
+}

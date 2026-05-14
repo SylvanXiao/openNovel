@@ -53,6 +53,9 @@ data/*.db
 # Model test results
 model_test_results.json
 
+# Cloud sync temp files
+*.baiduyun.p.downloading
+
 # Worktrees
 .worktrees/
 worktrees/

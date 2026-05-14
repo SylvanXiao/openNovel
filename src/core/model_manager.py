@@ -1,0 +1,241 @@
+﻿# -*- coding: utf-8 -*-
+"""
+模型管理器 - 多模型调度和路由
+
+提供：
+- 模型配置管理
+- API调用封装
+- 智能路由（自动选择和故障转移）
+"""
+import json
+import aiohttp
+from typing import Dict, List, Optional, Any
+from functools import lru_cache
+from .model_router import ModelRouter, TaskComplexity, ModelCallResult
+
+
+# Session 池 - 复用 HTTP sessions 避免内存泄漏
+_session_cache: Dict[str, aiohttp.ClientSession] = {}
+_session_lock = None
+
+
+def _get_session(base_url: str = None) -> aiohttp.ClientSession:
+    """获取或创建复用的 session"""
+    global _session_cache
+    cache_key = base_url or "default"
+
+    if cache_key not in _session_cache or _session_cache[cache_key].closed:
+        timeout = aiohttp.ClientTimeout(total=120)
+        _session_cache[cache_key] = aiohttp.ClientSession(timeout=timeout)
+
+    return _session_cache[cache_key]
+
+
+async def close_all_sessions():
+    """关闭所有 session（应用退出时调用）"""
+    global _session_cache
+    for session in _session_cache.values():
+        if not session.closed:
+            await session.close()
+    _session_cache.clear()
+
+
+class ModelManager:
+    """模型管理器"""
+
+    def __init__(self, config_path="config/agent-config.json", enable_router: bool = True):
+        self.config = {}
+        self.credentials = {}
+        self.role_model_map = {}
+        self._load_config(config_path)
+
+        # 初始化路由器
+        self.enable_router = enable_router
+        self.router = None
+        if enable_router:
+            self.router = ModelRouter(config_path)
+    
+    def _load_config(self, config_path):
+        import os
+        try:
+            with open(config_path, "r", encoding="utf-8-sig") as f:
+                self.config = json.load(f)
+            
+            # 处理模型凭证，支持环境变量
+            creds = []
+            for c in self.config.get("model_credentials", []):
+                api_key = c.get("api_key", "")
+                # 替换环境变量占位符
+                if api_key.startswith("${") and api_key.endswith("}"):
+                    env_var = api_key[2:-1]
+                    api_key = os.environ.get(env_var, "")
+                if api_key:  # 只添加有效凭证
+                    c["api_key"] = api_key
+                    # 处理代理
+                    proxy = c.get("proxy", "")
+                    if proxy.startswith("${") and proxy.endswith("}"):
+                        proxy = os.environ.get(proxy[2:-1], "")
+                    c["proxy"] = proxy if proxy else ""
+                    creds.append(c)
+            
+            self.credentials = {c["model_name"]: c for c in creds}
+            self.role_model_map = self.config.get("role_model_mapping", {})
+            
+            # 默认模型
+            self.default_model = "gpt-4o-mini"
+        except Exception as e:
+            print(f"Load config error: {e}")
+    
+    def get_model_for_role(self, role: str) -> str:
+        return self.role_model_map.get(role, self.default_model)
+    
+    async def call_model(self, model_name: str, prompt: str, **kwargs) -> Dict[str, Any]:
+        """
+        调用模型（支持自动路由）
+        
+        如果启用了路由器，会自动进行故障转移
+        """
+        # 优先使用路由器
+        if self.enable_router and self.router:
+            # 从kwargs中提取max_tokens，避免重复传递
+            max_tokens = kwargs.pop("max_tokens", 4096)
+            result = await self.router.call(
+                prompt=prompt,
+                preferred_model=model_name,
+                max_tokens=max_tokens,
+                **kwargs
+            )
+            
+            return {
+                "success": result.success,
+                "response": result.content if result.success else None,
+                "error": result.error if not result.success else None,
+                "model_used": result.model_used,
+                "fallback_used": result.fallback_used,
+                "original_model": result.original_model
+            }
+        
+        # 直接调用（不使用路由器）
+        cred = self.credentials.get(model_name)
+        if not cred:
+            return {"success": False, "error": f"No credentials for {model_name}"}
+        provider = cred.get("provider", "openai")
+        try:
+            if provider == "openai" or provider == "iflow":
+                return await self._call_openai(cred, prompt, **kwargs)
+            elif provider == "zhipu":
+                return await self._call_zhipu(cred, prompt, **kwargs)
+            elif provider == "openai":
+                return await self._call_openai(cred, prompt, **kwargs)
+            else:
+                return {"success": False, "error": f"Unknown provider: {provider}"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+    
+    # ========== 智能路由接口 ==========
+    
+    async def call_with_routing(
+        self,
+        prompt: str,
+        task_type: str = None,
+        complexity: TaskComplexity = None,
+        role: str = None,
+        preferred_model: str = None,
+        **kwargs
+    ) -> ModelCallResult:
+        """
+        智能路由调用
+        
+        自动选择最佳模型，支持故障转移
+        
+        Args:
+            prompt: 提示词
+            task_type: 任务类型 (write_chapter, world_building, etc.)
+            complexity: 任务复杂度
+            role: 角色名称
+            preferred_model: 首选模型
+            
+        Returns:
+            ModelCallResult
+        """
+        if not self.router:
+            # 没有路由器，直接调用
+            model_name = preferred_model or self.get_model_for_role(role or "")
+            result = await self.call_model(model_name, prompt, **kwargs)
+            return ModelCallResult(
+                success=result.get("success", False),
+                content=result.get("response", ""),
+                model_used=model_name,
+                error=result.get("error", "")
+            )
+        
+        return await self.router.call(
+            prompt=prompt,
+            task_type=task_type,
+            complexity=complexity,
+            role=role,
+            preferred_model=preferred_model,
+            **kwargs
+        )
+    
+    async def health_check(self) -> Dict[str, str]:
+        """健康检查所有模型"""
+        if self.router:
+            return {k: v.value for k, v in await self.router.health_check()}
+        return {}
+    
+    def get_available_models(self) -> List[str]:
+        """获取可用模型列表"""
+        if self.router:
+            return self.router.get_available_models()
+        return list(self.credentials.keys())
+    
+    def get_routing_stats(self) -> Dict[str, Any]:
+        """获取路由统计"""
+        if self.router:
+            return self.router.get_stats()
+        return {}
+    
+    # ========== 原始API调用方法 ==========
+    
+    async def _call_iflow(self, cred, prompt, **kwargs):
+        """iFlow API (OpenAI兼容)"""
+        base_url = cred.get("base_url", "https://apis.iflow.cn/v1")
+        url = f"{base_url}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {cred['api_key']}",
+            "Content-Type": "application/json"
+        }
+        data = {
+            "model": cred["model_name"],
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": kwargs.get("max_tokens", 8192)
+        }
+        session = _get_session(base_url)
+        async with session.post(url, json=data, headers=headers) as resp:
+            result = await resp.json()
+            if "choices" in result:
+                return {"success": True, "response": result["choices"][0]["message"]["content"]}
+            return {"success": False, "error": str(result)}
+
+    async def _call_zhipu(self, cred, prompt, **kwargs):
+        url = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+        headers = {"Authorization": f"Bearer {cred['api_key']}", "Content-Type": "application/json"}
+        data = {"model": cred["model_name"], "messages": [{"role": "user", "content": prompt}]}
+        session = _get_session()
+        async with session.post(url, json=data, headers=headers) as resp:
+            result = await resp.json()
+            if "choices" in result:
+                return {"success": True, "response": result["choices"][0]["message"]["content"]}
+            return {"success": False, "error": str(result)}
+
+    async def _call_openai(self, cred, prompt, **kwargs):
+        url = "https://api.openai.com/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {cred['api_key']}", "Content-Type": "application/json"}
+        data = {"model": cred["model_name"], "messages": [{"role": "user", "content": prompt}]}
+        session = _get_session()
+        async with session.post(url, json=data, headers=headers) as resp:
+            result = await resp.json()
+            if "choices" in result:
+                return {"success": True, "response": result["choices"][0]["message"]["content"]}
+            return {"success": False, "error": str(result)}

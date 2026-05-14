@@ -1,0 +1,53 @@
+﻿{
+  \"config_mode\": \"multi_model\",
+  \"available_models\": [
+    {
+      \"provider\": \"zhipu\",
+      \"model_name\": \"glm-5\",
+      \"display_name\": \"智谱 glm-5\",
+      \"strengths\": [\"中文表达\", \"文学创作\", \"长文本\"],
+      \"recommended_for\": [\"笔墨\", \"世建\"]
+    },
+    {
+      \"provider\": \"openai\",
+      \"model_name\": \"gpt-4o\",
+      \"display_name\": \"OpenAI GPT-4o\",
+      \"strengths\": [\"逻辑推理\", \"创意设计\", \"知识广博\"],
+      \"recommended_for\": [\"情策\", \"科渊\", \"校审\"]
+    },
+    {
+      \"provider\": \"anthropic\",
+      \"model_name\": \"claude-3.5-sonnet\",
+      \"display_name\": \"Claude 3.5 Sonnet\",
+      \"strengths\": [\"角色塑造\", \"情感细腻\", \"历史知识\"],
+      \"recommended_for\": [\"人设\", \"史料\"]
+    },
+    {
+      \"provider\": \"alibaba\",
+      \"model_name\": \"qwen-max\",
+      \"display_name\": \"通义千问 Max\",
+      \"strengths\": [\"中文理解\", \"多模态\", \"知识面广\"],
+      \"recommended_for\": [\"世建\", \"笔墨\"]
+    },
+    {
+      \"provider\": \"deepseek\",
+      \"model_name\": \"deepseek-chat\",
+      \"display_name\": \"DeepSeek Chat\",
+      \"strengths\": [\"性价比高\", \"逻辑清晰\", \"代码能力\"],
+      \"recommended_for\": [\"科渊\", \"校审\"]
+    }
+  ],
+  \"team_model_mapping\": {
+    \"世建\": \"glm-5\",
+    \"情策\": \"gpt-4o\",
+    \"人设\": \"claude-3.5-sonnet\",
+    \"笔墨\": \"glm-5\",
+    \"校审\": \"gpt-4o\",
+    \"科渊\": \"gpt-4o\",
+    \"史料\": \"claude-3.5-sonnet\"
+  },
+  \"fallback_model\": \"glm-5\",
+  \"fallback_order\": [\"glm-5\", \"gpt-4o\", \"claude-3.5-sonnet\"],
+  \"parallel_execution\": true,
+  \"rate_limit_handling\": \"queue\"
+}

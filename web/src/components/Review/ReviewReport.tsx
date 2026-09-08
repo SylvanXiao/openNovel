@@ -22,8 +22,10 @@ export interface ReviewResult {
 }
 
 interface ReviewReportProps {
-  result: ReviewResult;
+  result?: ReviewResult;
+  chapter?: any;
   chapterId?: string;
+  onClose?: () => void;
   onApplyIssue?: (issue: ReviewIssue) => void;
   onIgnoreIssue?: (issue: ReviewIssue) => void;
   onApplyAll?: () => void;
@@ -33,18 +35,20 @@ interface ReviewReportProps {
 
 export const ReviewReport: React.FC<ReviewReportProps> = ({
   result,
+  chapter,
   chapterId,
+  onClose,
   onApplyIssue,
   onIgnoreIssue,
   onApplyAll,
   onIgnoreAll,
   loading,
 }) => {
-  if (!result.success) {
+  if (!result || !result.success) {
     return (
       <div className="p-4 text-center">
         <div className="text-red-500 mb-2">审核失败</div>
-        <p className="text-sm text-gray-500">{result.error}</p>
+        <p className="text-sm text-gray-500">{result?.error || '暂无审核结果'}</p>
       </div>
     );
   }

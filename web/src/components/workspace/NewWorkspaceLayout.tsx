@@ -1,53 +1,21 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-
-interface ChatMessage {
-  id: string;
-  type: "user" | "assistant" | "system";
-  role?: string;
-  content: string;
-  timestamp: number;
-  chapterId?: string;
-}
-
-interface Chapter {
-  volume: number;
-  chapter: number;
-  title: string;
-  word_count: number;
-  has_title: boolean;
-}
+import { useChapterContext } from "@/hooks/useChapterContext";
+import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
 
 interface NewWorkspaceLayoutProps {
   projectId: string;
-  chapters: Chapter[];
-  onChapterSelect: (volume: number, chapter: number) => void;
-  onChapterChat: (chapterId: string, message: string) => Promise<string>;
-  onChapterReview: (volume: number, chapter: number) => Promise<ReviewData | null>;
-  onApplySuggestion: (chapterId: string, suggestion: string, original: string) => Promise<boolean>;
-  chatMessages: ChatMessage[];
-  teamMessages: ChatMessage[];
-  onSendChat: (content: string, chapterId?: string) => void;
-  onSendTeamMessage: (content: string) => void;
-}
-
-interface ReviewData {
-  score: number;
-  issues: ReviewIssue[];
-  summary: string;
-}
-
-interface ReviewIssue {
-  id: string;
-  type: "error" | "warning" | "suggestion";
-  category: string;
-  location: string;
-  original: string;
-  suggested: string;
-  reason: string;
+  chapters: WorkspaceChapter[];
+  onChapterSelect?: (volume: number, chapter: number) => void;
+  chatMessages?: ChatMessage[];
+  teamMessages?: ChatMessage[];
+  onSendChat?: (content: string, chapterId?: string) => void;
+  onSendTeamMessage?: (content: string) => void;
+  onChapterChat?: (chapterId: string, message: string) => Promise<string>;
+  onChapterReview?: (volume: number, chapter: number) => Promise<ReviewData | null>;
+  onApplySuggestion?: (chapterId: string, suggestion: string, original: string) => Promise<boolean>;
 }
 
 type RightTab = "chapter" | "team";
@@ -56,57 +24,73 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   projectId,
   chapters,
   onChapterSelect,
+  chatMessages: externalChatMessages,
+  teamMessages: externalTeamMessages,
+  onSendChat,
+  onSendTeamMessage,
   onChapterChat,
   onChapterReview,
   onApplySuggestion,
-  chatMessages,
-  teamMessages,
-  onSendChat,
-  onSendTeamMessage,
 }) => {
   const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<RightTab>("chapter");
-  
-  const [selectedChapter, setSelectedChapter] = useState<Chapter | null>(null);
+  const [leftWidth, setLeftWidth] = useState(240);
+  const [rightWidth, setRightWidth] = useState(320);
+  const [dragging, setDragging] = useState<"left" | "right" | null>(null);
+
+  const [selectedChapter, setSelectedChapter] = useState<WorkspaceChapter | null>(null);
   const [chatInput, setChatInput] = useState("");
   const [teamInput, setTeamInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  
   const [currentReview, setCurrentReview] = useState<ReviewData | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
 
-  const handleChapterClick = useCallback((chapter: Chapter) => {
+  const {
+    chapterContent,
+    isLoading: contentLoading,
+    loadChapterContent,
+  } = useChapterContext({ projectId });
+
+  const handleChapterClick = useCallback((chapter: WorkspaceChapter) => {
     setSelectedChapter(chapter);
-    onChapterSelect(chapter.volume, chapter.chapter);
-  }, [onChapterSelect]);
+    setCurrentReview(null);
+    onChapterSelect?.(chapter.volume, chapter.chapter);
+    loadChapterContent(chapter.volume, chapter.chapter);
+  }, [onChapterSelect, loadChapterContent]);
 
   const handleSendChat = useCallback(async () => {
-    if (!chatInput.trim() || !selectedChapter || loading) return;
-    
+    if (!chatInput.trim() || !selectedChapter) return;
+
     const chapterId = `${selectedChapter.volume}-${selectedChapter.chapter}`;
-    onSendChat(chatInput.trim(), chapterId);
-    setChatInput("");
-    
-    setLoading(true);
-    try {
-      const response = await onChapterChat(chapterId, chatInput.trim());
-    } catch (error) {
-      console.error("Chat error:", error);
-    } finally {
-      setLoading(false);
+
+    if (onSendChat) {
+      onSendChat(chatInput.trim(), chapterId);
     }
-  }, [chatInput, selectedChapter, loading, onSendChat, onChapterChat]);
+
+    setChatInput("");
+
+    if (onChapterChat) {
+      setChatLoading(true);
+      try {
+        await onChapterChat(chapterId, chatInput.trim());
+      } catch (error) {
+        console.error("Chat error:", error);
+      } finally {
+        setChatLoading(false);
+      }
+    }
+  }, [chatInput, selectedChapter, onSendChat, onChapterChat]);
 
   const handleSendTeamMessage = useCallback(() => {
-    if (!teamInput.trim() || loading) return;
-    onSendTeamMessage(teamInput.trim());
+    if (!teamInput.trim()) return;
+    onSendTeamMessage?.(teamInput.trim());
     setTeamInput("");
-  }, [teamInput, loading, onSendTeamMessage]);
+  }, [teamInput, onSendTeamMessage]);
 
   const handleStartReview = useCallback(async () => {
-    if (!selectedChapter) return;
-    
+    if (!selectedChapter || !onChapterReview) return;
+
     setReviewLoading(true);
     try {
       const result = await onChapterReview(selectedChapter.volume, selectedChapter.chapter);
@@ -121,11 +105,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   }, [selectedChapter, onChapterReview]);
 
   const handleApplySuggestion = useCallback(async (issue: ReviewIssue) => {
-    if (!selectedChapter) return;
-    
+    if (!selectedChapter || !onApplySuggestion) return;
+
     const chapterId = `${selectedChapter.volume}-${selectedChapter.chapter}`;
     const success = await onApplySuggestion(chapterId, issue.suggested, issue.original);
-    
+
     if (success) {
       setCurrentReview((prev) => {
         if (!prev) return null;
@@ -137,12 +121,46 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [selectedChapter, onApplySuggestion]);
 
+  const loading = chatLoading || reviewLoading;
+
+  const handleMouseDown = useCallback((side: "left" | "right") => (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDragging(side);
+  }, []);
+
+  const handleMouseMove = useCallback((e: MouseEvent) => {
+    if (!dragging) return;
+    if (dragging === "left") {
+      setLeftWidth(Math.max(160, Math.min(480, e.clientX)));
+    } else {
+      setRightWidth(Math.max(200, Math.min(600, window.innerWidth - e.clientX)));
+    }
+  }, [dragging]);
+
+  const handleMouseUp = useCallback(() => {
+    setDragging(null);
+  }, []);
+
+  React.useEffect(() => {
+    if (dragging) {
+      window.addEventListener("mousemove", handleMouseMove);
+      window.addEventListener("mouseup", handleMouseUp);
+      document.body.style.cursor = dragging === "left" ? "col-resize" : "col-resize";
+      document.body.style.userSelect = "none";
+      return () => {
+        window.removeEventListener("mousemove", handleMouseMove);
+        window.removeEventListener("mouseup", handleMouseUp);
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+      };
+    }
+  }, [dragging, handleMouseMove, handleMouseUp]);
+
   return (
     <div className="flex h-full">
-      {/* 左侧边栏 - 章节列表 */}
       <aside
-        className={`border-r flex flex-col transition-all ${leftSidebarCollapsed ? "w-12" : "w-64"}`}
-        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}
+        className="border-r flex flex-col flex-shrink-0"
+        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)", width: leftSidebarCollapsed ? 48 : leftWidth }}
       >
         <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
           {!leftSidebarCollapsed && <span className="font-medium text-sm">章节列表</span>}
@@ -153,7 +171,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             {leftSidebarCollapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
-        
+
         {!leftSidebarCollapsed && (
           <div className="flex-1 overflow-y-auto">
             {chapters.length === 0 ? (
@@ -184,9 +202,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
         )}
       </aside>
 
-      {/* 中心区域 - 主内容 */}
-      <main className="flex-1 flex flex-col overflow-hidden">
-        {/* 顶部工具栏 */}
+      <div
+        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-blue-400 active:bg-blue-500 transition-colors"
+        onMouseDown={handleMouseDown("left")}
+      />
+
+      <main className="flex-1 flex flex-col overflow-hidden" style={{ minWidth: 400 }}>
         <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
           <div className="flex items-center gap-2">
             <span className="font-medium">
@@ -198,7 +219,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <span className="text-sm opacity-60">{selectedChapter.title}</span>
             )}
           </div>
-          
+
           <div className="flex items-center gap-2">
             <button
               onClick={handleStartReview}
@@ -211,7 +232,6 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           </div>
         </div>
 
-        {/* 主内容区 */}
         <div className="flex-1 overflow-y-auto p-4">
           {!selectedChapter ? (
             <div className="flex items-center justify-center h-full text-gray-500">
@@ -226,19 +246,34 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               onApply={(issue) => handleApplySuggestion(issue)}
               onDismiss={() => setCurrentReview(null)}
             />
+          ) : contentLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="animate-spin w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full" />
+            </div>
+          ) : chapterContent ? (
+            <div className="prose max-w-none">
+              <div className="whitespace-pre-wrap text-sm leading-relaxed">
+                {chapterContent}
+              </div>
+            </div>
           ) : (
             <div className="text-center py-8 text-gray-500">
-              <p className="text-sm">点击「AI审核」开始章节审核</p>
-              <p className="text-xs mt-1">或使用右侧对话与AI讨论章节内容</p>
+              <p className="text-sm">选择章节后内容将在此显示</p>
+              <p className="text-xs mt-1">点击「AI审核」开始章节审核</p>
+              <p className="text-xs">或使用右侧对话与AI讨论章节内容</p>
             </div>
           )}
         </div>
       </main>
 
-      {/* 右侧面板 - 章节对话 / 团队对话 */}
+      <div
+        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-blue-400 active:bg-blue-500 transition-colors"
+        onMouseDown={handleMouseDown("right")}
+      />
+
       <aside
-        className={`border-l flex flex-col transition-all ${rightPanelCollapsed ? "w-10" : "w-80"}`}
-        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}
+        className="border-l flex flex-col flex-shrink-0"
+        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)", width: rightPanelCollapsed ? 40 : rightWidth }}
       >
         <div className="flex items-center border-b" style={{ borderColor: "var(--border)" }}>
           {!rightPanelCollapsed && (
@@ -274,18 +309,17 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="flex-1 overflow-y-auto p-3">
               {activeTab === "chapter" ? (
                 <ChapterChatView
-                  messages={chatMessages}
+                  messages={externalChatMessages || []}
                   loading={loading}
                 />
               ) : (
                 <TeamChatView
-                  messages={teamMessages}
+                  messages={externalTeamMessages || []}
                   loading={loading}
                 />
               )}
             </div>
 
-            {/* 输入区 */}
             <div className="p-3 border-t" style={{ borderColor: "var(--border)" }}>
               {activeTab === "chapter" ? (
                 <div className="flex gap-2">
@@ -422,7 +456,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
             </div>
             <p className="text-sm font-medium mb-1">{issue.location}</p>
             <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">{issue.reason}</p>
-            
+
             {issue.original && issue.suggested && (
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
@@ -439,7 +473,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
                 </div>
               </div>
             )}
-            
+
             <div className="flex justify-end gap-2 mt-3">
               <button
                 onClick={() => onApply(issue)}

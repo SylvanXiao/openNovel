@@ -1,27 +1,12 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { api } from "@/lib/api";
+import type { ChatMessage, ChatAnnotation, ChapterVersion, ChapterLog } from "@/types/workspace";
 
-export interface ChatMessage {
-  id: string;
-  type: "user" | "assistant" | "system";
-  role?: string;
-  content: string;
-  timestamp: number;
-  chapterId?: string;
-  annotations?: ChatAnnotation[];
-}
+export type { ChatAnnotation, ChapterVersion, ChapterLog, ChatMessage };
 
-export interface ChatAnnotation {
-  id: string;
-  type: "suggestion" | "question" | "reference";
-  start: number;
-  end: number;
-  content: string;
-  resolved?: boolean;
-}
-
-interface UseChapterDialogOptions {
+export interface UseChapterDialogOptions {
   projectId: string;
   chapterId?: string;
   onApplySuggestion?: (chapterId: string, suggestion: string, original: string) => Promise<void>;
@@ -30,7 +15,7 @@ interface UseChapterDialogOptions {
 
 export function useChapterDialog(options: UseChapterDialogOptions) {
   const { projectId, chapterId, onApplySuggestion, onIgnoreAnnotation } = options;
-  
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentChapterId, setCurrentChapterId] = useState(chapterId);
@@ -52,16 +37,10 @@ export function useChapterDialog(options: UseChapterDialogOptions) {
     setLoading(true);
 
     try {
-      const response = await fetch(`/api/projects/${projectId}/chapter-chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chapter_id: targetId,
-          message: content,
-        }),
+      const data = await api.chapterChat(projectId, {
+        chapter_id: targetId,
+        message: content,
       });
-
-      const data = await response.json();
 
       const assistantMessage: ChatMessage = {
         id: `msg_${Date.now() + 1}`,
@@ -70,7 +49,7 @@ export function useChapterDialog(options: UseChapterDialogOptions) {
         content: data.response || data.error || "处理失败",
         timestamp: Date.now(),
         chapterId: targetId,
-        annotations: data.annotations || [],
+        annotations: data.annotations as ChatAnnotation[] | undefined,
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
@@ -91,14 +70,14 @@ export function useChapterDialog(options: UseChapterDialogOptions) {
   const applyAnnotation = useCallback(async (messageId: string, annotationId: string) => {
     const message = messages.find((m) => m.id === messageId);
     const annotation = message?.annotations?.find((a) => a.id === annotationId);
-    
+
     if (!message || !annotation || !currentChapterId) return;
 
     setAnnotationStates((prev) => ({ ...prev, [annotationId]: true }));
 
     try {
       await onApplySuggestion?.(currentChapterId, annotation.content, "");
-      
+
       setMessages((prev) =>
         prev.map((m) => {
           if (m.id === messageId) {
@@ -119,7 +98,7 @@ export function useChapterDialog(options: UseChapterDialogOptions) {
 
   const ignoreAnnotation = useCallback((messageId: string, annotationId: string) => {
     onIgnoreAnnotation?.(annotationId);
-    
+
     setMessages((prev) =>
       prev.map((m) => {
         if (m.id === messageId) {
@@ -160,27 +139,6 @@ interface UseChapterVersionsOptions {
   projectId: string;
 }
 
-export interface ChapterVersion {
-  version_id: string;
-  filename: string;
-  created_at: string;
-  word_count: number;
-  title: string;
-  content?: string;
-}
-
-export interface ChapterLog {
-  timestamp: string;
-  volume: number;
-  chapter: number;
-  action: string;
-  original?: string;
-  suggested?: string;
-  reason?: string;
-  version_id?: string;
-  user: string;
-}
-
 export function useChapterVersions(options: UseChapterVersionsOptions) {
   const { projectId } = options;
 
@@ -191,11 +149,8 @@ export function useChapterVersions(options: UseChapterVersionsOptions) {
   const fetchVersions = useCallback(async (volume: number, chapter: number) => {
     setLoading(true);
     try {
-      const response = await fetch(
-        `/api/projects/${projectId}/chapters/${volume}/${chapter}/versions`
-      );
-      const data = await response.json();
-      setVersions(data.versions || []);
+      const data = await api.listVersions(projectId, volume, chapter);
+      setVersions((data.versions || []) as unknown as ChapterVersion[]);
     } catch (error) {
       console.error("Failed to fetch versions:", error);
     } finally {
@@ -205,11 +160,8 @@ export function useChapterVersions(options: UseChapterVersionsOptions) {
 
   const fetchVersionContent = useCallback(async (volume: number, chapter: number, versionId: string) => {
     try {
-      const response = await fetch(
-        `/api/projects/${projectId}/chapters/${volume}/${chapter}/versions/${versionId}`
-      );
-      const data = await response.json();
-      return data.content;
+      const data = await api.getVersionContent(projectId, volume, chapter, versionId);
+      return data.content || null;
     } catch (error) {
       console.error("Failed to fetch version content:", error);
       return null;
@@ -218,13 +170,11 @@ export function useChapterVersions(options: UseChapterVersionsOptions) {
 
   const fetchLogs = useCallback(async (volume?: number, chapter?: number) => {
     try {
-      const url = volume && chapter
-        ? `/api/projects/${projectId}/chapters/${volume}/${chapter}/logs`
-        : `/api/projects/${projectId}/logs`;
-      
-      const response = await fetch(url);
-      const data = await response.json();
-      setLogs(data.logs || []);
+      const data = volume && chapter
+        ? await api.listChapterLogs(projectId, volume, chapter)
+        : await api.listProjectLogs(projectId);
+
+      setLogs((data.logs || []) as unknown as ChapterLog[]);
     } catch (error) {
       console.error("Failed to fetch logs:", error);
     }
@@ -232,15 +182,7 @@ export function useChapterVersions(options: UseChapterVersionsOptions) {
 
   const restoreVersion = useCallback(async (volume: number, chapter: number, versionId: string) => {
     try {
-      const response = await fetch(
-        `/api/projects/${projectId}/chapters/${volume}/${chapter}/versions/restore`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ version_id: versionId }),
-        }
-      );
-      const data = await response.json();
+      const data = await api.restoreVersion(projectId, volume, chapter, versionId);
       return data.success;
     } catch (error) {
       console.error("Failed to restore version:", error);

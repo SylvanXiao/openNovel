@@ -17,8 +17,12 @@ import shutil
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-# 确保可以导入 src 模块
+# 确保 can import src modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Bypass system proxy for localhost
+os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,::1")
+os.environ.setdefault("no_proxy", "localhost,127.0.0.1,::1")
 
 
 @pytest.fixture

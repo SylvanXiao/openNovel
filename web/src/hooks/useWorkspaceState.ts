@@ -31,7 +31,6 @@ export interface WorkspaceState {
   bookNameSuggestions: any[];
   finalBookNames: any[];
   discussionLog: string[];
-  isDiscussing: boolean;
 
   // UI 状态
   showModelSettings: boolean;
@@ -204,7 +203,6 @@ const initialState: WorkspaceState = {
   bookNameSuggestions: [],
   finalBookNames: [],
   discussionLog: [],
-  isDiscussing: false,
   showModelSettings: false,
   showGuide: false,
   showPhaseGuide: false,

@@ -3,7 +3,7 @@
  * 封装所有后端 API 调用
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003';
 
 // ============== 认证辅助函数 ==============
 
@@ -688,6 +688,186 @@ class ApiClient {
     reviewedChapters: Array<{ volume: number; chapter: number }>;
   }> {
     return this.request(`/projects/${projectId}/resources`);
+  }
+
+  // ============== 章节对话 ==============
+
+  async chapterChat(
+    projectId: string,
+    data: { chapter_id: string; message: string }
+  ): Promise<{ response?: string; annotations?: Array<{ id: string; type: string; start: number; end: number; content: string }>; error?: string }> {
+    return this.request(`/projects/${projectId}/chapter-chat`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async chapterApply(
+    projectId: string,
+    data: { chapter_id: string; suggestion: string; original_text: string }
+  ): Promise<{ success: boolean }> {
+    return this.request(`/projects/${projectId}/chapter-apply`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 章节审核 ==============
+
+  async chapterReview(
+    projectId: string,
+    data: { volume: number; chapter: number; review_type?: string }
+  ): Promise<{ success: boolean; score?: number; issues?: Array<{ id?: string; type: string; category: string; location: string; original: string; suggested: string; reason: string }>; summary?: string }> {
+    return this.request(`/projects/${projectId}/chapter-review`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async chapterFix(
+    projectId: string,
+    data: { volume: number; chapter: number; fixes: Array<{ id: string; action: 'apply' | 'ignore'; original?: string; suggested?: string }> }
+  ): Promise<{ success: boolean }> {
+    return this.request(`/projects/${projectId}/chapter-fix`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 版本管理 ==============
+
+  async listVersions(
+    projectId: string,
+    volume: number,
+    chapter: number
+  ): Promise<{ versions: Array<Record<string, unknown>>; current_version?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions`);
+  }
+
+  async getVersionContent(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    versionId: string
+  ): Promise<{ content?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions/${versionId}`);
+  }
+
+  async createVersion(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    data: { action: string; description: string; creator_type: 'user' | 'ai' | 'system' }
+  ): Promise<{ version?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async restoreVersion(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    versionId: string
+  ): Promise<{ success: boolean }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ version_id: versionId }),
+    });
+  }
+
+  async rollbackVersion(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    targetVersion: string,
+    createBackup: boolean = true
+  ): Promise<{ success: boolean; new_version?: string; message?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ target_version: targetVersion, create_backup: createBackup }),
+    });
+  }
+
+  async compareVersions(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    fromVersion: string,
+    toVersion: string
+  ): Promise<{ stats?: Record<string, unknown>; diff?: Array<Record<string, unknown>> }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions/compare?from=${fromVersion}&to=${toVersion}`);
+  }
+
+  // ============== 章节日志 ==============
+
+  async listChapterLogs(
+    projectId: string,
+    volume: number,
+    chapter: number
+  ): Promise<{ logs: Array<Record<string, unknown>> }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/logs`);
+  }
+
+  async listProjectLogs(projectId: string): Promise<{ logs: Array<Record<string, unknown>> }> {
+    return this.request(`/projects/${projectId}/logs`);
+  }
+
+  // ============== 章节元数据 ==============
+
+  async getChapterMetadata(
+    projectId: string,
+    volume: number,
+    chapter: number
+  ): Promise<Record<string, unknown>> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/metadata`);
+  }
+
+  // ============== 用户偏好 ==============
+
+  async getUserPreferences(): Promise<Record<string, unknown>> {
+    return this.request('/users/me/preferences');
+  }
+
+  async updateUserPreferences(data: Record<string, unknown>): Promise<{ success: boolean }> {
+    return this.request('/users/me/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 对话历史 ==============
+
+  async listConversationHistory(
+    projectId: string,
+    page: number = 1,
+    pageSize: number = 50
+  ): Promise<{ messages: Array<Record<string, unknown>>; total: number }> {
+    return this.request(`/projects/${projectId}/conversation-history?page=${page}&page_size=${pageSize}`);
+  }
+
+  async saveConversationMessage(
+    projectId: string,
+    data: { role: string; content: string; chapter_id?: string }
+  ): Promise<{ success: boolean }> {
+    return this.request(`/projects/${projectId}/conversation-history`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 团队记忆 ==============
+
+  async getTeamMemory(projectId: string): Promise<{ memories: Array<Record<string, unknown>> }> {
+    return this.request(`/projects/${projectId}/team-memory`);
+  }
+
+  async addTeamMemory(projectId: string, data: { content: string; tags?: string[] }): Promise<{ success: boolean; id?: string }> {
+    return this.request(`/projects/${projectId}/team-memory`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
   // ============== 真相快照 ==============

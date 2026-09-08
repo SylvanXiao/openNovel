@@ -16,8 +16,12 @@ export interface ChapterLog {
 }
 
 interface ChapterLogsPanelProps {
-  logs: ChapterLog[];
-  onViewDetail: (log: ChapterLog) => void;
+  projectId?: string;
+  volume?: number;
+  chapter?: number;
+  onClose?: () => void;
+  logs?: ChapterLog[];
+  onViewDetail?: (log: ChapterLog) => void;
   onFilterChange?: (filter: LogFilter) => void;
   loading?: boolean;
 }
@@ -30,7 +34,11 @@ interface LogFilter {
 }
 
 export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
-  logs,
+  projectId,
+  volume,
+  chapter,
+  onClose,
+  logs = [],
   onViewDetail,
   onFilterChange,
   loading,
@@ -213,7 +221,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
                   {isExpanded && (
                     <div
                       className="px-4 pb-4 text-sm"
-                      onClick={() => onViewDetail(log)}
+                      onClick={() => onViewDetail?.(log)}
                     >
                       <div className="space-y-2">
                         <div className="grid grid-cols-2 gap-2 text-xs">

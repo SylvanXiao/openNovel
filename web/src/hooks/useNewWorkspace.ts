@@ -3,54 +3,20 @@
 import { useState, useCallback, useEffect } from "react";
 import { useAppStore } from "@/store";
 import { api } from "@/lib/api";
+import type {
+  ChatMessage,
+  ReviewData,
+  ChapterVersion,
+  ChapterLog,
+} from "@/types/workspace";
 
-export interface ChapterVersion {
-  version_id: string;
-  created_at: string;
-  word_count: number;
-  title: string;
-}
-
-export interface ChapterLog {
-  timestamp: string;
-  volume: number;
-  chapter: number;
-  action: string;
-  original?: string;
-  suggested?: string;
-  user: string;
-}
-
-export interface ReviewData {
-  score: number;
-  issues: ReviewIssue[];
-  summary: string;
-}
-
-export interface ReviewIssue {
-  id: string;
-  type: "error" | "warning" | "suggestion";
-  category: string;
-  location: string;
-  original: string;
-  suggested: string;
-  reason: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  type: "user" | "assistant" | "system";
-  role?: string;
-  content: string;
-  timestamp: number;
-  chapterId?: string;
-}
+export type { ChapterVersion, ChapterLog, ReviewData };
+export type { ChatMessage };
 
 export function useNewWorkspace(projectId: string) {
   const {
     chaptersList,
     loadChaptersList,
-    currentProject,
     user,
   } = useAppStore();
 
@@ -82,20 +48,10 @@ export function useNewWorkspace(projectId: string) {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`/api/projects/${projectId}/chapter-chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          chapter_id: chapterId,
-          message,
-        }),
+      const data = await api.chapterChat(projectId, {
+        chapter_id: chapterId,
+        message,
       });
-
-      const data = await response.json();
 
       const assistantMsg: ChatMessage = {
         id: `msg_${Date.now() + 1}`,
@@ -128,21 +84,11 @@ export function useNewWorkspace(projectId: string) {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`/api/projects/${projectId}/chapter-review`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          volume,
-          chapter,
-          review_type: "all",
-        }),
+      const data = await api.chapterReview(projectId, {
+        volume,
+        chapter,
+        review_type: "all",
       });
-
-      const data = await response.json();
 
       if (data.success) {
         const reviewData: ReviewData = {
@@ -176,24 +122,12 @@ export function useNewWorkspace(projectId: string) {
   ): Promise<boolean> => {
     if (!projectId) return false;
 
-    const [volume, chapter] = chapterId.split("-").map(Number);
-
     try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`/api/projects/${projectId}/chapter-apply`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          chapter_id: chapterId,
-          suggestion,
-          original_text: original,
-        }),
+      const data = await api.chapterApply(projectId, {
+        chapter_id: chapterId,
+        suggestion,
+        original_text: original,
       });
-
-      const data = await response.json();
       return data.success || false;
     } catch (error) {
       console.error("Apply suggestion error:", error);

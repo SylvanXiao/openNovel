@@ -25,18 +25,26 @@ export interface ChapterLog {
 }
 
 interface VersionHistoryPanelProps {
-  versions: ChapterVersion[];
-  logs: ChapterLog[];
-  onViewVersion: (version: ChapterVersion) => void;
-  onRestoreVersion: (version: ChapterVersion) => Promise<boolean>;
-  onViewLog: (log: ChapterLog) => void;
+  projectId?: string;
+  volume?: number;
+  chapter?: number;
+  onClose?: () => void;
+  versions?: ChapterVersion[];
+  logs?: ChapterLog[];
+  onViewVersion?: (version: ChapterVersion) => void;
+  onRestoreVersion?: (version: ChapterVersion) => Promise<boolean>;
+  onViewLog?: (log: ChapterLog) => void;
   currentVersionId?: string;
   loading?: boolean;
 }
 
 export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
-  versions,
-  logs,
+  projectId,
+  volume,
+  chapter,
+  onClose,
+  versions = [],
+  logs = [],
   onViewVersion,
   onRestoreVersion,
   onViewLog,
@@ -56,6 +64,10 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
 
     setRestoringId(version.version_id);
     try {
+      if (!onRestoreVersion) {
+        alert("暂不支持版本恢复");
+        return;
+      }
       const success = await onRestoreVersion(version);
       if (success) {
         alert("版本已恢复");
@@ -210,7 +222,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                       {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
                     <button
-                      onClick={() => onViewVersion(version)}
+                      onClick={() => onViewVersion?.(version)}
                       className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
                       title="查看内容"
                     >
@@ -270,7 +282,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
               <div
                 key={idx}
                 className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer"
-                onClick={() => onViewLog(log)}
+                onClick={() => onViewLog?.(log)}
               >
                 <div className="flex items-center justify-between">
                   <span className={`px-1.5 py-0.5 text-xs rounded ${getActionColor(log.action)}`}>
@@ -296,7 +308,7 @@ interface CompareViewProps {
   versions: ChapterVersion[];
   onSelectVersion: (version: ChapterVersion) => void;
   selectedVersions: [string | null, string | null];
-  onViewVersion: (version: ChapterVersion) => void;
+  onViewVersion?: (version: ChapterVersion) => void;
 }
 
 const CompareView: React.FC<CompareViewProps> = ({
@@ -363,7 +375,7 @@ const CompareView: React.FC<CompareViewProps> = ({
         </div>
       </div>
 
-      {leftVersion && rightVersion && (
+      {leftVersion && rightVersion && onViewVersion && (
         <div className="p-2 border-t border-gray-200 dark:border-gray-700">
           <button
             onClick={() => onViewVersion(leftVersion)}

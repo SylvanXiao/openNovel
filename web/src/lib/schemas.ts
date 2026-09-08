@@ -122,14 +122,14 @@ export const AuthResponseSchema = z.object({
 export const ChatRequestSchema = z.object({
   message: z.string().min(1).max(5000),
   project_id: z.string().optional(),
-  context: z.record(z.unknown()).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const ChatResponseSchema = z.object({
   success: z.boolean(),
   response: z.string().optional(),
   action: z.string().optional(),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
   reply: z.string().optional(),
 });
 
@@ -167,7 +167,7 @@ export const IntentRecognitionResponseSchema = z.object({
   success: z.boolean(),
   intent: z.string(),
   action: z.string().optional(),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
   reply: z.string().optional(),
   confidence: z.number().optional(),
 });

@@ -825,6 +825,75 @@ class ApiClient {
     });
   }
 
+  // ============== 媒体生成（Agnes 图像 / 视频） ==============
+
+  /** Agnes 图像生成（同步）。多图合成(≥2 输入图)后端会自动切 2.1-flash。 */
+  async generateImage(
+    projectId: string,
+    data: {
+      prompt: string;
+      size?: string;
+      ratio?: string;
+      image?: string[];
+      return_base64?: boolean;
+      response_format?: string;
+      model?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    url: string | null;
+    b64_json: string | null;
+    revised_prompt?: string | null;
+    model: string;
+  }> {
+    return this.request(`/projects/${projectId}/generate-image`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /** 创建 Agnes 视频任务（异步）。返回 video_id + 轮询路径 poll_path。 */
+  async createVideo(
+    projectId: string,
+    data: {
+      prompt: string;
+      mode?: 'text' | 'keyframe' | 'reference';
+      seconds?: string;
+      aspect_ratio?: string;
+      seed?: number;
+      first_frame?: string;
+      last_frame?: string;
+      images?: string[];
+      audios?: string[];
+    }
+  ): Promise<{
+    success: boolean;
+    video_id: string | null;
+    task: unknown;
+    model: string;
+    poll_path?: string;
+  }> {
+    return this.request(`/projects/${projectId}/generate-video`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /** 查询 Agnes 视频任务状态；status=completed 时返回 video_url。 */
+  async getVideoStatus(
+    projectId: string,
+    videoId: string
+  ): Promise<{
+    success: boolean;
+    video_id: string;
+    status?: string | null;
+    video_url?: string | null;
+    error?: unknown;
+    raw?: unknown;
+  }> {
+    return this.request(`/projects/${projectId}/video-status/${videoId}`);
+  }
+
   // ============== 章节审核 ==============
 
   async chapterReview(

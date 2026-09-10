@@ -12,12 +12,14 @@ import {
   Globe,
   Target,
   RefreshCw,
+  Clapperboard,
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { ModelSettings } from '@/components/layout/ModelSettings';
+import { MediaStudio } from '@/components/MediaStudio/MediaStudio';
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -120,6 +122,7 @@ export default function WorkspacePage() {
   
   // 模型设置弹窗
   const [showModelSettings, setShowModelSettings] = useState(false);
+  const [showMediaStudio, setShowMediaStudio] = useState(false);
   
   // 资源面板状态
   const [resourcePanel, setResourcePanel] = useState<{
@@ -3535,6 +3538,16 @@ export default function WorkspacePage() {
             >
               <Settings size={18} style={{ color: 'var(--muted-foreground)' }} />
             </button>
+
+            {currentProject?.project_id && (
+              <button
+                onClick={() => setShowMediaStudio(true)}
+                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                title="媒体生成（图像 / 视频）"
+              >
+                <Clapperboard size={18} style={{ color: 'var(--muted-foreground)' }} />
+              </button>
+            )}
             
             {isAuthenticated && user ? (
               <div className="flex items-center gap-2">
@@ -3693,6 +3706,14 @@ export default function WorkspacePage() {
               </p>
             </div>
           </div>
+        )}
+
+        {currentProject?.project_id && (
+          <MediaStudio
+            projectId={currentProject.project_id}
+            open={showMediaStudio}
+            onClose={() => setShowMediaStudio(false)}
+          />
         )}
           </div>
         </div>

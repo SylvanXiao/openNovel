@@ -6,6 +6,7 @@ from typing import Dict, Any, Optional, List, Callable
 from enum import Enum
 from dataclasses import dataclass, field
 from datetime import datetime
+import asyncio
 import json
 
 class Phase(Enum):
@@ -222,6 +223,7 @@ class WorkflowEngine:
         
         # 主导Agent先发言
         leader = self.agents.get(config.leader)
+        leader_opinion = ""
         if leader:
             leader_result = await leader.process({
                 "task": "discuss",
@@ -229,21 +231,35 @@ class WorkflowEngine:
                 "role": "leader",
                 **context
             })
-            results[config.leader] = leader_result.content
-        
-        # 协作Agent依次参与
-        for collab_name in config.collaborators:
-            collab_agent = self.agents.get(collab_name)
-            if collab_agent:
-                collab_result = await collab_agent.process({
+            leader_opinion = leader_result.content if leader_result.success else ""
+            results[config.leader] = leader_opinion
+
+        # 协作Agent并行参与（互不依赖，只需看到主导Agent的意见）
+        collab_names = [
+            name for name in config.collaborators if self.agents.get(name)
+        ]
+        if collab_names:
+            async def _collab(name: str) -> Any:
+                agent = self.agents[name]
+                res = await agent.process({
                     "task": "discuss",
                     "topic": topic,
                     "role": "collaborator",
-                    "leader_opinion": results.get(config.leader, ""),
+                    "leader_opinion": leader_opinion,
                     **context
                 })
-                results[collab_name] = collab_result.content
-        
+                return name, res
+
+            collab_results = await asyncio.gather(
+                *(_collab(name) for name in collab_names),
+                return_exceptions=True
+            )
+            for item in collab_results:
+                if isinstance(item, Exception):
+                    continue
+                name, res = item
+                results[name] = res.content if res.success else str(res.error)
+
         return results
     
     def record_confirmation(self, phase: Phase, confirmed: bool) -> None:

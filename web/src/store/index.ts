@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { api, Project, Chapter, Foreshadow, WorkflowProgress } from '@/lib/api';
 
 // 主题类型
-export type ThemeMode = 'minimal' | 'cyberpunk' | 'book';
+export type ThemeMode = 'minimal' | 'cyberpunk' | 'book' | 'dark';
+export const THEME_STORAGE_KEY = 'opennovel_theme';
 
 // 模型提供商类型
 export type ModelProvider = 
@@ -387,6 +388,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           // 使用默认配置
         }
       }
+
+      // 恢复主题
+      const savedTheme = localStorage.getItem(THEME_STORAGE_KEY) as ThemeMode | null;
+      if (savedTheme && ['minimal', 'cyberpunk', 'book', 'dark'].includes(savedTheme)) {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        set({ theme: savedTheme });
+      }
     }
   },
   
@@ -459,7 +467,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   
   // 主题
   theme: 'minimal',
-  setTheme: (theme) => set({ theme }),
+  setTheme: (theme) => {
+    // 持久化 + 应用 data-theme 属性（让 CSS [data-theme] 选择器生效）
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+    set({ theme });
+  },
   
   // 模型设置（按Agent ID存储配置）
   modelConfig: {},

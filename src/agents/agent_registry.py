@@ -224,25 +224,38 @@ class AgentRegistry:
     ) -> Dict[str, DelegationResult]:
         """
         并行委托任务给多个Agent
-        
+
+        所有目标Agent真正并发执行（asyncio.gather），整体耗时取决于最慢的那个，
+        而非各Agent耗时之和。单个Agent失败不影响其他Agent的结果。
+
         Args:
             targets: 目标Agent列表
             task: 任务数据
-            
+
         Returns:
             各Agent的结果
         """
-        tasks = {
-            role: self.delegate(role, task)
-            for role in targets
-            if role in self._agents
-        }
-        
-        results = {}
-        for role, future in tasks.items():
-            results[role] = await future
-        
-        return results
+        valid_targets = [role for role in targets if role in self._agents]
+        if not valid_targets:
+            return {}
+
+        # 使用 asyncio.gather 真正并发执行；return_exceptions=True 保证单个失败不影响其他
+        results = await asyncio.gather(
+            *(self.delegate(role, task) for role in valid_targets),
+            return_exceptions=True
+        )
+
+        out: Dict[str, DelegationResult] = {}
+        for role, result in zip(valid_targets, results):
+            if isinstance(result, Exception):
+                out[role] = DelegationResult(
+                    success=False,
+                    error=str(result),
+                    delegated_to=role,
+                )
+            else:
+                out[role] = result
+        return out
     
     # ========== 消息传递 ==========
     

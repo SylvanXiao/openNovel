@@ -75,6 +75,31 @@ export const themes = {
     },
     borderRadius: '0.25rem',
   },
+
+  dark: {
+    name: '暗黑',
+    colors: {
+      background: '#0f172a',
+      foreground: '#f1f5f9',
+      card: '#1e293b',
+      cardForeground: '#f1f5f9',
+      primary: '#3b82f6',
+      primaryForeground: '#ffffff',
+      secondary: '#334155',
+      secondaryForeground: '#cbd5e1',
+      muted: '#1e293b',
+      mutedForeground: '#94a3b8',
+      accent: '#3b82f6',
+      accentForeground: '#ffffff',
+      border: '#334155',
+      ring: '#3b82f6',
+    },
+    fonts: {
+      sans: ['Inter', 'system-ui', 'sans-serif'],
+      serif: ['Georgia', 'serif'],
+    },
+    borderRadius: '0.5rem',
+  },
 };
 
 export type ThemeName = keyof typeof themes;

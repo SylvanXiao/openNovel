@@ -72,14 +72,25 @@ class MediaGenerator:
         payload: Optional[Dict[str, Any]] = None,
     ) -> tuple:
         """执行一次 HTTP 请求，返回 (status_code, json_body)。"""
+        import asyncio
         import aiohttp
 
         if self._session is not None:
-            return await self._do_request(self._session, method, url, headers, payload)
+            try:
+                return await self._do_request(self._session, method, url, headers, payload)
+            except aiohttp.ClientError as e:
+                raise MediaError(f"网络请求失败: {e}") from e
+            except asyncio.TimeoutError as e:
+                raise MediaError("请求超时") from e
 
         timeout = aiohttp.ClientTimeout(total=300, sock_read=120)
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            return await self._do_request(session, method, url, headers, payload)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+                return await self._do_request(session, method, url, headers, payload)
+        except aiohttp.ClientError as e:
+            raise MediaError(f"网络请求失败: {e}") from e
+        except asyncio.TimeoutError as e:
+            raise MediaError("请求超时") from e
 
     async def _do_request(
         self,

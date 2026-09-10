@@ -111,6 +111,20 @@ async def test_generate_image_upstream_error():
 
 
 @pytest.mark.asyncio
+async def test_network_error_raises_media_error():
+    """连接/DNS/超时等网络错误应转成 MediaError（端点侧 502），而非未捕获异常（500）。"""
+    import aiohttp
+
+    class FailingSession:
+        def post(self, url, json=None, headers=None):
+            raise aiohttp.ClientError("dns/conn fail")
+
+    gen = make_gen(session=FailingSession())
+    with pytest.raises(MediaError):
+        await gen.generate_image("x")
+
+
+@pytest.mark.asyncio
 async def test_generate_image_multi_image_uses_2_1():
     """≥2 张输入图默认走 2.1-flash（多图版），单张/无图走 2.5-flash。"""
     # 多图 → 2.1

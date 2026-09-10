@@ -29,6 +29,7 @@ class MediaGenerator:
     """
 
     IMAGE_MODEL = "agnes-image-2.5-flash"
+    IMAGE_MODEL_MULTI = "agnes-image-2.1-flash"  # 多图合成(≥2 输入图)专用，规避 2.5 在多图路径的 403 team_model_access_denied
     VIDEO_MODEL = "agnes-video-2.5-flash"
     DEFAULT_BASE_URL = "https://apihub.agnes-ai.com/v1"
 
@@ -104,6 +105,7 @@ class MediaGenerator:
         image: Optional[List[str]] = None,
         return_base64: bool = False,
         response_format: Optional[str] = None,
+        model: Optional[str] = None,
     ) -> Dict[str, Any]:
         """文生图 / 图生图 / 多图合成。
 
@@ -114,12 +116,18 @@ class MediaGenerator:
             image: 参考图列表（公网 URL 或 Data URI Base64）
             return_base64: True 时返回 b64_json 而非 URL
             response_format: 可选 "url"/"b64_json"（与 return_base64 二选一）
+            model: 显式指定图像模型；缺省时按输入图数量自动选择
+                   （≥2 张用 2.1-flash 多图版，否则 2.5-flash）
 
         Returns:
             {"url":..., "b64_json":..., "revised_prompt":..., "model":...}
         """
+        # 多图合成(≥2 输入图)默认走 2.1-flash，规避 2.5 在多图路径的 403 team_model_access_denied
+        chosen_model = model or (
+            self.IMAGE_MODEL_MULTI if (image and len(image) >= 2) else self.IMAGE_MODEL
+        )
         payload: Dict[str, Any] = {
-            "model": self.IMAGE_MODEL,
+            "model": chosen_model,
             "prompt": prompt,
             "size": size,
         }
@@ -143,7 +151,7 @@ class MediaGenerator:
             "url": item.get("url"),
             "b64_json": item.get("b64_json"),
             "revised_prompt": item.get("revised_prompt"),
-            "model": self.IMAGE_MODEL,
+            "model": chosen_model,
         }
 
     # ========== 视频生成（agnes-video-2.5-flash，异步任务） ==========

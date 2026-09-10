@@ -6785,13 +6785,14 @@ async def cleanup_chapter_versions(
 # ============== Agnes 媒体生成（图像 / 视频） ==============
 
 class GenerateImageRequest(BaseModel):
-    """Agnes 图像生成请求（agnes-image-2.5-flash）"""
+    """Agnes 图像生成请求（默认 agnes-image-2.5-flash，多图合成自动切 2.1-flash）"""
     prompt: str
     size: str = "2K"                 # 1K/2K/3K/4K
     ratio: str = "1:1"              # 1:1、3:4、16:9、9:16 等
     image: Optional[List[str]] = None  # 参考图（公网 URL 或 Data URI），用于图生图/多图合成
     return_base64: bool = False     # True 时返回 b64_json 而非 URL
     response_format: Optional[str] = None  # "url" / "b64_json"
+    model: Optional[str] = None     # 显式指定图像模型；缺省按 image 数量自动选择
 
 
 class GenerateVideoRequest(BaseModel):
@@ -6825,6 +6826,7 @@ async def generate_image(
             image=request.image,
             return_base64=request.return_base64,
             response_format=request.response_format,
+            model=request.model,
         )
     except MediaError as e:
         raise HTTPException(status_code=502, detail=str(e))

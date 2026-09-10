@@ -26,7 +26,7 @@ Generate and edit images through the Agnes AI API gateway using `agnes-image-2.5
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `model` | string | Yes | Fixed value `agnes-image-2.5-flash` |
+| `model` | string | Yes | Use `agnes-image-2.5-flash` for text-to-image. Use `agnes-image-2.1-flash` for multi-image composition (≥2 input images) if 2.5 returns 403 `team_model_access_denied` on the multi-image path |
 | `prompt` | string | Yes | Text instruction for generation or editing |
 | `size` | string | Yes | Size tier: `1K`, `2K`, `3K`, `4K` (recommended). Legacy values like `1024x768` are also accepted |
 | `ratio` | string | No | Aspect ratio: `1:1`, `3:4`, `4:3`, `16:9`, `9:16`, `2:3`, `3:2`, `21:9`. Default `1:1` |

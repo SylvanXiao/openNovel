@@ -110,6 +110,32 @@ async def test_generate_image_upstream_error():
         await gen.generate_image("x")
 
 
+@pytest.mark.asyncio
+async def test_generate_image_multi_image_uses_2_1():
+    """≥2 张输入图默认走 2.1-flash（多图版），单张/无图走 2.5-flash。"""
+    # 多图 → 2.1
+    s = FakeSession(post_script=[(200, {"data": [{"url": "u"}]})])
+    out = await make_gen(session=s).generate_image("合成", image=["a.png", "b.png"])
+    assert out["model"] == "agnes-image-2.1-flash"
+    _, _, payload, _ = s.calls[0]
+    assert payload["model"] == "agnes-image-2.1-flash"
+
+    # 单图 → 2.5
+    s2 = FakeSession(post_script=[(200, {"data": [{"url": "u"}]})])
+    out2 = await make_gen(session=s2).generate_image("风格化", image=["a.png"])
+    assert out2["model"] == "agnes-image-2.5-flash"
+
+    # 无图（文生图）→ 2.5
+    s3 = FakeSession(post_script=[(200, {"data": [{"url": "u"}]})])
+    out3 = await make_gen(session=s3).generate_image("一只猫")
+    assert out3["model"] == "agnes-image-2.5-flash"
+
+    # 显式 model 覆盖优先
+    s4 = FakeSession(post_script=[(200, {"data": [{"url": "u"}]})])
+    out4 = await make_gen(session=s4).generate_image("合成", image=["a.png", "b.png"], model="agnes-image-2.5-flash")
+    assert out4["model"] == "agnes-image-2.5-flash"
+
+
 # ---------- 视频 ----------
 
 @pytest.mark.asyncio

@@ -13,6 +13,11 @@ description: "Playbook to onboard a new LLM/media provider into OpenNovel (crede
 > 原则：**永远不改现有调用链**。新增平行凭证 + 服务 + 端点；旧模型继续可用，
 > 新模型缺 key 时会自动跳过并回退——这是期望的安全行为，不是 bug。
 
+**可复制模板**（Step 5/6/7 直接照抄改占位符）：`templates/` 目录
+- `media_generator.template.py` — 媒体服务骨架（同步图像 + 异步视频建任务/轮询 + 可注入 session）
+- `endpoints.template.py` — FastAPI 端点块（400 未配置 / 502 上游 / poll_path）
+- `media_tests.template.py` — fake-session 测试骨架（happy / 上游错 / 缺 key）
+
 ## 何时使用
 - 为 7 个 Agent 角色中的某个换/新增 LLM
 - 把某个厂商的图像 / 视频 / 其它生成 API 包进项目
@@ -68,7 +73,7 @@ if "agnes" in name_lower:
 `src/agents/bimo_agent.py:112`）读 `model_manager.role_model_map.get("笔墨", ...)` 写进
 AgentConfig。改映射 = 换该角色实际用的模型。
 
-## Step 5 —（有生成 API 才做）封装媒体
+## Step 5 —（有生成 API 才做）封装媒体 【模板: templates/media_generator.template.py】
 新建 `src/core/media_generator.py`（或聚焦的服务），严格照厂商文档：
 - 一个类：`__init__` 读 `ENV_VAR` + base_url；`session` 可注入（供测试 mock）。
 - 同步媒体（图像）：构造精确端点/请求体，返回解析结果；非 200 抛 `MediaError`。
@@ -78,14 +83,14 @@ AgentConfig。改映射 = 换该角色实际用的模型。
 - `_root()` 助手：去掉 base_url 末尾的 `/v1`，好让非 `/v1` 路径（如 `GET /agnesapi`）落在网关根。
 - 在 `src/core/__init__.py` 导出该类 + 错误类型。
 
-## Step 6 — 暴露端点 `src/api/main.py`
+## Step 6 — 暴露端点 `src/api/main.py` 【模板: templates/endpoints.template.py】
 每个能力加 FastAPI 路由（统一挂在 `/projects/{project_id}/...`，做格式校验 + 鉴权）：
 - 未配置 key → HTTP 400（明确文案）
 - 上游失败（`MediaError`）→ HTTP 502
 - 异步任务 → 返回 `task_id` + 客户端轮询用的 `poll_path`
 - 请求 Pydantic 模型照抄厂商参数 + 约束（数量上限、必填项、mode 规则）。
 
-## Step 7 — 测试 `tests/test_*.py`（不打真实网络）
+## Step 7 — 测试 `tests/test_*.py`（不打真实网络）【模板: templates/media_tests.template.py】
 用 fake session mock aiohttp 传输层：
 ```python
 class FakeSession:

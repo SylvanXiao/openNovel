@@ -41,9 +41,7 @@ Thumbs.db
 
 # Project specific
 projects/
-data/*.json
-data/*.db
-!data/.gitkeep
+data/
 
 # Test screenshots
 *.jpg

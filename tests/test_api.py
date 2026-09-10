@@ -6,11 +6,40 @@ OpenNovel API 测试
 import requests
 import sys
 import os
+import pytest
 
 # 配置
 API_BASE = "http://127.0.0.1:8003"
 TEST_USER = "test"
 TEST_PASSWORD = "test123"
+
+
+@pytest.fixture
+def token():
+    """登录获取 token"""
+    r = requests.post(
+        f"{API_BASE}/auth/login",
+        json={"username": TEST_USER, "password": TEST_PASSWORD}
+    )
+    if r.status_code != 200:
+        pytest.skip("Backend not running or login failed")
+    return r.json()["token"]
+
+
+@pytest.fixture
+def project_id(token):
+    """获取第一个项目 ID"""
+    r = requests.get(
+        f"{API_BASE}/projects",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    if r.status_code != 200:
+        pytest.skip("Projects API not available")
+    data = r.json()
+    projects = data.get("projects", data) if isinstance(data, dict) else data
+    if not projects:
+        pytest.skip("No projects to test")
+    return projects[0]["project_id"]
 
 
 def test_health():

@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, AsyncMock, patch
 # 确保可以导入 src 模块
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-API_BASE = "http://127.0.0.1:8000"
+API_BASE = "http://127.0.0.1:8003"
 
 
 # ============== Fixtures ==============

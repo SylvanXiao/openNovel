@@ -106,7 +106,11 @@ async def require_auth(request: Request) -> dict:
     user = getattr(request.state, 'user', None)
     if not user:
         raise HTTPException(status_code=401, detail="无效的认证信息")
-    return user
+    if hasattr(user, 'model_dump'):
+        return user.model_dump()
+    if isinstance(user, dict):
+        return user
+    return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
 
 app = FastAPI(
     title="OpenNovel API",
@@ -5918,7 +5922,7 @@ async def get_chapter_version(project_id: str, volume: int, chapter: int, versio
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
     
-    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{version_id}.md")
+    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{request.version_id}.md")
     
     if not os.path.exists(version_file):
         raise HTTPException(status_code=404, detail="Version not found")
@@ -5936,8 +5940,13 @@ async def get_chapter_version(project_id: str, volume: int, chapter: int, versio
     }
 
 
+class VersionRestoreRequest(BaseModel):
+    """版本恢复请求"""
+    version_id: str
+
+
 @app.post("/projects/{project_id}/chapters/{volume}/{chapter}/versions/restore")
-async def restore_chapter_version(project_id: str, volume: int, chapter: int, version_id: str, user: dict = Depends(require_auth)):
+async def restore_chapter_version(project_id: str, volume: int, chapter: int, request: VersionRestoreRequest, user: dict = Depends(require_auth)):
     """从指定版本恢复"""
     project_id = _validate_project_id(project_id)
     project_dir = os.path.join(project_manager.projects_root, project_id)
@@ -5959,7 +5968,7 @@ async def restore_chapter_version(project_id: str, volume: int, chapter: int, ve
             f.write(backup_content)
     
     # 读取要恢复的版本
-    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{version_id}.md")
+    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{request.version_id}.md")
     if not os.path.exists(version_file):
         raise HTTPException(status_code=404, detail="Version not found")
     
@@ -5985,7 +5994,7 @@ async def restore_chapter_version(project_id: str, volume: int, chapter: int, ve
         "volume": volume,
         "chapter": chapter,
         "action": "restore_version",
-        "version_id": version_id,
+        "version_id": request.version_id,
         "user": user.get("username", "unknown")
     })
     
@@ -5994,7 +6003,7 @@ async def restore_chapter_version(project_id: str, volume: int, chapter: int, ve
     
     return {
         "success": True,
-        "message": f"已恢复到版本 {version_id}",
+        "message": f"已恢复到版本 {request.version_id}",
         "chapter_id": f"{volume}-{chapter}"
     }
 
@@ -6321,7 +6330,7 @@ class ConversationMessage(BaseModel):
 @app.get("/users/me/preferences")
 async def get_user_preferences(user: dict = Depends(require_auth)):
     """获取当前用户偏好设置"""
-    user_id = user.get("user_id")
+    user_id = user.get("id")
     if not user_id:
         raise HTTPException(status_code=400, detail="Invalid user")
     
@@ -6344,7 +6353,7 @@ async def get_user_preferences(user: dict = Depends(require_auth)):
 @app.put("/users/me/preferences")
 async def update_user_preferences(request: UserPreferences, user: dict = Depends(require_auth)):
     """更新用户偏好设置"""
-    user_id = user.get("user_id")
+    user_id = user.get("id")
     if not user_id:
         raise HTTPException(status_code=400, detail="Invalid user")
     
@@ -6560,8 +6569,8 @@ async def delete_team_memory(project_id: str, memory_id: str, user: dict = Depen
 
 class VersionCleanupRequest(BaseModel):
     """版本清理请求"""
-    volume: int
-    chapter: int
+    volume: Optional[int] = None
+    chapter: Optional[int] = None
     keep_count: int = 10  # 保留最近N个版本
     before_date: Optional[str] = None  # 只清理此日期之前的版本
 

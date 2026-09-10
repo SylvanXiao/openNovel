@@ -76,7 +76,7 @@ class ProjectManager:
             project_dir = os.path.join(self.projects_root, self.current_project.project_id)
             project_file = os.path.join(project_dir, "project.json")
             with open(project_file, "w", encoding="utf-8") as fw:
-                json.dump(self.current_project.to_dict(), f, ensure_ascii=False, indent=2)
+                json.dump(self.current_project.to_dict(), fw, ensure_ascii=False, indent=2)
     def load_project(self, project_id):
         project_file = os.path.join(self.projects_root, project_id, "project.json")
         if not os.path.exists(project_file):

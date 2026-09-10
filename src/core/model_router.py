@@ -208,6 +208,9 @@ class ModelRouter:
             caps.extend(["creative", "writing", "editing", "quality"])
         if "opus" in name_lower:
             caps.append("reasoning")
+        # Agnes 系列（apihub.agnes-ai.com）：长文本创作 + 图像/视频多模态
+        if "agnes" in name_lower:
+            caps.extend(["creative", "writing", "editing", "quality", "vision"])
         
         return caps
     
@@ -215,6 +218,9 @@ class ModelRouter:
         """推断模型适合的复杂度"""
         name_lower = model_name.lower()
         
+        # Agnes 系列虽名为 flash，但为强通用模型，按复杂任务处理
+        if "agnes" in name_lower:
+            return TaskComplexity.COMPLEX
         if "max" in name_lower or "235b" in name_lower or "opus" in name_lower:
             return TaskComplexity.COMPLEX
         elif "sonnet" in name_lower:
@@ -230,6 +236,8 @@ class ModelRouter:
         """推断成本等级 (1最便宜)"""
         name_lower = model_name.lower()
         
+        if "agnes" in name_lower:
+            return 5
         if "max" in name_lower or "235b" in name_lower or "opus" in name_lower:
             return 8
         elif "r1" in name_lower:
@@ -247,6 +255,9 @@ class ModelRouter:
         """推断上下文窗口"""
         name_lower = model_name.lower()
         
+        if "agnes" in name_lower:
+            # Agnes 3.0 系列 512K 上下文
+            return 512000
         if "claude" in name_lower:
             # Claude 3.5 Sonnet / 3 Sonnet 均为 200K
             return 200000

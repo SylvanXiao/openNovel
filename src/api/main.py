@@ -34,7 +34,8 @@ except ImportError:
 
 from src.core import (
     ProjectManager, ModelManager, WorkflowEngine, 
-    Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager
+    Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
+    MediaGenerator, MediaError
 )
 from src.core.auth import (
     UserRegister, UserLogin, User,
@@ -146,6 +147,8 @@ app.add_middleware(
 # 全局实例
 project_manager = ProjectManager(projects_root="./projects")
 model_manager = ModelManager(config_path="config/agent-config.json")
+# Agnes 媒体生成（图像 / 视频），从 AGNES_API_KEY 读取凭证
+media_generator = MediaGenerator()
 workflow_engine: Optional[WorkflowEngine] = None
 agents: Dict[str, Any] = {}
 MAX_MEMORY_MANAGERS = 50  # 最多缓存50个项目
@@ -6777,6 +6780,104 @@ async def cleanup_chapter_versions(
         "kept": len(files_to_keep),
         "total_before": len(files)
     }
+
+
+# ============== Agnes 媒体生成（图像 / 视频） ==============
+
+class GenerateImageRequest(BaseModel):
+    """Agnes 图像生成请求（agnes-image-2.5-flash）"""
+    prompt: str
+    size: str = "2K"                 # 1K/2K/3K/4K
+    ratio: str = "1:1"              # 1:1、3:4、16:9、9:16 等
+    image: Optional[List[str]] = None  # 参考图（公网 URL 或 Data URI），用于图生图/多图合成
+    return_base64: bool = False     # True 时返回 b64_json 而非 URL
+    response_format: Optional[str] = None  # "url" / "b64_json"
+
+
+class GenerateVideoRequest(BaseModel):
+    """Agnes 视频生成请求（agnes-video-2.5-flash，异步任务）"""
+    prompt: str
+    mode: str = "text"              # text / keyframe / reference
+    seconds: str = "5"              # "4"~"12"
+    aspect_ratio: str = "16:9"
+    seed: Optional[int] = None
+    first_frame: Optional[str] = None  # keyframe 模式
+    last_frame: Optional[str] = None   # keyframe 模式
+    images: Optional[List[str]] = None  # reference 模式（≤5）
+    audios: Optional[List[str]] = None  # reference 模式（≤3）
+
+
+@app.post("/projects/{project_id}/generate-image")
+async def generate_image(
+    project_id: str,
+    request: GenerateImageRequest,
+    user: dict = Depends(require_auth),
+):
+    """调用 Agnes 图像模型生成 / 编辑图片（同步）。"""
+    _validate_project_id(project_id)
+    if not media_generator.configured:
+        raise HTTPException(status_code=400, detail="AGNES_API_KEY 未配置，无法生成图像")
+    try:
+        result = await media_generator.generate_image(
+            prompt=request.prompt,
+            size=request.size,
+            ratio=request.ratio,
+            image=request.image,
+            return_base64=request.return_base64,
+            response_format=request.response_format,
+        )
+    except MediaError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"success": True, **result}
+
+
+@app.post("/projects/{project_id}/generate-video")
+async def generate_video(
+    project_id: str,
+    request: GenerateVideoRequest,
+    user: dict = Depends(require_auth),
+):
+    """创建 Agnes 视频生成任务（异步）。返回 video_id，随后轮询查询接口取结果。"""
+    _validate_project_id(project_id)
+    if not media_generator.configured:
+        raise HTTPException(status_code=400, detail="AGNES_API_KEY 未配置，无法生成视频")
+    try:
+        result = await media_generator.create_video(
+            prompt=request.prompt,
+            mode=request.mode,
+            seconds=request.seconds,
+            aspect_ratio=request.aspect_ratio,
+            seed=request.seed,
+            first_frame=request.first_frame,
+            last_frame=request.last_frame,
+            images=request.images,
+            audios=request.audios,
+        )
+    except MediaError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+    video_id = result.get("video_id")
+    resp = {"success": True, **result}
+    if video_id:
+        resp["poll_path"] = f"/projects/{project_id}/video-status/{video_id}"
+    return resp
+
+
+@app.get("/projects/{project_id}/video-status/{video_id}")
+async def video_status(
+    project_id: str,
+    video_id: str,
+    user: dict = Depends(require_auth),
+):
+    """查询 Agnes 视频任务状态；status=completed 时返回视频 URL。"""
+    _validate_project_id(project_id)
+    if not media_generator.configured:
+        raise HTTPException(status_code=400, detail="AGNES_API_KEY 未配置")
+    try:
+        result = await media_generator.get_video_status(video_id)
+    except MediaError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"success": True, **result}
 
 
 # ============== 启动配置 ==============

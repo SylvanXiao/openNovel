@@ -51,6 +51,8 @@ class ModelInfo:
     cost_tier: int = 5
     # 上下文窗口
     context_window: int = 8192
+    # 代理地址（访问 Anthropic/OpenAI 等海外 API 时使用，可为空）
+    proxy: str = ""
     
     # 运行时状态
     status: ModelStatus = ModelStatus.UNKNOWN
@@ -159,6 +161,11 @@ class ModelRouter:
                     api_key = os.environ.get(env_var, "")
                 if not api_key:  # 跳过无效凭证
                     continue
+
+                # 代理地址（同样支持环境变量占位符）
+                proxy = cred.get("proxy", "") or ""
+                if proxy.startswith("${") and proxy.endswith("}"):
+                    proxy = os.environ.get(proxy[2:-1], "")
                 
                 # 根据模型名称推断能力
                 capabilities = self._infer_capabilities(model_name)
@@ -175,6 +182,7 @@ class ModelRouter:
                     complexity_level=complexity,
                     cost_tier=cost_tier,
                     context_window=context_window,
+                    proxy=proxy,
                 )
         
         except Exception as e:
@@ -195,6 +203,11 @@ class ModelRouter:
             caps.extend(["creative", "writing"])
         if "deepseek" in name_lower:
             caps.extend(["reasoning", "analysis"])
+        # Anthropic Claude 系列：长文本创作与编辑能力突出
+        if "claude" in name_lower:
+            caps.extend(["creative", "writing", "editing", "quality"])
+        if "opus" in name_lower:
+            caps.append("reasoning")
         
         return caps
     
@@ -202,11 +215,13 @@ class ModelRouter:
         """推断模型适合的复杂度"""
         name_lower = model_name.lower()
         
-        if "max" in name_lower or "235b" in name_lower:
+        if "max" in name_lower or "235b" in name_lower or "opus" in name_lower:
+            return TaskComplexity.COMPLEX
+        elif "sonnet" in name_lower:
             return TaskComplexity.COMPLEX
         elif "r1" in name_lower:
             return TaskComplexity.REASONING
-        elif "turbo" in name_lower or "flash" in name_lower:
+        elif "turbo" in name_lower or "flash" in name_lower or "haiku" in name_lower:
             return TaskComplexity.SIMPLE
         else:
             return TaskComplexity.MEDIUM
@@ -215,13 +230,15 @@ class ModelRouter:
         """推断成本等级 (1最便宜)"""
         name_lower = model_name.lower()
         
-        if "max" in name_lower or "235b" in name_lower:
+        if "max" in name_lower or "235b" in name_lower or "opus" in name_lower:
             return 8
         elif "r1" in name_lower:
             return 7
+        elif "sonnet" in name_lower:
+            return 6
         elif "v3" in name_lower:
             return 5
-        elif "turbo" in name_lower or "flash" in name_lower:
+        elif "turbo" in name_lower or "flash" in name_lower or "haiku" in name_lower:
             return 2
         else:
             return 4
@@ -230,6 +247,9 @@ class ModelRouter:
         """推断上下文窗口"""
         name_lower = model_name.lower()
         
+        if "claude" in name_lower:
+            # Claude 3.5 Sonnet / 3 Sonnet 均为 200K
+            return 200000
         if "long" in name_lower or "128k" in name_lower:
             return 128000
         elif "max" in name_lower or "32b" in name_lower:
@@ -425,57 +445,307 @@ class ModelRouter:
         messages: List[Dict[str, str]] = None,
         **kwargs
     ) -> Dict[str, Any]:
-        """实际调用模型API"""
+        """实际调用模型API（非流式，自动适配 OpenAI 兼容 / Anthropic 协议）"""
         model = self.models.get(model_name)
         if not model:
             return {"success": False, "error": f"模型 {model_name} 不存在"}
-        
-        url = f"{model.base_url}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {model.api_key}",
-            "Content-Type": "application/json"
-        }
-        
-        # 如果提供了 messages 数组，使用它；否则从 prompt 构建单条消息
-        if messages:
-            data = {
-                "model": model_name,
-                "messages": messages,
-                "max_tokens": max_tokens
-            }
-        else:
-            data = {
-                "model": model_name,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": max_tokens
-            }
-        
+
+        url, headers, body = self._build_http_request(model, prompt, max_tokens, messages)
+
         try:
             timeout = aiohttp.ClientTimeout(total=120)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(url, json=data, headers=headers) as resp:
+            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+                post_kwargs = {"json": body, "headers": headers}
+                if model.proxy:
+                    post_kwargs["proxy"] = model.proxy
+                async with session.post(url, **post_kwargs) as resp:
                     result = await resp.json()
-                    
-                    if "choices" in result:
-                        return {
-                            "success": True,
-                            "content": result["choices"][0]["message"]["content"]
-                        }
-                    elif "error" in result:
-                        return {
-                            "success": False,
-                            "error": result["error"].get("message", str(result["error"]))
-                        }
-                    else:
-                        return {
-                            "success": False,
-                            "error": f"未知响应格式: {str(result)[:200]}"
-                        }
-        
+
+                    if model.provider == "anthropic":
+                        return self._parse_anthropic_response(resp.status, result)
+                    return self._parse_openai_response(resp.status, result)
+
         except asyncio.TimeoutError:
             return {"success": False, "error": "请求超时"}
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    # ========== 协议适配 ==========
+
+    def _build_http_request(
+        self,
+        model: ModelInfo,
+        prompt: str,
+        max_tokens: int,
+        messages: List[Dict[str, str]] = None,
+        stream: bool = False,
+    ) -> tuple:
+        """
+        构建 HTTP 请求 (url, headers, body)，根据 provider 自动适配协议。
+
+        Returns:
+            (url, headers, body)
+        """
+        if not messages:
+            messages = [{"role": "user", "content": prompt}]
+
+        if model.provider == "anthropic":
+            # Anthropic Messages API: https://api.anthropic.com/v1/messages
+            url = f"{model.base_url.rstrip('/')}/messages"
+            headers = {
+                "x-api-key": model.api_key,
+                "anthropic-version": "2023-06-01",
+                "Content-Type": "application/json",
+            }
+            # 抽取 system 消息为独立字段
+            system_parts = [m["content"] for m in messages if m.get("role") == "system"]
+            chat_messages = [
+                {"role": m["role"], "content": m["content"]}
+                for m in messages
+                if m.get("role") in ("user", "assistant") and m.get("content")
+            ]
+            if not chat_messages:
+                chat_messages = [{"role": "user", "content": prompt}]
+            body = {
+                "model": model.name,
+                "messages": chat_messages,
+                "max_tokens": max_tokens,
+            }
+            if stream:
+                body["stream"] = True
+            if system_parts:
+                body["system"] = "\n\n".join(system_parts)
+            return url, headers, body
+
+        # 默认：OpenAI 兼容协议 (/chat/completions)
+        url = f"{model.base_url.rstrip('/')}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {model.api_key}",
+            "Content-Type": "application/json"
+        }
+        body = {
+            "model": model.name,
+            "messages": messages,
+            "max_tokens": max_tokens
+        }
+        if stream:
+            body["stream"] = True
+        return url, headers, body
+
+    def _parse_openai_response(self, status: int, result: Dict[str, Any]) -> Dict[str, Any]:
+        """解析 OpenAI 兼容响应"""
+        if "choices" in result and result["choices"]:
+            content = result["choices"][0].get("message", {}).get("content", "")
+            return {"success": True, "content": content}
+        if "error" in result:
+            err = result["error"]
+            return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
+        return {"success": False, "error": f"HTTP {status} 未知响应格式: {str(result)[:200]}"}
+
+    def _parse_anthropic_response(self, status: int, result: Dict[str, Any]) -> Dict[str, Any]:
+        """解析 Anthropic Messages API 响应"""
+        if status == 200 and "content" in result:
+            texts = [
+                block.get("text", "")
+                for block in result.get("content", [])
+                if block.get("type") == "text"
+            ]
+            return {"success": True, "content": "".join(texts)}
+        if "error" in result:
+            err = result["error"]
+            return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
+        return {"success": False, "error": f"HTTP {status} 未知响应格式: {str(result)[:200]}"}
+
+    # ========== 流式调用 ==========
+
+    async def call_stream(
+        self,
+        prompt: str = None,
+        task_type: str = None,
+        complexity: TaskComplexity = None,
+        role: str = None,
+        preferred_model: str = None,
+        max_tokens: int = 4096,
+        messages: List[Dict[str, str]] = None,
+        **kwargs
+    ):
+        """
+        流式调用模型（自动路由 + 故障转移）
+
+        以异步生成器方式产出事件字典：
+        - {"type": "model", "model": 模型名}   本次实际使用的模型
+        - {"type": "delta", "content": 文本增量} 正文增量
+        - {"type": "done", "model": 模型名}    正常结束
+        - {"type": "error", "error": 错误信息}  失败
+        """
+        exclude_models = []
+        original_model = preferred_model
+        attempts = 0
+
+        while attempts < self.max_fallback_attempts:
+            attempts += 1
+
+            model_name = self.select_model(
+                task_type=task_type,
+                complexity=complexity,
+                role=role,
+                preferred_model=preferred_model,
+                exclude_models=exclude_models
+            )
+
+            if not model_name:
+                yield {"type": "error", "error": "没有可用的模型"}
+                return
+
+            yield {"type": "model", "model": model_name}
+
+            start_time = datetime.now()
+            got_delta = False
+            stream_failed = False
+            error_msg = ""
+
+            try:
+                async for event in self._call_model_stream(
+                    model_name, prompt or "", max_tokens, messages=messages, **kwargs
+                ):
+                    if event.get("type") == "delta":
+                        got_delta = True
+                        yield event
+                    elif event.get("type") == "error":
+                        stream_failed = True
+                        error_msg = event.get("error", "流式调用失败")
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                stream_failed = True
+                error_msg = str(e)
+
+            response_time = (datetime.now() - start_time).total_seconds()
+            self._update_model_stats(model_name, not stream_failed, response_time)
+
+            if not stream_failed:
+                yield {"type": "done", "model": model_name}
+                return
+
+            # 已经吐过内容后中途失败，无法干净地切换模型，直接报错
+            if got_delta:
+                yield {"type": "error", "error": f"生成中断: {error_msg}"}
+                return
+
+            # 尚未产生内容 → 故障转移到下一个模型
+            exclude_models.append(model_name)
+            preferred_model = None
+            if not self.enable_fallback:
+                break
+
+        yield {"type": "error", "error": f"所有模型尝试失败，已尝试: {exclude_models}"}
+
+    async def _call_model_stream(
+        self,
+        model_name: str,
+        prompt: str,
+        max_tokens: int,
+        messages: List[Dict[str, str]] = None,
+        **kwargs
+    ):
+        """
+        实际流式调用，逐块产出事件：
+        - {"type": "delta", "content": ...}
+        - {"type": "error", "error": ...}
+        （正常结束由生成器自然结束表示）
+        """
+        model = self.models.get(model_name)
+        if not model:
+            yield {"type": "error", "error": f"模型 {model_name} 不存在"}
+            return
+
+        url, headers, body = self._build_http_request(
+            model, prompt, max_tokens, messages, stream=True
+        )
+
+        timeout = aiohttp.ClientTimeout(total=300, sock_read=60)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+                post_kwargs = {"json": body, "headers": headers}
+                if model.proxy:
+                    post_kwargs["proxy"] = model.proxy
+
+                async with session.post(url, **post_kwargs) as resp:
+                    if resp.status != 200:
+                        error_text = await resp.text()
+                        yield {"type": "error", "error": f"HTTP {resp.status}: {error_text[:300]}"}
+                        return
+
+                    if model.provider == "anthropic":
+                        async for event in self._iter_anthropic_sse(resp):
+                            yield event
+                    else:
+                        async for event in self._iter_openai_sse(resp):
+                            yield event
+
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            yield {"type": "error", "error": "请求超时"}
+        except Exception as e:
+            yield {"type": "error", "error": str(e)}
+
+    async def _iter_openai_sse(self, resp) -> Dict[str, Any]:
+        """解析 OpenAI 兼容 SSE 流: data: {json} ... data: [DONE]"""
+        async for raw_line in resp.content:
+            line = raw_line.decode("utf-8", errors="ignore").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if payload == "[DONE]":
+                return
+            try:
+                chunk = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            text = delta.get("content")
+            if text:
+                yield {"type": "delta", "content": text}
+
+    async def _iter_anthropic_sse(self, resp) -> Dict[str, Any]:
+        """
+        解析 Anthropic SSE 流。
+        Anthropic 的事件形如：
+            event: content_block_delta
+            data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"..."}}
+        """
+        current_event = ""
+        async for raw_line in resp.content:
+            line = raw_line.decode("utf-8", errors="ignore").strip()
+            if not line:
+                continue
+            if line.startswith("event:"):
+                current_event = line[6:].strip()
+                continue
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            try:
+                data = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+
+            event_type = data.get("type", current_event)
+
+            if event_type == "content_block_delta":
+                delta = data.get("delta") or {}
+                if delta.get("type") == "text_delta" and delta.get("text"):
+                    yield {"type": "delta", "content": delta["text"]}
+            elif event_type == "message_stop":
+                return
+            elif event_type == "error":
+                err = data.get("error") or {}
+                yield {"type": "error", "error": err.get("message", str(data)[:300])}
+
     
     def _update_model_stats(self, model_name: str, success: bool, response_time: float):
         """更新模型统计"""

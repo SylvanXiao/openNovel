@@ -143,6 +143,25 @@ class BaseAgent(ABC):
                 **kwargs
             )
         return {"success": False, "error": "No model manager configured"}
+
+    async def call_model_stream(self, prompt: str, **kwargs):
+        """
+        流式调用模型（自动注入角色描述）
+
+        异步生成器，产出事件字典：
+        - {"type": "delta", "content": 文本增量}
+        - {"type": "done", ...} / {"type": "error", ...}
+        """
+        full_prompt = self._build_full_prompt(prompt)
+        if self.model_manager:
+            async for event in self.model_manager.call_model_stream(
+                self.config.model_name,
+                full_prompt,
+                **kwargs
+            ):
+                yield event
+            return
+        yield {"type": "error", "error": "No model manager configured"}
     
     def create_response(
         self, 

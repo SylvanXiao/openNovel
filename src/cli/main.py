@@ -14,6 +14,14 @@ from typing import Optional, Dict, Any, List
 # 添加项目路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# 加载项目根目录下的 .env（API Key、代理等环境变量）
+try:
+    from dotenv import load_dotenv
+    _project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    load_dotenv(os.path.join(_project_root, ".env"))
+except ImportError:
+    pass
+
 from src.core import ProjectManager, ModelManager, WorkflowEngine, Phase, ProjectStatus, MemoryManager
 from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,

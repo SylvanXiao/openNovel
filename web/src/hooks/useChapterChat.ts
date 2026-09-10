@@ -32,33 +32,54 @@ export function useChapterChat(options: UseChapterChatOptions) {
     setChapterMessages((prev) => [...prev, userMsg]);
     setLoading(true);
 
-    try {
-      const data = await api.chapterChat(projectId, {
-        chapter_id: targetId,
-        message: content,
-      });
+    // 先插入空的助手气泡，流式增量到达时逐字填充
+    const assistantId = `msg_${Date.now() + 1}`;
+    const assistantMsg: ChatMessage = {
+      id: assistantId,
+      type: "assistant",
+      role: "笔墨",
+      content: "",
+      timestamp: Date.now(),
+      chapterId: targetId,
+    };
+    setChapterMessages((prev) => [...prev, assistantMsg]);
+    const patchAssistant = (patch: Partial<ChatMessage>) => {
+      setChapterMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, ...patch } : m))
+      );
+    };
 
-      const assistantMsg: ChatMessage = {
-        id: `msg_${Date.now() + 1}`,
-        type: "assistant",
-        role: "笔墨",
-        content: data.response || data.error || "处理失败",
-        timestamp: Date.now(),
-        chapterId: targetId,
+    try {
+      // 优先走 SSE 流式接口
+      const data = await api.chapterChatStream(
+        projectId,
+        { chapter_id: targetId, message: content },
+        {
+          onDelta: (_delta, full) => patchAssistant({ content: full }),
+        }
+      );
+      patchAssistant({
+        content: data.response || "（没有收到回复）",
         annotations: data.annotations as ChatAnnotation[] | undefined,
-      };
-      setChapterMessages((prev) => [...prev, assistantMsg]);
+      });
       return data.response || "";
-    } catch (error) {
-      const errorMsg: ChatMessage = {
-        id: `msg_${Date.now() + 1}`,
-        type: "system",
-        content: "网络错误，请重试",
-        timestamp: Date.now(),
-        chapterId: targetId,
-      };
-      setChapterMessages((prev) => [...prev, errorMsg]);
-      return "";
+    } catch (streamError) {
+      // 流式不可用时降级到非流式接口
+      console.warn("流式对话失败，降级为非流式:", streamError);
+      try {
+        const data = await api.chapterChat(projectId, {
+          chapter_id: targetId,
+          message: content,
+        });
+        patchAssistant({
+          content: data.response || data.error || "处理失败",
+          annotations: data.annotations as ChatAnnotation[] | undefined,
+        });
+        return data.response || "";
+      } catch (error) {
+        patchAssistant({ content: "网络错误，请重试" });
+        return "";
+      }
     } finally {
       setLoading(false);
     }

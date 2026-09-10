@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# 加载项目根目录下的 .env（API Key、代理等环境变量），需在任何配置读取之前执行
+try:
+    from dotenv import load_dotenv
+    _project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    load_dotenv(os.path.join(_project_root, ".env"))
+except ImportError:
+    pass
+
 from src.core import (
     ProjectManager, ModelManager, WorkflowEngine, 
     Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager
@@ -5782,6 +5790,136 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+def _build_chapter_chat_prompt(body_content: str, message: str) -> str:
+    """构建章节对话提示（流式/非流式接口共用）"""
+    return f"""## 章节内容
+{body_content[:3000]}
+
+## 用户问题
+{message}
+
+请根据章节内容回答用户的问题。如果有修改建议，请明确指出原文位置和修改建议。
+
+回答格式：
+1. 直接回答问题
+2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
+3. 如有问题，用【疑问】标注
+4. 如需参考其他内容，用【参考】标注"""
+
+
+def _parse_chat_annotations(content: str) -> list:
+    """从AI回复中提取【建议】/【疑问】标注（流式/非流式接口共用）"""
+    import re
+    annotations = []
+    for ann_type, tag in (("suggestion", "建议"), ("question", "疑问")):
+        for match in re.finditer(rf'【{tag}】(.+?)(?=【|$)', content, re.DOTALL):
+            annotations.append({
+                "id": f"ann_{len(annotations)}",
+                "type": ann_type,
+                "content": match.group(1).strip(),
+                "start": match.start(),
+                "end": match.end()
+            })
+    return annotations
+
+
+@app.post("/projects/{project_id}/chapter-chat/stream")
+async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
+    """
+    章节对话 - SSE 流式版本
+
+    事件流（均为 data: {json}）：
+    - {"type":"start","chapter_id":"1-1"}
+    - {"type":"model","model":"claude-3-5-sonnet-latest"}
+    - {"type":"delta","content":"文本增量"}
+    - {"type":"done","chapter_id":"1-1","annotations":[...]}
+    - {"type":"error","error":"..."}
+    """
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+
+    # 解析章节信息
+    volume = request.volume
+    chapter_num = request.chapter_num
+    if request.chapter_id and not volume:
+        parts = request.chapter_id.split("-")
+        if len(parts) == 2:
+            volume = int(parts[0])
+            chapter_num = int(parts[1])
+
+    async def event_generator():
+        def sse(data: dict) -> str:
+            return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+        if not os.path.exists(project_dir):
+            yield sse({"type": "error", "error": "Project not found"})
+            return
+        if not volume or not chapter_num:
+            yield sse({"type": "error", "error": "必须提供章节信息 (volume + chapter_num 或 chapter_id)"})
+            return
+
+        chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter_num:03d}章.md")
+        if not os.path.exists(chapter_file):
+            yield sse({"type": "error", "error": f"Chapter {volume}-{chapter_num} not found"})
+            return
+
+        with open(chapter_file, "r", encoding="utf-8") as f:
+            chapter_content = f.read()
+
+        get_memory_manager(project_id)
+        agent = agents.get("笔墨")
+        if not agent:
+            yield sse({"type": "error", "error": "笔墨Agent未初始化"})
+            return
+
+        body_content = chapter_content
+        if "## 正文" in body_content:
+            body_content = body_content.split("## 正文")[1]
+        if "---" in body_content:
+            body_content = body_content.split("---")[0]
+        body_content = body_content.strip()
+
+        chat_prompt = _build_chapter_chat_prompt(body_content, request.message)
+        chapter_id = f"{volume}-{chapter_num}"
+
+        yield sse({"type": "start", "chapter_id": chapter_id})
+
+        full_content = ""
+        try:
+            async for event in agent.call_model_stream(chat_prompt, max_tokens=2048):
+                event_type = event.get("type")
+                if event_type == "delta":
+                    full_content += event.get("content", "")
+                    yield sse({"type": "delta", "content": event.get("content", "")})
+                elif event_type == "model":
+                    yield sse({"type": "model", "model": event.get("model", "")})
+                elif event_type == "error":
+                    yield sse({"type": "error", "error": event.get("error", "流式调用失败")})
+                    return
+                elif event_type == "done":
+                    # 结束标记在下方统一发送（附带解析出的标注）
+                    pass
+
+            yield sse({
+                "type": "done",
+                "chapter_id": chapter_id,
+                "response": full_content,
+                "annotations": _parse_chat_annotations(full_content),
+            })
+        except Exception as e:
+            yield sse({"type": "error", "error": str(e)})
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
 
 
 class ApplySuggestionRequest(BaseModel):

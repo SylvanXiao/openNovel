@@ -3575,6 +3575,50 @@ export default function WorkspacePage() {
                   timestamp: new Date(),
                   type: 'chat',
                 });
+
+                // 笔墨 Agent 的流式回复：首个增量到达时再插入气泡，逐字更新
+                const assistantId = generateMessageId();
+                let assistantInserted = false;
+                const ensureAssistantMessage = (content: string) => {
+                  if (!assistantInserted) {
+                    addMessage({
+                      id: assistantId,
+                      fromAgent: '笔墨',
+                      content,
+                      timestamp: new Date(),
+                      type: 'chat',
+                    });
+                    assistantInserted = true;
+                  } else {
+                    updateMessage(assistantId, { content });
+                  }
+                };
+
+                try {
+                  await api.chapterChatStream(
+                    currentProject.project_id,
+                    { chapter_id: chapterId, message },
+                    {
+                      onDelta: (_delta, full) => ensureAssistantMessage(full),
+                    }
+                  );
+                } catch (streamError) {
+                  // 流式不可用时降级为普通请求，保证对话链路不中断
+                  console.warn('流式对话失败，降级为非流式请求:', streamError);
+                  try {
+                    const data = await api.chapterChat(currentProject.project_id, {
+                      chapter_id: chapterId,
+                      message,
+                    });
+                    ensureAssistantMessage(data.response || data.error || '处理失败');
+                  } catch (error) {
+                    ensureAssistantMessage(`处理失败：${(error as Error).message}`);
+                  }
+                }
+
+                if (!assistantInserted) {
+                  ensureAssistantMessage('（没有收到回复，请重试）');
+                }
                 return "";
               }}
               onSendChat={(content, chapterId) => {
@@ -3624,7 +3668,11 @@ export default function WorkspacePage() {
               }}
               chatMessages={messages.map(m => ({
                 id: m.id,
-                type: m.type === 'notification' ? 'system' : 'user' as const,
+                type: m.type === 'notification'
+                  ? 'system' as const
+                  : m.fromAgent === '用户'
+                  ? 'user' as const
+                  : 'assistant' as const,
                 content: m.content,
                 timestamp: m.timestamp instanceof Date ? m.timestamp.getTime() : Date.now(),
                 role: m.fromAgent,

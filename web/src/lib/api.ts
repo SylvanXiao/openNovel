@@ -702,6 +702,119 @@ class ApiClient {
     });
   }
 
+  /**
+   * SSE 流式响应解析器
+   *
+   * 读取后端 text/event-stream，按空行分隔事件，逐行解析 data: JSON。
+   * 以异步生成器方式产出事件对象，调用方可用 for-await 消费。
+   */
+  private async *streamSSE(
+    endpoint: string,
+    body: unknown,
+    signal?: AbortSignal
+  ): AsyncGenerator<Record<string, unknown>> {
+    const url = `${this.baseUrl}${endpoint}`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
+
+    if (!response.ok || !response.body) {
+      const error = await response.json().catch(() => ({ detail: `HTTP ${response.status}` }));
+      throw new Error(error.detail || `HTTP ${response.status}`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+        let separator: number;
+        while ((separator = buffer.indexOf('\n\n')) !== -1) {
+          const rawEvent = buffer.slice(0, separator);
+          buffer = buffer.slice(separator + 2);
+
+          for (const line of rawEvent.split('\n')) {
+            if (!line.startsWith('data:')) continue;
+            const payload = line.slice(5).trim();
+            if (!payload) continue;
+            try {
+              yield JSON.parse(payload);
+            } catch {
+              // 忽略心跳/无法解析的行
+            }
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  /**
+   * 章节对话（SSE 流式）
+   *
+   * @param onDelta 每收到增量文本时回调：(本次增量, 累计全文)
+   * @param onModel 后端返回实际使用模型时回调
+   *
+   * 流式失败时由调用方降级到 chapterChat 非流式接口。
+   */
+  async chapterChatStream(
+    projectId: string,
+    data: { chapter_id: string; message: string },
+    handlers: {
+      onDelta?: (delta: string, full: string) => void;
+      onModel?: (model: string) => void;
+      signal?: AbortSignal;
+    } = {}
+  ): Promise<{
+    response: string;
+    annotations: Array<{ id: string; type: string; start: number; end: number; content: string }>;
+    chapter_id: string;
+  }> {
+    let full = '';
+    let annotations: Array<{ id: string; type: string; start: number; end: number; content: string }> = [];
+    let chapterId = data.chapter_id;
+
+    for await (const event of this.streamSSE(
+      `/projects/${projectId}/chapter-chat/stream`,
+      data,
+      handlers.signal
+    )) {
+      const type = event.type as string;
+      if (type === 'delta') {
+        const chunk = (event.content as string) || '';
+        full += chunk;
+        handlers.onDelta?.(chunk, full);
+      } else if (type === 'model') {
+        handlers.onModel?.((event.model as string) || '');
+      } else if (type === 'done') {
+        full = (event.response as string) || full;
+        annotations =
+          (event.annotations as typeof annotations) || [];
+        chapterId = (event.chapter_id as string) || chapterId;
+      } else if (type === 'error') {
+        throw new Error((event.error as string) || '流式响应错误');
+      }
+    }
+
+    return { response: full, annotations, chapter_id: chapterId };
+  }
+
   async chapterApply(
     projectId: string,
     data: { chapter_id: string; suggestion: string; original_text: string }

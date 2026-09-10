@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 模型管理器 - 多模型调度和路由
 
@@ -132,6 +132,46 @@ class ModelManager:
         except Exception as e:
             return {"success": False, "error": str(e)}
     
+    # ========== 流式调用 ==========
+
+    async def call_model_stream(self, model_name: str, prompt: str, **kwargs):
+        """
+        流式调用模型（支持自动路由与故障转移）
+
+        异步生成器，产出与 ModelRouter.call_stream 相同的事件字典：
+        - {"type": "model", "model": ...}
+        - {"type": "delta", "content": ...}
+        - {"type": "done", "model": ...}
+        - {"type": "error", "error": ...}
+
+        非流式 call_model 的平行接口，不改变原有调用链行为。
+        """
+        if self.enable_router and self.router:
+            max_tokens = kwargs.pop("max_tokens", 4096)
+            async for event in self.router.call_stream(
+                prompt=prompt,
+                preferred_model=model_name,
+                max_tokens=max_tokens,
+                **kwargs
+            ):
+                yield event
+            return
+
+        # 未启用路由器：没有可复用的直连流式实现，降级为一次性返回
+        cred = self.credentials.get(model_name)
+        if not cred:
+            yield {"type": "error", "error": f"No credentials for {model_name}"}
+            return
+        result = await self.call_model(model_name, prompt, **kwargs)
+        if result.get("success"):
+            content = result.get("response") or ""
+            if content:
+                yield {"type": "model", "model": model_name}
+                yield {"type": "delta", "content": content}
+                yield {"type": "done", "model": model_name}
+        else:
+            yield {"type": "error", "error": result.get("error", "调用失败")}
+
     # ========== 智能路由接口 ==========
     
     async def call_with_routing(

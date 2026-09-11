@@ -302,6 +302,9 @@ export default function WorkspacePage() {
   useEffect(() => {
     if (initState !== 'checking') return;
     if (isLoading) return; // 等待加载完成
+    // 双保险：effect 闭包里的 isLoading/projects 是渲染时快照，loadProjects 的 set 发生在渲染后，
+    // 冷加载时会误判"无项目"而跳回 /projects，这里读最新 store 状态再判定
+    if (useAppStore.getState().isLoading) return;
     if (projects.length === 0 && !currentProject) {
       // 无项目，重定向到项目列表
       router.push('/projects');

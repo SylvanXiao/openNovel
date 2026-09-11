@@ -170,7 +170,10 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
     setLoadingResources(true);
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-      const response = await fetch(`${apiUrl}/projects/${projectId}/resources`);
+      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+      const response = await fetch(`${apiUrl}/projects/${projectId}/resources`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (response.ok) {
         const data = await response.json();
         setResources(data);

@@ -1,0 +1,1184 @@
+# -*- coding: utf-8 -*-
+"""
+创意生成路由（从 main.py 按域拆分生成，勿手改头部）
+"""
+import sys
+import os
+import json
+import re
+import asyncio
+import logging
+from collections import OrderedDict
+from datetime import datetime
+from typing import Optional, Dict, Any, List
+
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
+from fastapi.responses import StreamingResponse, JSONResponse
+from pydantic import BaseModel
+
+from src.core import (
+    ProjectManager, ModelManager, WorkflowEngine,
+    Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
+    MediaGenerator, MediaError,
+)
+from src.api.deps import (
+    project_manager, model_manager, media_generator,
+    workflow_engine, agents, memory_managers,
+    get_memory_manager, _validate_project_id, require_auth,
+    get_tracking_manager, get_truth_manager,
+)
+from src.core.auth import (
+    UserRegister, UserLogin, User,
+    register_user, login_user, get_user_by_token, add_project_to_user,
+)
+from src.agents import (
+    ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
+    JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
+)
+
+router = APIRouter(tags=["创意生成"])
+
+INTENT_TYPES = {
+    "write": "写新章节",
+    "modify": "修改已有章节",
+    "worldview": "世界观构建",
+    "character": "角色设计",
+    "outline": "大纲规划",
+    "book_name": "书名讨论",
+    "chat": "普通对话",
+    "navigate": "导航/跳转",
+    "batch_write": "批量写作",
+}
+
+class GenerateIdeasRequest(BaseModel):
+    """生成灵感请求"""
+    count: int = 5
+    genre: Optional[str] = None
+
+async def _duckduckgo_search(query: str, num_results: int = 5) -> list:
+    """
+    使用 DuckDuckGo 进行互联网搜索
+    
+    免费无需API Key的搜索方案
+    """
+    import httpx
+    import urllib.parse
+    
+    results = []
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # 使用 DuckDuckGo HTML 搜索
+            encoded_query = urllib.parse.quote(query)
+            url = f"https://html.duckduckgo.com/html/?q={encoded_query}"
+            
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "Accept": "text/html",
+                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            }
+            
+            response = await client.get(url, headers=headers, follow_redirects=True)
+            
+            if response.status_code == 200:
+                # 解析HTML提取搜索结果
+                import re
+                html = response.text
+                
+                # 提取搜索结果标题和摘要
+                # DuckDuckGo HTML 格式
+                result_pattern = r'<a[^>]*class="result__a"[^>]*>([^<]+)</a>.*?<a[^>]*class="result__snippet"[^>]*>([^<]*)</a>'
+                matches = re.findall(result_pattern, html, re.DOTALL)
+                
+                for title, snippet in matches[:num_results]:
+                    # 清理HTML实体
+                    title = re.sub(r'<[^>]+>', '', title).strip()
+                    snippet = re.sub(r'<[^>]+>', '', snippet).strip()
+                    if title:
+                        results.append({
+                            "title": title,
+                            "snippet": snippet[:200] if snippet else "",
+                        })
+                        
+    except Exception as e:
+        logger.warning(f"DuckDuckGo搜索失败 {query}: {e}")
+    
+    return results
+
+@router.post("/generate-ideas")
+async def generate_ideas(request: GenerateIdeasRequest, user: dict = Depends(require_auth)):
+    """
+    AI生成创作灵感
+    
+    先搜索互联网热门题材，再基于热点生成创意灵感
+    """
+    import re
+    
+    # 热门题材搜索关键词
+    search_queries = [
+        "2026年网文热门题材趋势",
+        "起点中文网热门小说类型排行",
+        "番茄小说畅销题材",
+    ]
+    
+    # 收集热门题材信息
+    hot_trends = []
+    search_context = ""
+    
+    try:
+        # 使用 DuckDuckGo 搜索热门题材
+        for query in search_queries:
+            try:
+                results = await _duckduckgo_search(query, num_results=3)
+                if results:
+                    for item in results[:3]:
+                        title = item.get("title", "")
+                        snippet = item.get("snippet", "")
+                        search_context += f"{title}\n{snippet}\n\n"
+                        hot_trends.append(title)
+            except Exception as e:
+                logger.warning(f"搜索失败 {query}: {e}")
+                continue
+    except Exception as e:
+        logger.warning(f"热门题材搜索出错: {e}")
+    
+    # 调用世建Agent生成灵感，带上搜索到的热门趋势作为上下文
+    shijian = agents.get("世建")
+    if not shijian:
+        raise HTTPException(status_code=500, detail="Agent not available")
+    
+    # 构建任务，包含热门趋势信息
+    task_data = {
+        "task": "generate_ideas",
+        "count": request.count,
+        "genre": request.genre,
+    }
+    
+    if search_context:
+        task_data["market_trends"] = search_context
+        task_data["hot_keywords"] = hot_trends[:10]
+    
+    result = await shijian.process(task_data)
+    
+    if result.success:
+        # 解析生成的灵感
+        ideas = []
+        lines = result.content.split('\n')
+        for line in lines:
+            line = line.strip()
+            if line and len(line) > 10:
+                # 移除编号前缀
+                cleaned = re.sub(r'^[\d]+[.、)\]]\s*', '', line)
+                if cleaned:
+                    ideas.append(cleaned)
+        
+        return {
+            "ideas": ideas[:request.count],
+            "market_trends": hot_trends[:5] if hot_trends else [],
+            "source": "ai_with_web_search"
+        }
+    else:
+        # 返回预设灵感
+        default_ideas = [
+            "一个程序员意外穿越到修仙世界，用代码思维修炼功法，发现代码可以改写天道规则",
+            "现代中医穿越到古代，用现代医学知识救死扶伤，却卷入宫廷阴谋",
+            "普通大学生获得系统，可以穿越各个小说世界完成任务，逐渐发现世界真相",
+            "退役特种兵重生回到高中时代，用前世记忆改变命运，却在关键时刻发现重生并非偶然",
+            "职场小白获得「读心术」能力，在商界纵横捭阖，却发现这能力背后有惊天秘密",
+            "科学家穿越到魔法世界，用科学解析魔法，引发魔法工业革命",
+            "古代将军穿越到现代娱乐圈，成为功夫巨星，却发现自己只是棋子",
+            "未来星际指挥官重生到现代，改写人类命运，却发现改变历史需要付出代价",
+        ]
+        return {
+            "ideas": default_ideas[:request.count],
+            "market_trends": [],
+            "source": "fallback"
+        }
+
+class ValidateIdeaRequest(BaseModel):
+    """验证创意请求"""
+    idea: str
+    genre: Optional[str] = None
+
+@router.post("/validate-idea")
+async def validate_idea(request: ValidateIdeaRequest, user: dict = Depends(require_auth)):
+    """
+    验证用户创意的可行性和独特性
+    
+    分析创意的市场潜力，提供改进建议
+    """
+    try:
+        # 调用世建和情策共同分析
+        shijian = agents.get("世建")
+        qingce = agents.get("情策")
+        
+        analysis = {
+            "is_unique": True,
+            "similar_works": [],
+            "suggestion": "",
+            "market_potential": "medium",
+            "strengths": [],
+            "improvements": [],
+        }
+        
+        # 世建分析世界观独特性
+        if shijian:
+            result = await shijian.process({
+                "task": "analyze_idea",
+                "idea": request.idea,
+                "genre": request.genre,
+                "perspective": "世界观"
+            })
+            if result.success:
+                # 解析分析结果
+                content = result.content.lower()
+                if "相似" in content or "类似" in content:
+                    analysis["is_unique"] = False
+                # 提取建议
+                lines = result.content.split('\n')
+                for line in lines:
+                    line = line.strip()
+                    if "建议" in line or "推荐" in line:
+                        analysis["suggestion"] = line
+                        break
+                if not analysis["suggestion"]:
+                    analysis["suggestion"] = "创意具有潜力，建议进一步明确故事核心冲突和主角成长线"
+        
+        # 情策分析剧情潜力
+        if qingce:
+            result = await qingce.process({
+                "task": "analyze_idea",
+                "idea": request.idea,
+                "genre": request.genre,
+                "perspective": "剧情"
+            })
+            if result.success:
+                content = result.content
+                # 简单判断市场潜力
+                if "高" in content or "潜力" in content:
+                    analysis["market_potential"] = "high"
+                # 提取优点和改进点
+                if "优点" in content or "亮点" in content:
+                    analysis["strengths"].append("创意切入点独特")
+                if "改进" in content or "注意" in content:
+                    analysis["improvements"].append("建议增加明确的冲突点")
+        
+        # 如果没有获取到AI分析，使用默认值
+        if not analysis["suggestion"]:
+            analysis["suggestion"] = "您的创意聚焦点很有特色，建议进一步明确主角的成长目标和核心冲突。"
+        
+        return {"success": True, "analysis": analysis}
+        
+    except Exception as e:
+        # 出错时返回基本验证结果
+        return {
+            "success": True,
+            "analysis": {
+                "is_unique": True,
+                "similar_works": [],
+                "suggestion": "创意验证通过，可以继续创作。",
+                "market_potential": "medium",
+                "strengths": ["创意有潜力"],
+                "improvements": ["建议明确故事主线"],
+            }
+        }
+
+class BookNameDiscuss(BaseModel):
+    """书名讨论请求"""
+    project_id: str
+    user_idea: Optional[str] = ""  # 用户自己的想法（可选）
+    context: Optional[str] = ""    # 额外背景信息
+
+class GenerateBookNamesInput(BaseModel):
+    """独立生成书名请求（不需要项目ID）"""
+    context: Optional[str] = ""
+    user_idea: Optional[str] = ""
+    genre: Optional[str] = ""
+    style: Optional[str] = ""
+    protagonist: Optional[str] = "萧远行"
+    heroine: Optional[str] = "苏晚晴"
+    idea: Optional[str] = ""
+    outline: Optional[dict] = None
+
+@router.post("/generate-book-names")
+async def generate_book_names(request: GenerateBookNamesInput, user: dict = Depends(require_auth)):
+    """
+    独立生成书名建议（不需要项目ID）
+    
+    用于项目创建前的书名预生成
+    """
+    suggestions = []
+    
+    # 构建上下文
+    context_parts = []
+    if request.genre:
+        context_parts.append(f"类型：{request.genre}")
+    if request.style:
+        context_parts.append(f"风格：{request.style}")
+    if request.idea:
+        context_parts.append(f"构思：{request.idea}")
+    if request.protagonist:
+        context_parts.append(f"主角：{request.protagonist}")
+    if request.heroine:
+        context_parts.append(f"女主：{request.heroine}")
+    
+    context = " | ".join(context_parts) if context_parts else request.context
+    
+    try:
+        # 1. 世建从世界观角度建议
+        shijian = agents.get("世建")
+        if shijian:
+            shijian_result = await shijian.process({
+                "task": "suggest_book_name",
+                "genre": request.genre,
+                "style": request.style,
+                "project_idea": request.idea or request.context,
+                "user_idea": request.user_idea,
+                "protagonist": request.protagonist,
+                "heroine": request.heroine,
+                "perspective": "世界观"
+            })
+            if shijian_result.success:
+                suggestions.append({
+                    "name": extract_book_name(shijian_result.content),
+                    "reason": shijian_result.content[:100] if len(shijian_result.content) > 100 else shijian_result.content,
+                    "agent": "世建"
+                })
+        
+        # 2. 情策从剧情角度建议
+        qingce = agents.get("情策")
+        if qingce:
+            qingce_result = await qingce.process({
+                "task": "suggest_book_name",
+                "genre": request.genre,
+                "style": request.style,
+                "project_idea": request.idea or request.context,
+                "user_idea": request.user_idea,
+                "protagonist": request.protagonist,
+                "heroine": request.heroine,
+                "perspective": "剧情"
+            })
+            if qingce_result.success:
+                suggestions.append({
+                    "name": extract_book_name(qingce_result.content),
+                    "reason": qingce_result.content[:100] if len(qingce_result.content) > 100 else qingce_result.content,
+                    "agent": "情策"
+                })
+        
+        # 3. 笔墨从写作风格角度建议
+        bimo = agents.get("笔墨")
+        if bimo:
+            bimo_result = await bimo.process({
+                "task": "suggest_book_name",
+                "genre": request.genre,
+                "style": request.style,
+                "project_idea": request.idea or request.context,
+                "user_idea": request.user_idea,
+                "protagonist": request.protagonist,
+                "heroine": request.heroine,
+                "perspective": "写作风格"
+            })
+            if bimo_result.success:
+                suggestions.append({
+                    "name": extract_book_name(bimo_result.content),
+                    "reason": bimo_result.content[:100] if len(bimo_result.content) > 100 else bimo_result.content,
+                    "agent": "笔墨"
+                })
+        
+        # 如果没有获取到建议，生成默认建议
+        if not suggestions:
+            hero = request.protagonist or "主角"
+            suggestions = [
+                {"name": f"{hero}传奇", "reason": "经典叙事风格", "agent": "世建"},
+                {"name": f"{request.genre or '奇幻'}世界：{hero}", "reason": "点明题材", "agent": "情策"},
+                {"name": f"{hero}的故事", "reason": "简洁直白", "agent": "笔墨"},
+            ]
+            
+    except Exception as e:
+        # 如果AI调用失败，返回基础建议
+        hero = request.protagonist or "主角"
+        suggestions = [
+            {"name": f"{hero}传奇", "reason": "经典叙事风格", "agent": "世建"},
+            {"name": f"{request.genre or '奇幻'}纪元", "reason": "结合题材设定", "agent": "情策"},
+            {"name": f"{request.style or '轻松'}版{hero}", "reason": "符合风格", "agent": "笔墨"},
+        ]
+    
+    return {"suggestions": suggestions}
+
+@router.post("/projects/{project_id}/discuss-book-name")
+async def discuss_book_name(project_id: str, request: BookNameDiscuss, user: dict = Depends(require_auth)):
+    """
+    AI团队讨论书名
+    
+    世建、情策、人设等Agent根据项目设定讨论生成书名建议
+    """
+    project_id = _validate_project_id(project_id)
+    project_manager.load_project(project_id)
+    if not project_manager.current_project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    # 加载记忆管理器
+    get_memory_manager(project_id)
+    
+    # 读取创作构思
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    idea_file = os.path.join(project_dir, "idea.txt")
+    project_idea = ""
+    if os.path.exists(idea_file):
+        with open(idea_file, "r", encoding="utf-8") as f:
+            project_idea = f.read()
+    
+    # 收集各Agent的书名建议
+    suggestions = []
+    discussion_log = []
+    
+    # 1. 世建从世界观角度建议
+    shijian = agents.get("世建")
+    shijian_result = await shijian.process({
+        "task": "suggest_book_name",
+        "project_name": project_manager.current_project.name,
+        "genre": project_manager.current_project.genre,
+        "style": project_manager.current_project.style,
+        "project_idea": project_idea or request.context,
+        "user_idea": request.user_idea,
+        "perspective": "世界观"
+    })
+    if shijian_result.success:
+        suggestions.append({
+            "name": extract_book_name(shijian_result.content),
+            "reason": shijian_result.content,
+            "agent": "世建",
+            "perspective": "世界观"
+        })
+        discussion_log.append(f"【世建】：{shijian_result.content}")
+    
+    # 2. 情策从剧情角度建议
+    qingce = agents.get("情策")
+    qingce_result = await qingce.process({
+        "task": "suggest_book_name",
+        "project_name": project_manager.current_project.name,
+        "genre": project_manager.current_project.genre,
+        "style": project_manager.current_project.style,
+        "project_idea": project_idea or request.context,
+        "user_idea": request.user_idea,
+        "perspective": "剧情"
+    })
+    if qingce_result.success:
+        suggestions.append({
+            "name": extract_book_name(qingce_result.content),
+            "reason": qingce_result.content,
+            "agent": "情策",
+            "perspective": "剧情"
+        })
+        discussion_log.append(f"【情策】：{qingce_result.content}")
+    
+    # 3. 人设从角色角度建议
+    renshe = agents.get("人设")
+    renshe_result = await renshe.process({
+        "task": "suggest_book_name",
+        "project_name": project_manager.current_project.name,
+        "genre": project_manager.current_project.genre,
+        "style": project_manager.current_project.style,
+        "project_idea": project_idea or request.context,
+        "user_idea": request.user_idea,
+        "perspective": "角色"
+    })
+    if renshe_result.success:
+        suggestions.append({
+            "name": extract_book_name(renshe_result.content),
+            "reason": renshe_result.content,
+            "agent": "人设",
+            "perspective": "角色"
+        })
+        discussion_log.append(f"【人设】：{renshe_result.content}")
+    
+    # 4. 综合讨论 - 情策汇总各Agent建议，给出最终推荐
+    final_result = await qingce.process({
+        "task": "finalize_book_names",
+        "suggestions": suggestions,
+        "genre": project_manager.current_project.genre,
+        "style": project_manager.current_project.style,
+        "project_idea": project_idea or request.context,
+        "user_idea": request.user_idea
+    })
+    
+    final_names = []
+    if final_result.success:
+        final_names = parse_book_name_list(final_result.content)
+        discussion_log.append(f"【综合讨论】：{final_result.content}")
+    
+    return {
+        "success": True,
+        "suggestions": suggestions,
+        "final_recommendations": final_names,
+        "discussion_log": discussion_log
+    }
+
+def extract_book_name(content: str) -> str:
+    """从Agent响应中提取书名"""
+    import re
+    # 尝试匹配书名格式
+    patterns = [
+        r'书名[：:]\s*["「『]([^"」』]+)["」』]',
+        r'推荐书名[：:]\s*["「『]([^"」』]+)["」』]',
+        r'["「『]([^"」』]+)["」』]',
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, content)
+        if match:
+            return match.group(1)
+    # 如果没有匹配到，返回第一行
+    return content.split('\n')[0][:20]
+
+def parse_book_name_list(content: str) -> List[Dict[str, str]]:
+    """解析最终书名推荐列表"""
+    import re
+    names = []
+    # 匹配编号列表
+    pattern = r'(\d+)[\.、]\s*(.+?)(?=\d+[\.、]|$)'
+    matches = re.findall(pattern, content, re.DOTALL)
+    for num, text in matches:
+        # 提取书名和理由
+        name_match = re.search(r'["「『]([^"」』]+)["」』]', text)
+        if name_match:
+            names.append({
+                "name": name_match.group(1),
+                "reason": text.strip(),
+                "rank": int(num)
+            })
+    # 如果解析失败，返回原始内容作为参考
+    if not names:
+        names = [{"name": content[:30], "reason": content, "rank": 1}]
+    return names
+
+class BookNameCheck(BaseModel):
+    """书名检查请求"""
+    book_name: str
+
+@router.post("/book-name/check")
+async def check_book_name(request: BookNameCheck, user: dict = Depends(require_auth)):
+    """
+    检查书名唯一性
+    
+    搜索起点、番茄、晋江、飞卢等平台，检查书名是否已存在
+    """
+    from src.utils.book_name_checker import check_book_name_unique
+    
+    try:
+        result = await check_book_name_unique(request.book_name)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/book-name/alternatives")
+async def get_book_name_alternatives(request: BookNameCheck, count: int = 5, user: dict = Depends(require_auth)):
+    """
+    获取替代书名建议
+    
+    根据输入书名生成多个可用的替代书名
+    """
+    from src.utils.book_name_checker import BookNameChecker
+    
+    try:
+        checker = BookNameChecker()
+        alternatives = await checker.generate_alternative_names(request.book_name, count)
+        return {
+            "original_name": request.book_name,
+            "alternatives": alternatives
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+class BookNameConfirm(BaseModel):
+    """书名确认请求"""
+    project_id: str
+    book_name: str
+    platform_names: Optional[Dict[str, str]] = None
+
+@router.post("/projects/{project_id}/book-name")
+async def confirm_book_name(project_id: str, request: BookNameConfirm, user: dict = Depends(require_auth)):
+    """确认书名"""
+    project_id = _validate_project_id(project_id)
+    project_manager.load_project(project_id)
+    if not project_manager.current_project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    # 保存书名配置
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    book_config = {
+        "main_name": request.book_name,
+        "platform_names": request.platform_names or {},
+        "confirmed_at": datetime.now().isoformat()
+    }
+    with open(os.path.join(project_dir, "book_name.json"), "w", encoding="utf-8") as f:
+        json.dump(book_config, f, ensure_ascii=False, indent=2)
+    
+    return {"success": True, "book_name": request.book_name}
+
+class NamesConfirm(BaseModel):
+    """主角名字确认请求"""
+    project_id: str
+    protagonist_name: str = "萧远行"
+    heroine_name: str = "苏晚晴"
+    save_as_preference: bool = False
+
+@router.post("/projects/{project_id}/names")
+async def confirm_names(project_id: str, request: NamesConfirm, user: dict = Depends(require_auth)):
+    """确认主角名字"""
+    project_id = _validate_project_id(project_id)
+    project_manager.load_project(project_id)
+    if not project_manager.current_project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    names_config = {
+        "protagonist": request.protagonist_name,
+        "heroine": request.heroine_name,
+        "save_as_preference": request.save_as_preference,
+        "confirmed_at": datetime.now().isoformat()
+    }
+    with open(os.path.join(project_dir, "names.json"), "w", encoding="utf-8") as f:
+        json.dump(names_config, f, ensure_ascii=False, indent=2)
+    
+    return {
+        "success": True, 
+        "protagonist": request.protagonist_name,
+        "heroine": request.heroine_name
+    }
+
+class GenerateOutlineRequest(BaseModel):
+    """生成大纲请求"""
+    idea: str = ""
+    genre: str = "奇幻"
+    style: str = "轻松幽默"
+    protagonist: str = "萧远行"
+    heroine: str = ""
+    target_words: int = 500000
+
+class GenerateBooknamesRequest(BaseModel):
+    """生成书名请求"""
+    idea: str = ""
+    genre: str = "奇幻"
+    style: str = "轻松幽默"
+    protagonist: str = "萧远行"
+    heroine: str = ""
+    outline: Optional[Dict[str, Any]] = None
+
+@router.post("/generate-outline")
+async def generate_outline_api(request: GenerateOutlineRequest, user: dict = Depends(require_auth)):
+    """
+    AI生成大纲
+    
+    根据用户构思生成完整大纲
+    """
+    try:
+        # 构建大纲生成prompt
+        prompt = f"""你是OpenNovel的剧情策划师。请为以下小说构思创建一个完整的大纲。
+
+## 基本信息
+- 类型：{request.genre}
+- 风格：{request.style}
+- 主角：{request.protagonist}
+- 女主：{request.heroine or '待定'}
+- 目标字数：{request.target_words}字
+
+## 核心构思
+{request.idea or '用户暂未提供具体构思，请根据类型和风格自由发挥'}
+
+## 输出要求
+请按以下结构输出大纲：
+
+# 核心设定
+[一句话概括故事核心]
+
+# 故事背景
+[时代背景、世界设定]
+
+# 主线剧情
+[故事的主要发展脉络]
+
+# 卷册规划
+[按目标字数规划卷数，每卷包含主题和章节概要]
+
+# 关键节点
+[重要转折点、高潮、结局]
+
+请输出完整大纲："""
+
+        # 直接调用模型
+        result = await model_manager.call_model(
+            model_manager.role_model_map.get("情策", "glm-5"),
+            prompt
+        )
+        
+        if result.get("success"):
+            content = result.get("response", "")
+            outline = parse_outline_content(content, request)
+            return {"success": True, "outline": outline, "raw_content": content}
+        else:
+            raise HTTPException(status_code=500, detail=result.get("error", "模型调用失败"))
+            
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+def parse_outline_content(content: str, request: GenerateOutlineRequest) -> Dict[str, Any]:
+    """解析AI生成的大纲内容"""
+    import re
+    
+    # 尝试从内容中提取结构化信息
+    outline = {
+        "premise": "",
+        "mainPlot": "",
+        "volumes": [],
+        "climax": "",
+        "ending": ""
+    }
+    
+    lines = content.split('\n')
+    current_section = None
+    current_volume = None
+    
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+            
+        # 识别核心设定
+        if '核心设定' in line or '故事背景' in line or '前提' in line:
+            current_section = 'premise'
+        # 识别主线剧情
+        elif '主线' in line or '故事梗概' in line:
+            current_section = 'mainPlot'
+        # 识别卷/篇章
+        elif re.match(r'^[第卷][一二三四五六七八九十\d]+[卷篇]', line) or re.match(r'^\d+[\.、]\s*卷', line):
+            current_section = 'volumes'
+            volume_title = re.sub(r'^[第卷\s\d\.、]+', '', line).strip()
+            if volume_title:
+                current_volume = {"title": volume_title, "summary": "", "chapters": []}
+                outline["volumes"].append(current_volume)
+        # 识别高潮
+        elif '高潮' in line:
+            current_section = 'climax'
+        # 识别结局
+        elif '结局' in line or '尾声' in line:
+            current_section = 'ending'
+        # 收集内容
+        elif current_section and line:
+            if current_section == 'premise' and not outline["premise"]:
+                outline["premise"] = line
+            elif current_section == 'mainPlot':
+                outline["mainPlot"] += line + " "
+            elif current_section == 'volumes' and current_volume:
+                if re.match(r'^第[一二三四五六七八九十\d]+章', line) or re.match(r'^\d+\.', line):
+                    chapter = re.sub(r'^[第章节\s\d\.、]+', '', line).strip()
+                    if chapter:
+                        current_volume["chapters"].append(chapter)
+                elif not current_volume["summary"]:
+                    current_volume["summary"] = line
+            elif current_section == 'climax':
+                outline["climax"] += line + " "
+            elif current_section == 'ending':
+                outline["ending"] += line + " "
+    
+    # 如果解析失败，使用原始内容
+    if not outline["premise"]:
+        outline["premise"] = request.idea or f"{request.protagonist}的故事由此展开"
+    if not outline["mainPlot"]:
+        outline["mainPlot"] = content[:200] if len(content) > 200 else content
+    if not outline["volumes"]:
+        outline["volumes"] = [
+            {"title": "起始篇", "summary": "故事的开始", "chapters": ["第一章", "第二章", "第三章"]},
+            {"title": "发展篇", "summary": "矛盾深化", "chapters": ["第四章", "第五章"]},
+            {"title": "高潮篇", "summary": "命运抉择", "chapters": ["第六章", "第七章"]},
+            {"title": "终章", "summary": "新的开始", "chapters": ["最终章"]},
+        ]
+    if not outline["climax"]:
+        outline["climax"] = "命运的关键时刻"
+    if not outline["ending"]:
+        heroine_str = f"与{request.heroine}" if request.heroine else ""
+        outline["ending"] = f"{request.protagonist}{heroine_str}的故事告一段落，新的篇章即将开启"
+    
+    # 清理多余空格
+    outline["mainPlot"] = outline["mainPlot"].strip()
+    outline["climax"] = outline["climax"].strip()
+    outline["ending"] = outline["ending"].strip()
+    
+    return outline
+
+@router.post("/generate-booknames")
+async def generate_booknames_api(request: GenerateBooknamesRequest, user: dict = Depends(require_auth)):
+    """
+    AI生成书名
+    
+    调用世建、情策、人设Agent讨论生成书名建议
+    """
+    try:
+        suggestions = []
+        
+        # 构建上下文
+        context = f"""
+        类型：{request.genre}
+        风格：{request.style}
+        主角：{request.protagonist}
+        女主：{request.heroine or '无'}
+        核心构思：{request.idea}
+        """
+        if request.outline:
+            context += f"\n大纲概要：{request.outline.get('premise', '')}"
+        
+        # 世建从世界观角度建议
+        shijian = agents.get("世建")
+        if shijian:
+            result = await shijian.process({
+                "task": "suggest_book_name",
+                "context": context,
+                "perspective": "世界观"
+            })
+            if result.success:
+                name = extract_first_bookname(result.content)
+                if name:
+                    suggestions.append({
+                        "name": name,
+                        "reason": result.content[:100],
+                        "agent": "世建"
+                    })
+        
+        # 情策从剧情角度建议
+        qingce = agents.get("情策")
+        if qingce:
+            result = await qingce.process({
+                "task": "suggest_book_name",
+                "context": context,
+                "perspective": "剧情"
+            })
+            if result.success:
+                name = extract_first_bookname(result.content)
+                if name:
+                    suggestions.append({
+                        "name": name,
+                        "reason": result.content[:100],
+                        "agent": "情策"
+                    })
+        
+        # 人设从角色角度建议
+        renshe = agents.get("人设")
+        if renshe:
+            result = await renshe.process({
+                "task": "suggest_book_name",
+                "context": context,
+                "perspective": "角色"
+            })
+            if result.success:
+                name = extract_first_bookname(result.content)
+                if name:
+                    suggestions.append({
+                        "name": name,
+                        "reason": result.content[:100],
+                        "agent": "人设"
+                    })
+        
+        # 笔墨从文风角度建议
+        bimo = agents.get("笔墨")
+        if bimo:
+            result = await bimo.process({
+                "task": "suggest_book_name",
+                "context": context,
+                "perspective": "文风"
+            })
+            if result.success:
+                name = extract_first_bookname(result.content)
+                if name:
+                    suggestions.append({
+                        "name": name,
+                        "reason": result.content[:100],
+                        "agent": "笔墨"
+                    })
+        
+        return {"success": True, "suggestions": suggestions}
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+def extract_first_bookname(content: str) -> str:
+    """从AI响应中提取第一个书名"""
+    import re
+    
+    # 尝试多种格式
+    patterns = [
+        r'["「『]([^"」』]+)["」』]',
+        r'书名[：:]\s*(.+?)(?:\n|$)',
+        r'推荐[：:]\s*(.+?)(?:\n|$)',
+    ]
+    
+    for pattern in patterns:
+        match = re.search(pattern, content)
+        if match:
+            name = match.group(1).strip()
+            # 清理多余字符
+            name = re.sub(r'^[《》\s]+', '', name)
+            name = re.sub(r'[《》\s]+$', '', name)
+            if len(name) >= 2 and len(name) <= 15:
+                return name
+    
+    return ""
+
+class IntentRecognitionRequest(BaseModel):
+    """意图识别请求"""
+    user_input: str
+    project_id: Optional[str] = None
+    current_phase: Optional[str] = None
+    has_chapters: Optional[bool] = False
+
+class ChatInput(BaseModel):
+    """对话输入"""
+    message: str
+    project_id: Optional[str] = None
+    context: Optional[Dict[str, Any]] = None
+
+@router.post("/chat")
+async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require_auth)):
+    """
+    与协调者对话
+    
+    当意图识别失败时，调用此 API 进行一般性对话
+    """
+    try:
+        # 构建对话上下文
+        context_info = ""
+        if request.project_id:
+            project_manager.load_project(request.project_id)
+            if project_manager.current_project:
+                context_info = f"""
+当前项目信息：
+- 书名：{project_manager.current_project.name}
+- 类型：{project_manager.current_project.genre}
+- 风格：{project_manager.current_project.style}
+"""
+        
+        phase_info = ""
+        if request.context and request.context.get("phase"):
+            phase_names = {
+                "init": "项目初始化",
+                "worldview": "世界观构建",
+                "characters": "角色设计",
+                "outline": "大纲规划",
+                "writing": "正文撰写",
+                "review": "审核修订"
+            }
+            phase = request.context.get("phase")
+            phase_info = f"\n当前阶段：{phase_names.get(phase, phase)}"
+        
+        prompt = f"""你是流光，OpenNovel 的创作协调者。你帮助用户进行小说创作。
+
+{context_info}{phase_info}
+
+用户说：{request.message}
+
+请友好、专业地回复用户。如果用户想要：
+- 写章节：告诉他们说「写第X章」
+- 修改内容：告诉他们说「修改第X章：具体要求」
+- 审核内容：告诉他们说「审核第X章」
+- 构建设定：告诉他们可以「设计世界观」「创建角色」「生成大纲」
+
+回复要简洁，不超过200字。"""
+
+        # 使用模型路由器调用模型
+        from src.core.model_router import ModelRouter
+        
+        # 使用绝对路径加载配置
+        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config", "agent-config.json")
+        router = ModelRouter(config_path=config_path)
+        
+        # 检查是否有可用模型
+        available = router.get_available_models()
+        if not available:
+            # 尝试加载模型
+            router._load_config()
+            available = router.get_available_models()
+        
+        result = await router.call(
+            prompt=prompt,
+            task_type="simple_chat",
+            max_tokens=500
+        )
+        
+        if result.success:
+            return {
+                "success": True,
+                "response": result.content
+            }
+        else:
+            return {
+                "success": False,
+                "response": "抱歉，我暂时无法处理您的请求。请稍后再试。",
+                "error": result.error
+            }
+            
+    except Exception as e:
+        return {
+            "success": False,
+            "response": f"处理请求时出错：{str(e)}",
+            "error": str(e)
+        }
+
+@router.post("/intent/recognize")
+async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depends(require_auth)):
+    """
+    使用大模型识别用户意图并返回执行指令
+    
+    完全由大模型理解用户意图，不使用硬编码意图类型
+    """
+    try:
+        # 获取项目信息
+        project_info = ""
+        chapter_count = 0
+        if request.project_id:
+            project_manager.load_project(request.project_id)
+            if project_manager.current_project:
+                # 统计章节数
+                project_dir = os.path.join(project_manager.projects_root, request.project_id)
+                chapters_dir = os.path.join(project_dir, "章节")
+                if os.path.exists(chapters_dir):
+                    for vol in os.listdir(chapters_dir):
+                        vol_path = os.path.join(chapters_dir, vol)
+                        if os.path.isdir(vol_path):
+                            chapter_count += len([f for f in os.listdir(vol_path) if f.endswith('.md')])
+                
+                # 加载主角名字
+                names_file = os.path.join(project_dir, "names.json")
+                protagonist_name = "萧远行"
+                heroine_name = "苏晚晴"
+                if os.path.exists(names_file):
+                    with open(names_file, "r", encoding="utf-8") as f:
+                        names = json.load(f)
+                        protagonist_name = names.get("protagonist", "萧远行")
+                        heroine_name = names.get("heroine", "苏晚晴")
+                
+                project_info = f"""
+当前项目：
+- 书名：{project_manager.current_project.name}
+- 类型：{project_manager.current_project.genre}
+- 风格：{project_manager.current_project.style}
+- 章节数：{chapter_count}
+- 主角：{protagonist_name}
+- 女主：{heroine_name}
+"""
+        
+        # 构建意图识别提示 - 不再硬编码意图类型，让大模型自由理解
+        prompt = f"""你是流光，OpenNovel的智能助手，帮助用户进行小说创作。
+
+用户输入：{request.user_input}
+
+当前状态：
+- 项目阶段：{request.current_phase or '未知'}
+- 是否有章节：{'是' if request.has_chapters else '否'}
+{project_info}
+
+请分析用户的意图，判断他们想要做什么。根据用户的表述，自然地理解他们想要执行的操作：
+
+- 如果用户说"开始写作"、"写第一章"、"开始写"、"写作"等，表示要写章节，action为"write"
+- 如果用户想续写下一章，action为"write"
+- 如果用户想修改已有章节，action为"modify"
+- 如果用户想审核章节，action为"review"
+- 如果用户想根据审核意见修改，action为"revise"
+- 如果用户想批量写多个章节，action为"batch_write"
+- 如果用户想构建世界观，action为"worldview"
+- 如果用户想设计角色，action为"character"
+- 如果用户想生成大纲，action为"outline"
+- 如果用户想检查或查询数据，action为"check"
+- 如果用户想重命名章节标题，action为"rename_title"
+- 如果用户想重新生成所有标题，action为"regenerate_titles"
+- 如果用户说"下一步"、"继续"、"进入下一阶段"等，表示纯流程转换，action为"navigate"
+- 如果是普通对话、提问、闲聊，action为"chat"
+
+请返回JSON格式：
+{{
+  "action": "根据用户意图判断的操作类型",
+  "params": {{
+    "volume": 卷号（数字，如1）,
+    "chapter": 章号（数字，如3）,
+    "instruction": "修改指令",
+    "check_type": "检查类型",
+    "query": "查询内容",
+    "new_title": "新标题",
+    "review_all": true/false
+  }},
+  "reply": "给用户的简短回复（确认理解并告知将执行的操作）",
+  "confidence": 0.95
+}}
+
+【重要规则】
+1. 如果用户指定了章节号，提取为数字
+2. 如果用户说"修改"但没指定章节，用最新章节
+3. 如果用户问「哪个章节有问题」「检查主角名字」等，用 check 操作
+4. confidence范围0-1
+5. 只返回JSON，不要其他内容"""
+
+        from src.core.model_router import ModelRouter
+        
+        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config", "agent-config.json")
+        router = ModelRouter(config_path=config_path)
+        
+        result = await router.call(
+            prompt=prompt,
+            task_type="intent_parse",
+            max_tokens=500
+        )
+        
+        if result.success:
+            import re
+            # json 已在文件顶部导入
+            
+            # 尝试提取JSON
+            json_match = re.search(r'\{[\s\S]*\}', result.content)
+            if json_match:
+                try:
+                    intent_data = json.loads(json_match.group())
+                    
+                    # 验证必要字段
+                    action = intent_data.get("action", "chat")
+                    params = intent_data.get("params", {})
+                    reply = intent_data.get("reply", "好的，我来处理您的请求。")
+                    confidence = intent_data.get("confidence", 0.5)
+                    
+                    # 智能参数补充
+                    if action in ["write", "modify", "review", "revise"]:
+                        if "volume" not in params:
+                            params["volume"] = 1
+                        if "chapter" not in params:
+                            if action == "review":
+                                params["review_all"] = True
+                            else:
+                                params["chapter"] = 1
+                    
+                    return {
+                        "success": True,
+                        "intent": action,
+                        "action": action,
+                        "params": params,
+                        "reply": reply,
+                        "confidence": confidence
+                    }
+                except json.JSONDecodeError:
+                    pass
+        
+        # 解析失败，返回chat意图
+        return {
+            "success": True,
+            "intent": "chat",
+            "action": "chat",
+            "params": {},
+            "reply": "我理解您想要做什么，请稍等...",
+            "confidence": 0.3
+        }
+        
+    except Exception as e:
+        return {
+            "success": False,
+            "intent": "chat",
+            "action": "chat",
+            "params": {},
+            "reply": f"处理请求时遇到问题：{str(e)}",
+            "confidence": 0.0,
+            "error": str(e)
+        }

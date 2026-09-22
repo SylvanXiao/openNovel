@@ -1,0 +1,1034 @@
+# -*- coding: utf-8 -*-
+"""
+扩展功能路由（从 main.py 按域拆分生成，勿手改头部）
+"""
+import sys
+import os
+import json
+import re
+import asyncio
+import logging
+from collections import OrderedDict
+from datetime import datetime
+from typing import Optional, Dict, Any, List
+
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
+from fastapi.responses import StreamingResponse, JSONResponse
+from pydantic import BaseModel
+
+from src.core import (
+    ProjectManager, ModelManager, WorkflowEngine,
+    Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
+    MediaGenerator, MediaError,
+)
+from src.api.deps import (
+    project_manager, model_manager, media_generator,
+    workflow_engine, agents, memory_managers,
+    get_memory_manager, _validate_project_id, require_auth,
+    get_tracking_manager, get_truth_manager,
+)
+from src.core.auth import (
+    UserRegister, UserLogin, User,
+    register_user, login_user, get_user_by_token, add_project_to_user,
+)
+from src.agents import (
+    ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
+    JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
+)
+
+router = APIRouter(tags=["扩展功能"])
+
+from src.core.output_manager import OutputManager
+from src.core.genre_manager import get_genre_manager
+
+class ExportRequest(BaseModel):
+    """导出请求"""
+    format: str = "all"  # markdown, txt, epub, pdf, all
+
+@router.post("/projects/{project_id}/export")
+async def export_book(project_id: str, request: ExportRequest = ExportRequest()):
+    """导出成书"""
+    project_id = _validate_project_id(project_id)
+    project_manager.load_project(project_id)
+    if not project_manager.current_project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    output_manager = OutputManager(project_dir, project_manager.current_project.to_dict())
+    
+    results = {}
+    
+    try:
+        if request.format == "all":
+            results = output_manager.export_all()
+        elif request.format == "markdown":
+            results['markdown'] = output_manager.export_markdown()
+        elif request.format == "txt":
+            results['txt'] = output_manager.export_txt()
+        elif request.format == "epub":
+            results['epub'] = output_manager.export_epub()
+        elif request.format == "pdf":
+            results['pdf'] = output_manager.export_pdf()
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported format: {request.format}")
+        
+        return {"success": True, "files": results}
+    
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+@router.get("/projects/{project_id}/export/formats")
+async def get_export_formats(project_id: str, user: dict = Depends(require_auth)):
+    """获取支持的导出格式"""
+    project_id = _validate_project_id(project_id)
+    return {
+        "formats": [
+            {"id": "markdown", "name": "Markdown", "extension": ".md", "description": "适合阅读和编辑"},
+            {"id": "txt", "name": "纯文本", "extension": ".txt", "description": "通用文本格式"},
+            {"id": "epub", "name": "EPUB电子书", "extension": ".epub", "description": "适合电子阅读器"},
+            {"id": "pdf", "name": "PDF文档", "extension": ".pdf", "description": "适合打印和分享"},
+            {"id": "all", "name": "全部格式", "extension": "", "description": "导出所有支持的格式"}
+        ]
+    }
+
+@router.get("/genres")
+async def list_genres(user: dict = Depends(require_auth)):
+    """列出所有可用题材"""
+    gm = get_genre_manager()
+    genres = gm.list_genres()
+    return {"genres": genres}
+
+@router.get("/genres/{genre_name}")
+async def get_genre_config(genre_name: str, user: dict = Depends(require_auth)):
+    """获取题材配置"""
+    gm = get_genre_manager()
+    config = gm.get_genre(genre_name)
+    return config.to_dict()
+
+@router.get("/genres/{genre_name}/fatigue-words")
+async def get_genre_fatigue_words(genre_name: str, user: dict = Depends(require_auth)):
+    """获取题材疲劳词库"""
+    gm = get_genre_manager()
+    words = gm.get_fatigue_words(genre_name)
+    return {"genre": genre_name, "fatigue_words": words}
+
+@router.get("/genres/{genre_name}/rules")
+async def get_genre_rules(genre_name: str, user: dict = Depends(require_auth)):
+    """获取题材叙述规则"""
+    gm = get_genre_manager()
+    rules = gm.get_narrative_rules(genre_name)
+    return {
+        "genre": genre_name,
+        "rules": [
+            {"forbidden": r.forbidden, "preferred": r.preferred, "reason": r.reason}
+            for r in rules
+        ]
+    }
+
+class ChapterChatRequest(BaseModel):
+    """章节对话请求"""
+    chapter_id: Optional[str] = None  # 格式：vol-chapter 如 "1-5"
+    volume: Optional[int] = None
+    chapter_num: Optional[int] = None
+    message: str
+    context: Optional[str] = None
+
+@router.post("/projects/{project_id}/chapter-chat")
+async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
+    """
+    章节对话 - 与AI讨论特定章节
+    
+    返回AI回复，包含可能的标注（suggestion/question/reference）
+    """
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    # 解析章节信息
+    volume = request.volume
+    chapter_num = request.chapter_num
+    
+    if request.chapter_id and not volume:
+        parts = request.chapter_id.split("-")
+        if len(parts) == 2:
+            volume = int(parts[0])
+            chapter_num = int(parts[1])
+    
+    if not volume or not chapter_num:
+        raise HTTPException(status_code=400, detail="必须提供章节信息 (volume + chapter_num 或 chapter_id)")
+    
+    # 读取章节内容
+    chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter_num:03d}章.md")
+    if not os.path.exists(chapter_file):
+        raise HTTPException(status_code=404, detail=f"Chapter {volume}-{chapter_num} not found")
+    
+    with open(chapter_file, "r", encoding="utf-8") as f:
+        chapter_content = f.read()
+    
+    # 加载记忆管理器
+    get_memory_manager(project_id)
+    
+    # 获取笔墨Agent进行对话
+    agent = agents.get("笔墨")
+    if not agent:
+        return {"success": False, "error": "笔墨Agent未初始化"}
+    
+    # 提取正文内容用于对话
+    body_content = chapter_content
+    if "## 正文" in body_content:
+        body_content = body_content.split("## 正文")[1]
+    if "---" in body_content:
+        body_content = body_content.split("---")[0]
+    body_content = body_content.strip()
+    
+    # 构建对话提示
+    chat_prompt = f"""## 章节内容
+{body_content[:3000]}
+
+## 用户问题
+{request.message}
+
+请根据章节内容回答用户的问题。如果有修改建议，请明确指出原文位置和修改建议。
+
+回答格式：
+1. 直接回答问题
+2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
+3. 如有问题，用【疑问】标注
+4. 如需参考其他内容，用【参考】标注"""
+
+    try:
+        result = await agent.call_model(chat_prompt)
+        
+        # 解析AI回复中的标注
+        annotations = []
+        content = result.get("response", result.get("content", ""))
+        
+        # 提取【建议】标注
+        import re
+        for match in re.finditer(r'【建议】(.+?)(?=【|$)', content, re.DOTALL):
+            suggestion_text = match.group(1).strip()
+            annotations.append({
+                "id": f"ann_{len(annotations)}",
+                "type": "suggestion",
+                "content": suggestion_text,
+                "start": match.start(),
+                "end": match.end()
+            })
+        
+        # 提取【疑问】标注
+        for match in re.finditer(r'【疑问】(.+?)(?=【|$)', content, re.DOTALL):
+            annotations.append({
+                "id": f"ann_{len(annotations)}",
+                "type": "question",
+                "content": match.group(1).strip(),
+                "start": match.start(),
+                "end": match.end()
+            })
+        
+        return {
+            "success": True,
+            "response": content,
+            "annotations": annotations,
+            "chapter_id": f"{volume}-{chapter_num}"
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+def _build_chapter_chat_prompt(body_content: str, message: str) -> str:
+    """构建章节对话提示（流式/非流式接口共用）"""
+    return f"""## 章节内容
+{body_content[:3000]}
+
+## 用户问题
+{message}
+
+请根据章节内容回答用户的问题。如果有修改建议，请明确指出原文位置和修改建议。
+
+回答格式：
+1. 直接回答问题
+2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
+3. 如有问题，用【疑问】标注
+4. 如需参考其他内容，用【参考】标注"""
+
+def _parse_chat_annotations(content: str) -> list:
+    """从AI回复中提取【建议】/【疑问】标注（流式/非流式接口共用）"""
+    import re
+    annotations = []
+    for ann_type, tag in (("suggestion", "建议"), ("question", "疑问")):
+        for match in re.finditer(rf'【{tag}】(.+?)(?=【|$)', content, re.DOTALL):
+            annotations.append({
+                "id": f"ann_{len(annotations)}",
+                "type": ann_type,
+                "content": match.group(1).strip(),
+                "start": match.start(),
+                "end": match.end()
+            })
+    return annotations
+
+@router.post("/projects/{project_id}/chapter-chat/stream")
+async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
+    """
+    章节对话 - SSE 流式版本
+
+    事件流（均为 data: {json}）：
+    - {"type":"start","chapter_id":"1-1"}
+    - {"type":"model","model":"claude-3-5-sonnet-latest"}
+    - {"type":"delta","content":"文本增量"}
+    - {"type":"done","chapter_id":"1-1","annotations":[...]}
+    - {"type":"error","error":"..."}
+    """
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+
+    # 解析章节信息
+    volume = request.volume
+    chapter_num = request.chapter_num
+    if request.chapter_id and not volume:
+        parts = request.chapter_id.split("-")
+        if len(parts) == 2:
+            volume = int(parts[0])
+            chapter_num = int(parts[1])
+
+    async def event_generator():
+        def sse(data: dict) -> str:
+            return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+        if not os.path.exists(project_dir):
+            yield sse({"type": "error", "error": "Project not found"})
+            return
+        if not volume or not chapter_num:
+            yield sse({"type": "error", "error": "必须提供章节信息 (volume + chapter_num 或 chapter_id)"})
+            return
+
+        chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter_num:03d}章.md")
+        if not os.path.exists(chapter_file):
+            yield sse({"type": "error", "error": f"Chapter {volume}-{chapter_num} not found"})
+            return
+
+        with open(chapter_file, "r", encoding="utf-8") as f:
+            chapter_content = f.read()
+
+        get_memory_manager(project_id)
+        agent = agents.get("笔墨")
+        if not agent:
+            yield sse({"type": "error", "error": "笔墨Agent未初始化"})
+            return
+
+        body_content = chapter_content
+        if "## 正文" in body_content:
+            body_content = body_content.split("## 正文")[1]
+        if "---" in body_content:
+            body_content = body_content.split("---")[0]
+        body_content = body_content.strip()
+
+        chat_prompt = _build_chapter_chat_prompt(body_content, request.message)
+        chapter_id = f"{volume}-{chapter_num}"
+
+        yield sse({"type": "start", "chapter_id": chapter_id})
+
+        full_content = ""
+        try:
+            async for event in agent.call_model_stream(chat_prompt, max_tokens=2048):
+                event_type = event.get("type")
+                if event_type == "delta":
+                    full_content += event.get("content", "")
+                    yield sse({"type": "delta", "content": event.get("content", "")})
+                elif event_type == "model":
+                    yield sse({"type": "model", "model": event.get("model", "")})
+                elif event_type == "error":
+                    yield sse({"type": "error", "error": event.get("error", "流式调用失败")})
+                    return
+                elif event_type == "done":
+                    # 结束标记在下方统一发送（附带解析出的标注）
+                    pass
+
+            yield sse({
+                "type": "done",
+                "chapter_id": chapter_id,
+                "response": full_content,
+                "annotations": _parse_chat_annotations(full_content),
+            })
+        except Exception as e:
+            yield sse({"type": "error", "error": str(e)})
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
+
+class ApplySuggestionRequest(BaseModel):
+    """应用建议请求"""
+    chapter_id: str
+    suggestion: str
+    original_text: str
+    reason: Optional[str] = None
+
+@router.post("/projects/{project_id}/chapter-apply")
+async def apply_suggestion(project_id: str, request: ApplySuggestionRequest, user: dict = Depends(require_auth)):
+    """
+    应用AI建议到章节
+    
+    直接修改章节文件
+    """
+    project_id = _validate_project_id(project_id)
+    
+    # 解析章节ID
+    parts = request.chapter_id.split("-")
+    if len(parts) != 2:
+        raise HTTPException(status_code=400, detail="Invalid chapter_id format")
+    
+    volume = int(parts[0])
+    chapter_num = int(parts[1])
+    
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter_num:03d}章.md")
+    
+    if not os.path.exists(chapter_file):
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    
+    # 读取原文
+    with open(chapter_file, "r", encoding="utf-8") as f:
+        original = f.read()
+    
+    # 创建版本备份
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter_num:03d}章")
+    os.makedirs(version_dir, exist_ok=True)
+    
+    # 保存当前版本
+    version_file = os.path.join(version_dir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+    with open(version_file, "w", encoding="utf-8") as f:
+        f.write(original)
+    
+    # 应用修改（将原文替换为建议内容）
+    new_content = original.replace(request.original_text, request.suggestion)
+    
+    # 记录修改日志
+    logs_dir = os.path.join(project_dir, "修改记录")
+    os.makedirs(logs_dir, exist_ok=True)
+    
+    log_file = os.path.join(logs_dir, "modifications.json")
+    logs = []
+    if os.path.exists(log_file):
+        with open(log_file, "r", encoding="utf-8") as f:
+            logs = json.load(f)
+    
+    logs.append({
+        "timestamp": datetime.now().isoformat(),
+        "volume": volume,
+        "chapter": chapter_num,
+        "action": "apply_suggestion",
+        "original": request.original_text[:100] + "..." if len(request.original_text) > 100 else request.original_text,
+        "suggested": request.suggestion[:100] + "..." if len(request.suggestion) > 100 else request.suggestion,
+        "reason": request.reason,
+        "user": user.get("username", "unknown")
+    })
+    
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(logs, f, ensure_ascii=False, indent=2)
+    
+    # 写入修改后的内容
+    with open(chapter_file, "w", encoding="utf-8") as f:
+        f.write(new_content)
+    
+    return {
+        "success": True,
+        "message": "建议已应用",
+        "chapter_id": request.chapter_id
+    }
+
+class VersionRestoreRequest(BaseModel):
+    """版本恢复请求"""
+    version_id: str
+
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions")
+async def list_chapter_versions(project_id: str, volume: int, chapter: int, user: dict = Depends(require_auth)):
+    """获取章节版本列表"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+    
+    if not os.path.exists(version_dir):
+        return {"versions": []}
+    
+    versions = []
+    for filename in sorted(os.listdir(version_dir), reverse=True):
+        if filename.endswith('.md'):
+            filepath = os.path.join(version_dir, filename)
+            version_id = filename.replace('.md', '')
+            stat = os.stat(filepath)
+            
+            # 读取版本摘要
+            with open(filepath, "r", encoding="utf-8") as f:
+                content = f.read()
+            
+            # 提取字数
+            word_count = len(content)
+            
+            # 提取标题
+            title = f"第{chapter}章"
+            title_match = re.search(r'\*\*标题\*\*[：:]\s*([^\n]+)', content)
+            if title_match:
+                title = title_match.group(1).strip()
+            
+            versions.append({
+                "version_id": version_id,
+                "filename": filename,
+                "created_at": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                "word_count": word_count,
+                "title": title
+            })
+    
+    return {"versions": versions}
+
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions/{version_id}")
+async def get_chapter_version(project_id: str, volume: int, chapter: int, version_id: str, user: dict = Depends(require_auth)):
+    """获取指定版本内容"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{request.version_id}.md")
+    
+    if not os.path.exists(version_file):
+        raise HTTPException(status_code=404, detail="Version not found")
+    
+    with open(version_file, "r", encoding="utf-8") as f:
+        content = f.read()
+    
+    return {
+        "success": True,
+        "version_id": version_id,
+        "volume": volume,
+        "chapter": chapter,
+        "content": content,
+        "word_count": len(content)
+    }
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/versions/restore")
+async def restore_chapter_version(project_id: str, volume: int, chapter: int, request: VersionRestoreRequest, user: dict = Depends(require_auth)):
+    """从指定版本恢复"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    # 获取当前版本（备份）
+    current_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
+    if os.path.exists(current_file):
+        version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+        os.makedirs(version_dir, exist_ok=True)
+        
+        with open(current_file, "r", encoding="utf-8") as f:
+            backup_content = f.read()
+        
+        backup_file = os.path.join(version_dir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}_backup.md")
+        with open(backup_file, "w", encoding="utf-8") as f:
+            f.write(backup_content)
+    
+    # 读取要恢复的版本
+    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{request.version_id}.md")
+    if not os.path.exists(version_file):
+        raise HTTPException(status_code=404, detail="Version not found")
+    
+    with open(version_file, "r", encoding="utf-8") as f:
+        restore_content = f.read()
+    
+    # 恢复内容
+    with open(current_file, "w", encoding="utf-8") as f:
+        f.write(restore_content)
+    
+    # 记录修改日志
+    logs_dir = os.path.join(project_dir, "修改记录")
+    os.makedirs(logs_dir, exist_ok=True)
+    
+    log_file = os.path.join(logs_dir, "modifications.json")
+    logs = []
+    if os.path.exists(log_file):
+        with open(log_file, "r", encoding="utf-8") as f:
+            logs = json.load(f)
+    
+    logs.append({
+        "timestamp": datetime.now().isoformat(),
+        "volume": volume,
+        "chapter": chapter,
+        "action": "restore_version",
+        "version_id": request.version_id,
+        "user": user.get("username", "unknown")
+    })
+    
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(logs, f, ensure_ascii=False, indent=2)
+    
+    return {
+        "success": True,
+        "message": f"已恢复到版本 {request.version_id}",
+        "chapter_id": f"{volume}-{chapter}"
+    }
+
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/logs")
+async def get_chapter_logs(project_id: str, volume: int, chapter: int, user: dict = Depends(require_auth)):
+    """获取章节修改记录"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    log_file = os.path.join(project_dir, "修改记录", "modifications.json")
+    
+    if not os.path.exists(log_file):
+        return {"logs": []}
+    
+    with open(log_file, "r", encoding="utf-8") as f:
+        all_logs = json.load(f)
+    
+    # 过滤当前章节的记录
+    chapter_logs = [log for log in all_logs if log.get("volume") == volume and log.get("chapter") == chapter]
+    
+    return {"logs": chapter_logs}
+
+@router.get("/projects/{project_id}/logs")
+async def get_all_logs(project_id: str, user: dict = Depends(require_auth)):
+    """获取项目所有修改记录"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    log_file = os.path.join(project_dir, "修改记录", "modifications.json")
+    
+    if not os.path.exists(log_file):
+        return {"logs": []}
+    
+    with open(log_file, "r", encoding="utf-8") as f:
+        logs = json.load(f)
+    
+    return {"logs": logs}
+
+class VersionCleanupRequest(BaseModel):
+    """版本清理请求"""
+    volume: Optional[int] = None
+    chapter: Optional[int] = None
+    keep_count: int = 10  # 保留最近N个版本
+    before_date: Optional[str] = None  # 只清理此日期之前的版本
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/versions/cleanup")
+async def cleanup_chapter_versions(
+    project_id: str,
+    volume: int,
+    chapter: int,
+    request: VersionCleanupRequest,
+    user: dict = Depends(require_auth)
+):
+    """清理章节旧版本"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+    
+    if not os.path.exists(version_dir):
+        return {"success": True, "deleted": 0, "message": "没有版本文件"}
+    
+    # 获取所有版本文件
+    files = sorted(
+        [f for f in os.listdir(version_dir) if f.endswith('.md')],
+        key=lambda x: os.path.getmtime(os.path.join(version_dir, x)),
+        reverse=True
+    )
+    
+    deleted_count = 0
+    
+    # 保留最近N个版本
+    files_to_keep = set(files[:request.keep_count])
+    
+    # 检查日期过滤
+    before_dt = None
+    if request.before_date:
+        try:
+            before_dt = datetime.fromisoformat(request.before_date)
+        except:
+            pass
+    
+    # 删除旧版本
+    for filename in files:
+        if filename in files_to_keep:
+            continue
+        
+        if before_dt:
+            filepath = os.path.join(version_dir, filename)
+            mtime = datetime.fromtimestamp(os.path.getmtime(filepath))
+            if mtime > before_dt:
+                continue
+        
+        filepath = os.path.join(version_dir, filename)
+        try:
+            os.remove(filepath)
+            deleted_count += 1
+        except Exception as e:
+            print(f"Failed to delete {filepath}: {e}")
+    
+    return {
+        "success": True,
+        "deleted": deleted_count,
+        "kept": len(files_to_keep),
+        "total_before": len(files)
+    }
+
+class UserPreferences(BaseModel):
+    """用户偏好设置"""
+    theme: Optional[str] = "system"  # light, dark, system
+    language: Optional[str] = "zh-CN"
+    auto_review: Optional[bool] = False  # 自动审核开关
+    review_threshold: Optional[int] = 80  # 自动审核阈值
+    preferred_agent: Optional[str] = "笔墨"  # 偏好的AI Agent
+    writing_style: Optional[str] = "自然流畅"  # 写作风格偏好
+    notification_settings: Optional[Dict[str, bool]] = None  # 通知设置
+    shortcut_keys: Optional[Dict[str, str]] = None  # 快捷键设置
+
+class ConversationMessage(BaseModel):
+    """对话消息"""
+    role: str  # user, assistant, system
+    content: str
+    timestamp: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
+
+@router.get("/users/me/preferences")
+async def get_user_preferences(user: dict = Depends(require_auth)):
+    """获取当前用户偏好设置"""
+    user_id = user.get("id")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="Invalid user")
+    
+    prefs_dir = "./data/user_preferences"
+    os.makedirs(prefs_dir, exist_ok=True)
+    
+    prefs_file = os.path.join(prefs_dir, f"{user_id}_preferences.json")
+    
+    if not os.path.exists(prefs_file):
+        # 返回默认偏好
+        default_prefs = UserPreferences().model_dump()
+        return {"success": True, "preferences": default_prefs}
+    
+    with open(prefs_file, "r", encoding="utf-8") as f:
+        preferences = json.load(f)
+    
+    return {"success": True, "preferences": preferences}
+
+@router.put("/users/me/preferences")
+async def update_user_preferences(request: UserPreferences, user: dict = Depends(require_auth)):
+    """更新用户偏好设置"""
+    user_id = user.get("id")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="Invalid user")
+    
+    prefs_dir = "./data/user_preferences"
+    os.makedirs(prefs_dir, exist_ok=True)
+    
+    prefs_file = os.path.join(prefs_dir, f"{user_id}_preferences.json")
+    
+    # 合并更新
+    current_prefs = {}
+    if os.path.exists(prefs_file):
+        with open(prefs_file, "r", encoding="utf-8") as f:
+            current_prefs = json.load(f)
+    
+    new_prefs = request.model_dump(exclude_none=True)
+    current_prefs.update(new_prefs)
+    
+    with open(prefs_file, "w", encoding="utf-8") as f:
+        json.dump(current_prefs, f, ensure_ascii=False, indent=2)
+    
+    return {"success": True, "preferences": current_prefs}
+
+@router.get("/projects/{project_id}/conversation-history")
+async def get_conversation_history(project_id: str, limit: int = 50, offset: int = 0, user: dict = Depends(require_auth)):
+    """获取项目对话历史"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    history_file = os.path.join(project_dir, "对话记录", "history.json")
+    
+    if not os.path.exists(history_file):
+        return {"success": True, "messages": [], "total": 0}
+    
+    with open(history_file, "r", encoding="utf-8") as f:
+        all_messages = json.load(f)
+    
+    total = len(all_messages)
+    messages = all_messages[offset:offset + limit]
+    
+    return {
+        "success": True,
+        "messages": messages,
+        "total": total,
+        "limit": limit,
+        "offset": offset
+    }
+
+@router.post("/projects/{project_id}/conversation-history")
+async def save_conversation_message(project_id: str, message: ConversationMessage, user: dict = Depends(require_auth)):
+    """保存对话消息到历史"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    history_dir = os.path.join(project_dir, "对话记录")
+    os.makedirs(history_dir, exist_ok=True)
+    
+    history_file = os.path.join(history_dir, "history.json")
+    
+    messages = []
+    if os.path.exists(history_file):
+        with open(history_file, "r", encoding="utf-8") as f:
+            messages = json.load(f)
+    
+    # 添加新消息
+    new_msg = message.model_dump()
+    if not new_msg.get("timestamp"):
+        new_msg["timestamp"] = datetime.now().isoformat()
+    
+    messages.append(new_msg)
+    
+    # 保留最近1000条消息
+    if len(messages) > 1000:
+        messages = messages[-1000:]
+    
+    with open(history_file, "w", encoding="utf-8") as f:
+        json.dump(messages, f, ensure_ascii=False, indent=2)
+    
+    return {"success": True, "message_count": len(messages)}
+
+@router.delete("/projects/{project_id}/conversation-history")
+async def clear_conversation_history(project_id: str, user: dict = Depends(require_auth)):
+    """清除项目对话历史"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    history_file = os.path.join(project_dir, "对话记录", "history.json")
+    
+    if os.path.exists(history_file):
+        # 先备份
+        backup_file = os.path.join(project_dir, "对话记录", f"history_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json")
+        with open(history_file, "r", encoding="utf-8") as f:
+            content = f.read()
+        with open(backup_file, "w", encoding="utf-8") as f:
+            f.write(content)
+        
+        # 清空
+        with open(history_file, "w", encoding="utf-8") as f:
+            json.dump([], f)
+    
+    return {"success": True, "message": "对话历史已清除"}
+
+@router.get("/projects/{project_id}/team-memory")
+async def get_team_memory(project_id: str, user: dict = Depends(require_auth)):
+    """获取团队记忆（共享上下文）"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    memory_file = os.path.join(project_dir, "团队记忆", "memory.json")
+    
+    if not os.path.exists(memory_file):
+        return {"success": True, "memory": [], "summary": ""}
+    
+    with open(memory_file, "r", encoding="utf-8") as f:
+        memory_data = json.load(f)
+    
+    return {
+        "success": True,
+        "memory": memory_data.get("entries", []),
+        "summary": memory_data.get("summary", ""),
+        "last_updated": memory_data.get("last_updated")
+    }
+
+@router.post("/projects/{project_id}/team-memory")
+async def add_team_memory(project_id: str, entry: Dict[str, Any], user: dict = Depends(require_auth)):
+    """添加团队记忆条目"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    memory_dir = os.path.join(project_dir, "团队记忆")
+    os.makedirs(memory_dir, exist_ok=True)
+    
+    memory_file = os.path.join(memory_dir, "memory.json")
+    
+    memory_data = {"entries": [], "summary": "", "last_updated": None}
+    if os.path.exists(memory_file):
+        with open(memory_file, "r", encoding="utf-8") as f:
+            memory_data = json.load(f)
+    
+    # 添加新条目
+    new_entry = {
+        "id": f"mem_{len(memory_data['entries']) + 1}",
+        "content": entry.get("content", ""),
+        "type": entry.get("type", "note"),  # note, decision, context, reminder
+        "created_by": user.get("username", "unknown"),
+        "created_at": datetime.now().isoformat(),
+        "tags": entry.get("tags", []),
+        "pinned": entry.get("pinned", False)
+    }
+    
+    memory_data["entries"].append(new_entry)
+    memory_data["last_updated"] = datetime.now().isoformat()
+    
+    with open(memory_file, "w", encoding="utf-8") as f:
+        json.dump(memory_data, f, ensure_ascii=False, indent=2)
+    
+    return {"success": True, "entry": new_entry}
+
+@router.delete("/projects/{project_id}/team-memory/{memory_id}")
+async def delete_team_memory(project_id: str, memory_id: str, user: dict = Depends(require_auth)):
+    """删除团队记忆条目"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    memory_file = os.path.join(project_dir, "团队记忆", "memory.json")
+    
+    if not os.path.exists(memory_file):
+        raise HTTPException(status_code=404, detail="Memory not found")
+    
+    with open(memory_file, "r", encoding="utf-8") as f:
+        memory_data = json.load(f)
+    
+    original_count = len(memory_data["entries"])
+    memory_data["entries"] = [
+        e for e in memory_data["entries"] if e.get("id") != memory_id
+    ]
+    
+    if len(memory_data["entries"]) == original_count:
+        raise HTTPException(status_code=404, detail="Memory entry not found")
+    
+    memory_data["last_updated"] = datetime.now().isoformat()
+    
+    with open(memory_file, "w", encoding="utf-8") as f:
+        json.dump(memory_data, f, ensure_ascii=False, indent=2)
+    
+    return {"success": True, "message": "记忆已删除"}
+
+class GenerateImageRequest(BaseModel):
+    """Agnes 图像生成请求（默认 agnes-image-2.5-flash，多图合成自动切 2.1-flash）"""
+    prompt: str
+    size: str = "2K"                 # 1K/2K/3K/4K
+    ratio: str = "1:1"              # 1:1、3:4、16:9、9:16 等
+    image: Optional[List[str]] = None  # 参考图（公网 URL 或 Data URI），用于图生图/多图合成
+    return_base64: bool = False     # True 时返回 b64_json 而非 URL
+    response_format: Optional[str] = None  # "url" / "b64_json"
+    model: Optional[str] = None     # 显式指定图像模型；缺省按 image 数量自动选择
+
+class GenerateVideoRequest(BaseModel):
+    """Agnes 视频生成请求（agnes-video-2.5-flash，异步任务）"""
+    prompt: str
+    mode: str = "text"              # text / keyframe / reference
+    seconds: str = "5"              # "4"~"12"
+    aspect_ratio: str = "16:9"
+    seed: Optional[int] = None
+    first_frame: Optional[str] = None  # keyframe 模式
+    last_frame: Optional[str] = None   # keyframe 模式
+    images: Optional[List[str]] = None  # reference 模式（≤5）
+    audios: Optional[List[str]] = None  # reference 模式（≤3）
+
+@router.post("/projects/{project_id}/generate-image")
+async def generate_image(
+    project_id: str,
+    request: GenerateImageRequest,
+    user: dict = Depends(require_auth),
+):
+    """调用 Agnes 图像模型生成 / 编辑图片（同步）。"""
+    _validate_project_id(project_id)
+    if not media_generator.configured:
+        raise HTTPException(status_code=400, detail="AGNES_API_KEY 未配置，无法生成图像")
+    try:
+        result = await media_generator.generate_image(
+            prompt=request.prompt,
+            size=request.size,
+            ratio=request.ratio,
+            image=request.image,
+            return_base64=request.return_base64,
+            response_format=request.response_format,
+            model=request.model,
+        )
+    except MediaError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"success": True, **result}
+
+@router.post("/projects/{project_id}/generate-video")
+async def generate_video(
+    project_id: str,
+    request: GenerateVideoRequest,
+    user: dict = Depends(require_auth),
+):
+    """创建 Agnes 视频生成任务（异步）。返回 video_id，随后轮询查询接口取结果。"""
+    _validate_project_id(project_id)
+    if not media_generator.configured:
+        raise HTTPException(status_code=400, detail="AGNES_API_KEY 未配置，无法生成视频")
+    try:
+        result = await media_generator.create_video(
+            prompt=request.prompt,
+            mode=request.mode,
+            seconds=request.seconds,
+            aspect_ratio=request.aspect_ratio,
+            seed=request.seed,
+            first_frame=request.first_frame,
+            last_frame=request.last_frame,
+            images=request.images,
+            audios=request.audios,
+        )
+    except MediaError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+    video_id = result.get("video_id")
+    resp = {"success": True, **result}
+    if video_id:
+        resp["poll_path"] = f"/projects/{project_id}/video-status/{video_id}"
+    return resp
+
+@router.get("/projects/{project_id}/video-status/{video_id}")
+async def video_status(
+    project_id: str,
+    video_id: str,
+    user: dict = Depends(require_auth),
+):
+    """查询 Agnes 视频任务状态；status=completed 时返回视频 URL。"""
+    _validate_project_id(project_id)
+    if not media_generator.configured:
+        raise HTTPException(status_code=400, detail="AGNES_API_KEY 未配置")
+    try:
+        result = await media_generator.get_video_status(video_id)
+    except MediaError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"success": True, **result}

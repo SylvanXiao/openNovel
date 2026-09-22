@@ -98,4 +98,29 @@ async def require_auth(request: Request) -> dict:
     return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
 
 
+# 进度跟踪 / 设定一致性管理器缓存（从 main.py 收敛）
+_tracking_managers: Dict[str, Any] = {}
+_truth_managers: Dict[str, Any] = {}
+
+
+def get_tracking_manager(project_id: str):
+    """获取项目进度跟踪管理器（LRU 单例）"""
+    from src.core.tracking_manager import TrackingManager
+
+    if project_id not in _tracking_managers:
+        project_dir = os.path.join(project_manager.projects_root, project_id)
+        _tracking_managers[project_id] = TrackingManager(project_dir)
+    return _tracking_managers[project_id]
+
+
+def get_truth_manager(project_id: str):
+    """获取真相文件管理器（LRU 单例）"""
+    from src.core.tracking_manager import TruthFileManager
+
+    if project_id not in _truth_managers:
+        project_dir = os.path.join(project_manager.projects_root, project_id)
+        _truth_managers[project_id] = TruthFileManager(project_dir)
+    return _truth_managers[project_id]
+
+
 init_agents()

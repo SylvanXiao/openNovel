@@ -1,87 +1,69 @@
 # -*- coding: utf-8 -*-
 """
-认证路由 - /auth/* 端点
+认证路由（从 main.py 按域拆分生成，勿手改头部）
 """
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
-from typing import Optional
 import sys
 import os
+import json
+import re
+import asyncio
+import logging
+from collections import OrderedDict
+from datetime import datetime
+from typing import Optional, Dict, Any, List
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
+from fastapi.responses import StreamingResponse, JSONResponse
+from pydantic import BaseModel
 
+from src.core import (
+    ProjectManager, ModelManager, WorkflowEngine,
+    Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
+    MediaGenerator, MediaError,
+)
+from src.api.deps import (
+    project_manager, model_manager, media_generator,
+    workflow_engine, agents, memory_managers,
+    get_memory_manager, _validate_project_id, require_auth,
+    get_tracking_manager, get_truth_manager,
+)
 from src.core.auth import (
     UserRegister, UserLogin, User,
-    register_user, login_user, get_user_by_token
+    register_user, login_user, get_user_by_token, add_project_to_user,
+)
+from src.agents import (
+    ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
+    JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
 
-router = APIRouter(prefix="/auth", tags=["认证"])
+router = APIRouter(tags=["认证"])
 
-
-class RegisterRequest(BaseModel):
-    username: str
-    password: str
-    email: Optional[str] = None
-
-
-class LoginRequest(BaseModel):
-    username: str
-    password: str
-
-
-class AuthResponse(BaseModel):
-    success: bool
-    token: Optional[str] = None
-    user: Optional[dict] = None
-    detail: Optional[str] = None
-
-
-@router.post("/register", response_model=AuthResponse)
-async def register(request: RegisterRequest):
+@router.post("/auth/register")
+async def register(request: UserRegister):
     """用户注册"""
-    try:
-        user = register_user(
-            username=request.username,
-            password=request.password,
-            email=request.email
-        )
-        token = login_user(request.username, request.password)
-        return AuthResponse(
-            success=True,
-            token=token,
-            user={"id": user.id, "username": user.username, "email": user.email}
-        )
-    except Exception as e:
-        return AuthResponse(success=False, detail=str(e))
+    result = register_user(request.username, request.password, request.email)
+    if not result["success"]:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
 
-
-@router.post("/login", response_model=AuthResponse)
-async def login(request: LoginRequest):
+@router.post("/auth/login")
+async def login(request: UserLogin):
     """用户登录"""
-    try:
-        token = login_user(request.username, request.password)
-        user = get_user_by_token(token)
-        if not user:
-            return AuthResponse(success=False, detail="登录失败")
+    result = login_user(request.username, request.password)
+    if not result["success"]:
+        raise HTTPException(status_code=401, detail=result["error"])
+    return result
 
-        return AuthResponse(
-            success=True,
-            token=token,
-            user={"id": user.id, "username": user.username, "email": getattr(user, 'email', None)}
-        )
-    except Exception as e:
-        return AuthResponse(success=False, detail=str(e))
-
-
-@router.get("/me")
-async def get_me(authorization: str = Depends(lambda x: x)):
-    """获取当前用户信息"""
+@router.get("/auth/me")
+async def get_current_user(authorization: Optional[str] = Header(None)):
+    """获取当前登录用户"""
+    if not authorization:
+        raise HTTPException(status_code=401, detail="未提供认证信息")
+    
     token = authorization.replace("Bearer ", "") if authorization.startswith("Bearer ") else authorization
     user = get_user_by_token(token)
+    
     if not user:
         raise HTTPException(status_code=401, detail="无效的认证信息")
-
-    return {
-        "success": True,
-        "user": {"id": user.id, "username": user.username, "email": getattr(user, 'email', None)}
-    }
+    
+    return {"success": True, "user": user.model_dump()}

@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+"""
+模型配置路由（从 main.py 按域拆分生成，勿手改头部）
+"""
+import sys
+import os
+import json
+import re
+import asyncio
+import logging
+from collections import OrderedDict
+from datetime import datetime
+from typing import Optional, Dict, Any, List
+
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
+from fastapi.responses import StreamingResponse, JSONResponse
+from pydantic import BaseModel
+
+from src.core import (
+    ProjectManager, ModelManager, WorkflowEngine,
+    Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
+    MediaGenerator, MediaError,
+)
+from src.api.deps import (
+    project_manager, model_manager, media_generator,
+    workflow_engine, agents, memory_managers,
+    get_memory_manager, _validate_project_id, require_auth,
+    get_tracking_manager, get_truth_manager,
+)
+from src.core.auth import (
+    UserRegister, UserLogin, User,
+    register_user, login_user, get_user_by_token, add_project_to_user,
+)
+from src.agents import (
+    ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
+    JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
+)
+
+router = APIRouter(tags=["模型配置"])
+
+from src.api.deps import PROJECT_ROOT
+
+CONFIG_PATH = os.path.join(PROJECT_ROOT, "config", "agent-config.json")
+
+class ModelConfigRequest(BaseModel):
+    """模型配置请求"""
+    role_model_mapping: Optional[Dict[str, str]] = None
+
+class ModelCredential(BaseModel):
+    """模型凭证"""
+    provider: str
+    model_name: str
+    api_key: str
+    base_url: str
+    status: str = "active"
+
+class RoleModelMapping(BaseModel):
+    """角色模型映射"""
+    role: str
+    model: str
+
+class ModelConfigUpdate(BaseModel):
+    """模型配置更新请求"""
+    credentials: Optional[List[ModelCredential]] = None
+    role_mapping: Optional[Dict[str, str]] = None
+
+@router.get("/models/config")
+async def get_model_config():
+    """获取当前模型配置"""
+    return {
+        "success": True,
+        "role_model_mapping": model_manager.role_model_map,
+        "available_models": model_manager.get_available_models()
+    }
+
+@router.get("/projects/{project_id}/models")
+async def get_model_config(project_id: str, user: dict = Depends(require_auth)):
+    """获取模型配置"""
+    project_id = _validate_project_id(project_id)
+    return {
+        "role_model_mapping": model_manager.role_model_map,
+        "available_models": list(model_manager.credentials.keys())
+    }
+
+@router.get("/config/models")
+async def get_model_config(user: dict = Depends(require_auth)):
+    """获取模型配置"""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        
+        return {
+            "success": True,
+            "credentials": config.get("model_credentials", []),
+            "role_mapping": config.get("role_model_mapping", {}),
+            "available_models": list(model_manager.credentials.keys())
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/models/config")
+async def update_model_config(request: ModelConfigRequest):
+    """更新模型配置"""
+    global model_manager
+    
+    if request.role_model_mapping:
+        # 更新内存中的配置
+        model_manager.role_model_map.update(request.role_model_mapping)
+        
+        # 持久化到配置文件
+        try:
+            config_path = "config/agent-config.json"
+            with open(config_path, "r", encoding="utf-8-sig") as f:
+                config = json.load(f)
+            
+            config["role_model_mapping"] = model_manager.role_model_map
+            
+            with open(config_path, "w", encoding="utf-8") as f:
+                json.dump(config, f, ensure_ascii=False, indent=2)
+            
+            return {"success": True, "role_model_mapping": model_manager.role_model_map}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+    
+    return {"success": True}
+
+@router.post("/config/models")
+async def update_model_config(request: ModelConfigUpdate, user: dict = Depends(require_auth)):
+    """更新模型配置"""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        
+        if request.credentials:
+            config["model_credentials"] = [c.model_dump() for c in request.credentials]
+        
+        if request.role_mapping:
+            config["role_model_mapping"] = request.role_mapping
+        
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(config, f, ensure_ascii=False, indent=2)
+        
+        # 重新加载模型管理器
+        global model_manager
+        model_manager = ModelManager(config_path=CONFIG_PATH)
+        
+        return {"success": True, "message": "配置已更新"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/config/agents")
+async def get_agent_config(user: dict = Depends(require_auth)):
+    """获取Agent配置"""
+    return {
+        "success": True,
+        "agents": [
+            {"id": "shijian", "name": "世建", "role": "世界观架构师", "model": model_manager.role_model_map.get("世建", "default")},
+            {"id": "qingce", "name": "情策", "role": "剧情策划师", "model": model_manager.role_model_map.get("情策", "default")},
+            {"id": "renshe", "name": "人设", "role": "角色设计师", "model": model_manager.role_model_map.get("人设", "default")},
+            {"id": "bimo", "name": "笔墨", "role": "主笔作家", "model": model_manager.role_model_map.get("笔墨", "default")},
+            {"id": "jiaoshen", "name": "校审", "role": "编辑校对", "model": model_manager.role_model_map.get("校审", "default")},
+            {"id": "keyuan", "name": "科渊", "role": "科学顾问", "model": model_manager.role_model_map.get("科渊", "default")},
+            {"id": "shiliao", "name": "史料", "role": "历史顾问", "model": model_manager.role_model_map.get("史料", "default")},
+        ]
+    }
+
+@router.post("/config/agents/{agent_name}/model")
+async def set_agent_model(agent_name: str, model_name: str, user: dict = Depends(require_auth)):
+    """设置Agent使用的模型"""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        
+        if "role_model_mapping" not in config:
+            config["role_model_mapping"] = {}
+        
+        config["role_model_mapping"][agent_name] = model_name
+        
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(config, f, ensure_ascii=False, indent=2)
+        
+        # 重新加载
+        global model_manager
+        model_manager = ModelManager(config_path=CONFIG_PATH)
+        
+        return {"success": True, "agent": agent_name, "model": model_name}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

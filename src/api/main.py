@@ -24,10 +24,14 @@ logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# 加载项目根目录下的 .env（API Key、代理等环境变量），需在任何配置读取之前执行
+# 加载 .env（API Key、代理等环境变量），需在任何配置读取之前执行
+# 优先加载用户目录 ~/.opennovel/.env（避免密钥随同步盘/仓库扩散），再回退项目根 .env
 try:
     from dotenv import load_dotenv
     _project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    _external_env = os.path.join(os.path.expanduser("~"), ".opennovel", ".env")
+    if os.path.exists(_external_env):
+        load_dotenv(_external_env)
     load_dotenv(os.path.join(_project_root, ".env"))
 except ImportError:
     pass
@@ -37,6 +41,12 @@ from src.core import (
     Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
     MediaGenerator, MediaError
 )
+from src.api.deps import (
+    project_manager, model_manager, media_generator,
+    workflow_engine, agents, memory_managers,
+    get_memory_manager, _validate_project_id, require_auth,
+)
+
 from src.core.auth import (
     UserRegister, UserLogin, User,
     register_user, login_user, get_user_by_token, add_project_to_user
@@ -58,7 +68,6 @@ from src.core.rate_limiter import limiter, rate_limit_exceeded_handler
 PUBLIC_PATHS = {
     "/", "/health",
     "/auth/register", "/auth/login", "/auth/me",
-    "/models/config",
     "/docs", "/openapi.json", "/redoc",
 }
 
@@ -97,29 +106,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         request.state.user = user
         return await call_next(request)
 
-def _validate_project_id(project_id: str) -> str:
-    """
-    验证并清理项目ID，防止路径遍历攻击
-    
-    只允许字母、数字、连字符和下划线，长度1-64
-    """
-    if not project_id:
-        raise HTTPException(status_code=400, detail="项目ID不能为空")
-    if not re.match(r'^[a-zA-Z0-9_-]{1,64}$', project_id):
-        raise HTTPException(status_code=400, detail="项目ID格式无效：只允许字母、数字、连字符和下划线，长度1-64")
-    return project_id
-
-# 保留 require_auth 作为可选的 FastAPI 依赖（兼容已有端点）
-async def require_auth(request: Request) -> dict:
-    """验证用户认证token，返回用户信息字典（FastAPI 依赖）"""
-    user = getattr(request.state, 'user', None)
-    if not user:
-        raise HTTPException(status_code=401, detail="无效的认证信息")
-    if hasattr(user, 'model_dump'):
-        return user.model_dump()
-    if isinstance(user, dict):
-        return user
-    return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
 
 app = FastAPI(
     title="OpenNovel API",
@@ -144,48 +130,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 全局实例
-project_manager = ProjectManager(projects_root="./projects")
-model_manager = ModelManager(config_path="config/agent-config.json")
-# Agnes 媒体生成（图像 / 视频），从 AGNES_API_KEY 读取凭证
-media_generator = MediaGenerator()
-workflow_engine: Optional[WorkflowEngine] = None
-agents: Dict[str, Any] = {}
-MAX_MEMORY_MANAGERS = 50  # 最多缓存50个项目
-memory_managers: OrderedDict[str, MemoryManager] = OrderedDict()  # LRU缓存
-
-def init_agents():
-    """初始化所有Agent"""
-    global agents, workflow_engine
-    agents = {
-        "世建": ShijianAgent(model_manager=model_manager),
-        "情策": QingceAgent(model_manager=model_manager),
-        "人设": RensheAgent(model_manager=model_manager),
-        "笔墨": BimoAgent(model_manager=model_manager),
-        "校审": JiaoshenAgent(model_manager=model_manager),
-        "科渊": KeyuanAgent(model_manager=model_manager),
-        "史料": ShiliaoAgent(model_manager=model_manager),
-    }
-    workflow_engine = WorkflowEngine(agents, project_manager)
-
-def get_memory_manager(project_id: str) -> MemoryManager:
-    """获取或创建项目的记忆管理器 (LRU淘汰)"""
-    if project_id in memory_managers:
-        memory_managers.move_to_end(project_id)
-        return memory_managers[project_id]
-
-    project_dir = os.path.join(project_manager.projects_root, project_id)
-    memory_managers[project_id] = MemoryManager(project_dir)
-
-    # LRU 淘汰 - 超过上限时移除最旧的
-    if len(memory_managers) > MAX_MEMORY_MANAGERS:
-        memory_managers.popitem(last=False)
-
-    for agent in agents.values():
-        agent.set_memory_manager(memory_managers[project_id])
-    return memory_managers[project_id]
-
-init_agents()
 
 # ============== 请求模型 ==============
 
@@ -311,7 +255,6 @@ async def get_current_user(authorization: Optional[str] = Header(None)):
 async def health_check():
     """健康检查"""
     return {"status": "healthy", "agents_loaded": len(agents)}
-
 
 # ============== 模型配置API ==============
 
@@ -805,13 +748,11 @@ async def delete_project(project_id: str, user: dict = Depends(require_auth)):
     else:
         raise HTTPException(status_code=500, detail="删除项目失败")
 
-
 class ChatRequest(BaseModel):
     """对话请求"""
     agent_id: str
     message: str
     project_id: Optional[str] = None
-
 
 @app.post("/projects/{project_id}/chat")
 async def chat_with_agent(project_id: str, request: ChatRequest, user: dict = Depends(require_auth)):
@@ -868,13 +809,12 @@ async def chat_with_agent(project_id: str, request: ChatRequest, user: dict = De
     except Exception as e:
         return {"response": f"对话出错: {str(e)}"}
 
-
 @app.get("/projects/{project_id}/progress")
 async def get_progress(project_id: str, user: dict = Depends(require_auth)):
     """获取项目进度"""
     project_id = _validate_project_id(project_id)
     project_manager.load_project(project_id)
-    progress = project_manager.get_progress()
+    progress = project_manager.get_progress(project_id)
     workflow_progress = workflow_engine.get_progress() if workflow_engine else {}
     return {
         "project_progress": progress,
@@ -937,7 +877,6 @@ async def _duckduckgo_search(query: str, num_results: int = 5) -> list:
         logger.warning(f"DuckDuckGo搜索失败 {query}: {e}")
     
     return results
-
 
 @app.post("/generate-ideas")
 async def generate_ideas(request: GenerateIdeasRequest, user: dict = Depends(require_auth)):
@@ -1028,7 +967,6 @@ async def generate_ideas(request: GenerateIdeasRequest, user: dict = Depends(req
             "market_trends": [],
             "source": "fallback"
         }
-
 
 class ValidateIdeaRequest(BaseModel):
     """验证创意请求"""
@@ -1134,20 +1072,6 @@ class GenerateBookNamesInput(BaseModel):
     heroine: Optional[str] = "苏晚晴"
     idea: Optional[str] = ""
     outline: Optional[dict] = None
-
-def extract_book_name(content: str) -> str:
-    """从AI回复中提取书名"""
-    # 尝试匹配书名号中的内容
-    import re
-    match = re.search(r'《([^》]+)》', content)
-    if match:
-        return match.group(1)
-    # 尝试匹配引号中的内容
-    match = re.search(r'["「『]([^"」』]+)["」』]', content)
-    if match:
-        return match.group(1)
-    # 返回前20个字符作为书名
-    return content[:20].strip()
 
 @app.post("/generate-book-names")
 async def generate_book_names(request: GenerateBookNamesInput, user: dict = Depends(require_auth)):
@@ -1928,7 +1852,6 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
         "has_missing_titles": len(missing_title_chapters) > 0
     }
 
-
 @app.get("/projects/{project_id}/check-protagonist")
 async def check_protagonist_name(project_id: str, user: dict = Depends(require_auth)):
     """
@@ -2015,12 +1938,10 @@ async def check_protagonist_name(project_id: str, user: dict = Depends(require_a
         "message": f"发现 {len(issues)} 处主角名字问题" if issues else "所有章节的主角名字正确"
     }
 
-
 class FixTitlesRequest(BaseModel):
     """修复章节标题请求"""
     max_chapters: Optional[int] = 0  # 0 表示修复全部
     force: Optional[bool] = False  # 是否强制重新生成所有标题（包括已有标题的章节）
-
 
 @app.post("/projects/{project_id}/chapters/fix-titles")
 async def fix_chapter_titles(project_id: str, request: FixTitlesRequest = FixTitlesRequest()):
@@ -2306,7 +2227,6 @@ async def fix_chapter_titles(project_id: str, request: FixTitlesRequest = FixTit
         "message": f"成功修复 {fixed_count} 个章节标题" if fixed_count > 0 else "没有需要修复的章节"
     }
 
-
 @app.post("/projects/{project_id}/chapters/fix-structure")
 async def fix_chapter_structure(project_id: str, user: dict = Depends(require_auth)):
     """
@@ -2518,7 +2438,6 @@ async def fix_chapter_structure(project_id: str, user: dict = Depends(require_au
         "message": f"成功修复 {fixed_count} 个章节结构" if fixed_count > 0 else "所有章节结构已符合规范"
     }
 
-
 @app.get("/projects/{project_id}/chapters/{volume}/{chapter}")
 async def get_chapter(project_id: str, volume: int, chapter: int, user: dict = Depends(require_auth)):
     """获取单个章节内容"""
@@ -2585,11 +2504,9 @@ async def get_chapter(project_id: str, volume: int, chapter: int, user: dict = D
         "file_path": chapter_file
     }
 
-
 class RenameTitleRequest(BaseModel):
     """重命名章节标题请求"""
     new_title: str
-
 
 @app.put("/projects/{project_id}/chapters/{volume}/{chapter}/title")
 async def rename_chapter_title(project_id: str, volume: int, chapter: int, request: RenameTitleRequest, user: dict = Depends(require_auth)):
@@ -2659,14 +2576,12 @@ async def rename_chapter_title(project_id: str, volume: int, chapter: int, reque
         "message": f"标题已更新为「{new_title}」"
     }
 
-
 class ChapterModify(BaseModel):
     """章节修改请求"""
     project_id: str
     volume: int
     chapter: int
     modify_instruction: str
-
 
 @app.put("/projects/{project_id}/chapters/{volume}/{chapter}/modify")
 async def modify_chapter(project_id: str, volume: int, chapter: int, request: ChapterModify, user: dict = Depends(require_auth)):
@@ -2782,7 +2697,6 @@ async def modify_chapter(project_id: str, volume: int, chapter: int, request: Ch
             "success": False,
             "error": result.error or "修改失败"
         }
-
 
 # ============== Phase 5: 章节撰写 ==============
 
@@ -2937,12 +2851,10 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
         "error": result.error
     }
 
-
 class BatchWriteRequest(BaseModel):
     """批量写作请求"""
     start_volume: Optional[int] = 1
     start_chapter: Optional[int] = 1
-
 
 async def batch_write_generator(project_id: str, start_volume: int, start_chapter: int):
     """
@@ -3250,7 +3162,6 @@ async def batch_write_generator(project_id: str, start_volume: int, start_chapte
         'message': f"批量写作完成：{written_count}/{total_planned}章，共{total_words}字"
     }, ensure_ascii=False)}\n\n"
 
-
 @app.post("/projects/{project_id}/chapters/batch")
 async def batch_write_chapters(project_id: str, request: BatchWriteRequest, user: dict = Depends(require_auth)):
     """
@@ -3269,7 +3180,6 @@ async def batch_write_chapters(project_id: str, request: BatchWriteRequest, user
             "X-Accel-Buffering": "no"
         }
     )
-
 
 # 保留旧的批量写作API（非SSE版本，供兼容使用）
 @app.post("/projects/{project_id}/chapters/batch-sync")
@@ -3546,7 +3456,6 @@ async def batch_write_chapters_sync(project_id: str, request: BatchWriteRequest,
         "message": f"已完成 {written_count}/{len(chapters_to_write)} 章的撰写，共 {total_words} 字"
     }
 
-
 # ============== Phase 6: 审核 ==============
 
 @app.post("/projects/{project_id}/review")
@@ -3602,7 +3511,6 @@ async def review_content(project_id: str, request: ReviewInput, user: dict = Dep
         "review": result.content if result.success else None,
         "error": result.error
     }
-
 
 async def review_stream_generator(project_id: str, volume: int, chapter: int, review_type: str = "text"):
     """
@@ -3769,12 +3677,11 @@ async def review_stream_generator(project_id: str, volume: int, chapter: int, re
         
         # 更新项目状态为审核阶段
         if project_manager.current_project:
-            project_manager.update_status(ProjectStatus.REVIEW)
+            project_manager.update_status(ProjectStatus.REVIEW, project_id)
         
         yield f"data: {json.dumps({'event': 'complete', 'success': True, 'review': result.content, 'score': review_score, 'quick_issues': quick_issues, 'referenced_characters': referenced_chars, 'agent': agent_name}, ensure_ascii=False)}\n\n"
     else:
         yield f"data: {json.dumps({'event': 'error', 'message': result.error or '审核失败'}, ensure_ascii=False)}\n\n"
-
 
 @app.post("/projects/{project_id}/review-stream")
 async def review_content_stream(project_id: str, request: ReviewInput, user: dict = Depends(require_auth)):
@@ -3785,7 +3692,6 @@ async def review_content_stream(project_id: str, request: ReviewInput, user: dic
         media_type="text/event-stream",
     )
 
-
 # ============== 章节修订 API ==============
 
 class ChapterRevise(BaseModel):
@@ -3793,11 +3699,9 @@ class ChapterRevise(BaseModel):
     review_report: str  # 校审审核报告
     issues: Optional[List[str]] = None  # 需要修改的问题列表（可选，会从报告中提取）
 
-
 class ChapterReviseConfirm(BaseModel):
     """章节修订确认请求"""
     revised_content: str  # 修订后的内容
-
 
 @app.post("/projects/{project_id}/chapters/{volume}/{chapter}/revise")
 async def revise_chapter(project_id: str, volume: int, chapter: int, request: ChapterRevise, user: dict = Depends(require_auth)):
@@ -3874,7 +3778,6 @@ async def revise_chapter(project_id: str, volume: int, chapter: int, request: Ch
             "success": False,
             "error": result.error or "修订失败"
         }
-
 
 @app.post("/projects/{project_id}/chapters/{volume}/{chapter}/confirm-revision")
 async def confirm_chapter_revision(project_id: str, volume: int, chapter: int, request: ChapterReviseConfirm, user: dict = Depends(require_auth)):
@@ -3956,7 +3859,6 @@ async def confirm_chapter_revision(project_id: str, volume: int, chapter: int, r
         "message": f"章节修订已保存，原文件已备份"
     }
 
-
 # ============== 咨询 API ==============
 
 class ConsultInput(BaseModel):
@@ -3964,7 +3866,6 @@ class ConsultInput(BaseModel):
     consultant: str  # 科渊 或 史料
     content: str  # 待咨询的内容
     era: Optional[str] = None  # 时代背景（史料需要）
-
 
 @app.post("/projects/{project_id}/consult")
 async def consult_expert(project_id: str, request: ConsultInput, user: dict = Depends(require_auth)):
@@ -4047,7 +3948,7 @@ async def confirm_phase(request: PhaseConfirm, user: dict = Depends(require_auth
         }
         if advanced:
             new_status = status_map.get(workflow_engine.current_phase, ProjectStatus.INIT)
-            project_manager.update_status(new_status)
+            project_manager.update_status(new_status, request.project_id)
     
     return {
         "success": True,
@@ -4729,7 +4630,6 @@ INTENT_TYPES = {
     "batch_write": "批量写作",
 }
 
-
 # ============== 对话 API ==============
 
 class ChatInput(BaseModel):
@@ -4737,7 +4637,6 @@ class ChatInput(BaseModel):
     message: str
     project_id: Optional[str] = None
     context: Optional[Dict[str, Any]] = None
-
 
 @app.post("/chat")
 async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require_auth)):
@@ -4824,7 +4723,6 @@ async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require
             "response": f"处理请求时出错：{str(e)}",
             "error": str(e)
         }
-
 
 @app.post("/intent/recognize")
 async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depends(require_auth)):
@@ -4988,7 +4886,6 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
             "error": str(e)
         }
 
-
 # ============== 真相文件系统 API ==============
 
 # 真相文件管理器缓存
@@ -5003,7 +4900,6 @@ def get_truth_manager(project_id: str) -> Any:
         _truth_managers[project_id] = TruthFileManager(project_dir)
     return _truth_managers[project_id]
 
-
 # Pydantic models for truth file API
 class ChapterSummaryRequest(BaseModel):
     chapter: int
@@ -5016,12 +4912,10 @@ class ChapterSummaryRequest(BaseModel):
     hooks_resolved: List[str] = []
     word_count: int = 0
 
-
 class WorldStateUpdate(BaseModel):
     world_time: Optional[str] = None
     world_location: Optional[str] = None
     major_events: Optional[List[str]] = None
-
 
 class CharacterWorldState(BaseModel):
     name: str
@@ -5032,7 +4926,6 @@ class CharacterWorldState(BaseModel):
     relationships: Optional[Dict[str, str]] = None
     abilities: Optional[List[str]] = None
 
-
 class ResourceCreate(BaseModel):
     name: str
     resource_type: str
@@ -5040,13 +4933,11 @@ class ResourceCreate(BaseModel):
     quantity: int = 1
     unit: str = ""
 
-
 class ResourceUpdate(BaseModel):
     resource_id: str
     change: int
     chapter: int
     reason: str
-
 
 class InteractionCreate(BaseModel):
     characters: List[str]
@@ -5056,7 +4947,6 @@ class InteractionCreate(BaseModel):
     context: str = ""
     outcome: str = ""
     information_exchanged: List[str] = []
-
 
 class EmotionalArcCreate(BaseModel):
     character: str
@@ -5068,7 +4958,6 @@ class EmotionalArcCreate(BaseModel):
     expression: str = ""
     impact: str = ""
 
-
 # --- 世界状态 API ---
 
 @app.get("/projects/{project_id}/truth/world-state")
@@ -5077,7 +4966,6 @@ async def get_world_state(project_id: str, user: dict = Depends(require_auth)):
     project_id = _validate_project_id(project_id)
     tm = get_truth_manager(project_id)
     return {"world_state": tm.world_state.to_dict()}
-
 
 @app.put("/projects/{project_id}/truth/world-state")
 async def update_world_state(project_id: str, request: WorldStateUpdate, user: dict = Depends(require_auth)):
@@ -5088,7 +4976,6 @@ async def update_world_state(project_id: str, request: WorldStateUpdate, user: d
     tm.update_world_state(**update_data)
     return {"success": True, "world_state": tm.world_state.to_dict()}
 
-
 @app.put("/projects/{project_id}/truth/character-state")
 async def update_character_world_state(project_id: str, request: CharacterWorldState, user: dict = Depends(require_auth)):
     """更新角色在世界中的状态"""
@@ -5098,7 +4985,6 @@ async def update_character_world_state(project_id: str, request: CharacterWorldS
                    if k != "name" and v is not None}
     state = tm.update_character_state(request.name, **update_data)
     return {"success": True, "character_state": state}
-
 
 # --- 章节摘要 API ---
 
@@ -5112,7 +4998,6 @@ async def list_chapter_summaries(project_id: str, user: dict = Depends(require_a
         "total": len(tm.chapter_summaries)
     }
 
-
 @app.get("/projects/{project_id}/truth/summaries/{volume}/{chapter}")
 async def get_chapter_summary(project_id: str, volume: int, chapter: int, user: dict = Depends(require_auth)):
     """获取指定章节摘要"""
@@ -5123,7 +5008,6 @@ async def get_chapter_summary(project_id: str, volume: int, chapter: int, user: 
         raise HTTPException(status_code=404, detail="Summary not found")
     return {"summary": summary.to_dict()}
 
-
 @app.post("/projects/{project_id}/truth/summaries")
 async def add_chapter_summary(project_id: str, request: ChapterSummaryRequest, user: dict = Depends(require_auth)):
     """添加章节摘要"""
@@ -5133,7 +5017,6 @@ async def add_chapter_summary(project_id: str, request: ChapterSummaryRequest, u
     summary = ChapterSummary(**request.model_dump())
     tm.add_chapter_summary(summary)
     return {"success": True, "summary": summary.to_dict()}
-
 
 # --- 资源账本 API ---
 
@@ -5151,7 +5034,6 @@ async def list_resources(project_id: str, user: dict = Depends(require_auth)):
         }
     }
 
-
 @app.post("/projects/{project_id}/truth/resources")
 async def create_resource(project_id: str, request: ResourceCreate, user: dict = Depends(require_auth)):
     """创建资源"""
@@ -5165,7 +5047,6 @@ async def create_resource(project_id: str, request: ResourceCreate, user: dict =
         unit=request.unit
     )
     return {"success": True, "resource": resource.to_dict()}
-
 
 @app.put("/projects/{project_id}/truth/resources/update")
 async def update_resource(project_id: str, request: ResourceUpdate, user: dict = Depends(require_auth)):
@@ -5182,7 +5063,6 @@ async def update_resource(project_id: str, request: ResourceUpdate, user: dict =
         raise HTTPException(status_code=404, detail="Resource not found")
     return {"success": True, "resource": resource.to_dict()}
 
-
 # --- 角色交互矩阵 API ---
 
 @app.get("/projects/{project_id}/truth/interactions")
@@ -5194,7 +5074,6 @@ async def list_interactions(project_id: str, user: dict = Depends(require_auth))
         "interactions": [i.to_dict() for i in tm.interactions],
         "matrix": tm._build_interaction_matrix()
     }
-
 
 @app.post("/projects/{project_id}/truth/interactions")
 async def create_interaction(project_id: str, request: InteractionCreate, user: dict = Depends(require_auth)):
@@ -5212,7 +5091,6 @@ async def create_interaction(project_id: str, request: InteractionCreate, user: 
     )
     return {"success": True, "interaction": interaction.to_dict()}
 
-
 @app.get("/projects/{project_id}/truth/interactions/character/{name}")
 async def get_character_interactions(project_id: str, name: str, user: dict = Depends(require_auth)):
     """获取角色的所有交互"""
@@ -5220,7 +5098,6 @@ async def get_character_interactions(project_id: str, name: str, user: dict = De
     tm = get_truth_manager(project_id)
     interactions = tm.get_interactions_for_character(name)
     return {"interactions": [i.to_dict() for i in interactions]}
-
 
 # --- 情感弧线 API ---
 
@@ -5233,7 +5110,6 @@ async def list_emotional_arcs(project_id: str, user: dict = Depends(require_auth
         "arcs": [a.to_dict() for a in tm.emotional_arcs],
         "statistics": tm._get_emotion_stats()
     }
-
 
 @app.post("/projects/{project_id}/truth/emotional-arcs")
 async def create_emotional_arc(project_id: str, request: EmotionalArcCreate, user: dict = Depends(require_auth)):
@@ -5252,7 +5128,6 @@ async def create_emotional_arc(project_id: str, request: EmotionalArcCreate, use
     )
     return {"success": True, "arc": arc.to_dict()}
 
-
 @app.get("/projects/{project_id}/truth/emotional-arcs/character/{name}")
 async def get_character_emotional_arcs(project_id: str, name: str, user: dict = Depends(require_auth)):
     """获取角色的情感弧线"""
@@ -5260,7 +5135,6 @@ async def get_character_emotional_arcs(project_id: str, name: str, user: dict = 
     tm = get_truth_manager(project_id)
     arcs = tm.get_emotional_arcs_for_character(name)
     return {"arcs": [a.to_dict() for a in arcs]}
-
 
 # --- 状态快照 API ---
 
@@ -5272,14 +5146,12 @@ async def create_snapshot(project_id: str, chapter: int, volume: int = 1, user: 
     snapshot_file = tm.create_snapshot(chapter, volume)
     return {"success": True, "file": snapshot_file}
 
-
 @app.get("/projects/{project_id}/truth/snapshots")
 async def list_snapshots(project_id: str, user: dict = Depends(require_auth)):
     """列出所有快照"""
     project_id = _validate_project_id(project_id)
     tm = get_truth_manager(project_id)
     return {"snapshots": tm.list_snapshots()}
-
 
 @app.get("/projects/{project_id}/truth/snapshots/{volume}/{chapter}")
 async def get_snapshot(project_id: str, volume: int, chapter: int, user: dict = Depends(require_auth)):
@@ -5291,7 +5163,6 @@ async def get_snapshot(project_id: str, volume: int, chapter: int, user: dict = 
         raise HTTPException(status_code=404, detail="Snapshot not found")
     return {"snapshot": snapshot}
 
-
 @app.post("/projects/{project_id}/truth/snapshots/restore")
 async def restore_snapshot(project_id: str, chapter: int, volume: int = 1, user: dict = Depends(require_auth)):
     """从快照恢复状态"""
@@ -5302,7 +5173,6 @@ async def restore_snapshot(project_id: str, chapter: int, volume: int = 1, user:
         raise HTTPException(status_code=404, detail="Snapshot not found")
     return {"success": True, "message": f"Restored to chapter {chapter}"}
 
-
 # --- 综合状态 API ---
 
 @app.get("/projects/{project_id}/truth/status")
@@ -5312,13 +5182,11 @@ async def get_truth_status(project_id: str, user: dict = Depends(require_auth)):
     tm = get_truth_manager(project_id)
     return tm.get_full_status()
 
-
 class RegenerateTruthRequest(BaseModel):
     """重新生成真相文件请求"""
     start_volume: Optional[int] = 1
     start_chapter: Optional[int] = 1
     max_chapters: Optional[int] = 0  # 0 表示处理全部
-
 
 @app.post("/projects/{project_id}/truth/regenerate")
 async def regenerate_truth_files(project_id: str, request: RegenerateTruthRequest, user: dict = Depends(require_auth)):
@@ -5449,7 +5317,6 @@ async def regenerate_truth_files(project_id: str, request: RegenerateTruthReques
         "message": f"成功处理 {processed} 个章节"
     }
 
-
 # ============== 审计系统 ==============
 
 from src.core.audit_engine import AuditEngine, get_audit_engine, AuditSeverity
@@ -5461,7 +5328,6 @@ class AuditRequest(BaseModel):
     chapter: int = 1
     content: Optional[str] = None  # 如果不提供，从文件读取
     genre: Optional[str] = None    # 题材类型，不提供则从项目配置读取
-
 
 @app.post("/projects/{project_id}/audit")
 async def audit_chapter(project_id: str, request: AuditRequest, user: dict = Depends(require_auth)):
@@ -5517,7 +5383,6 @@ async def audit_chapter(project_id: str, request: AuditRequest, user: dict = Dep
     
     return report.to_dict()
 
-
 @app.get("/projects/{project_id}/review/{volume}/{chapter}")
 async def get_review_report(project_id: str, volume: int, chapter: int, user: dict = Depends(require_auth)):
     """获取已保存的审核报告"""
@@ -5545,7 +5410,6 @@ async def get_review_report(project_id: str, volume: int, chapter: int, user: di
     latest_review = reviews[-1]
     
     return latest_review
-
 
 @app.get("/projects/{project_id}/reviews")
 async def list_chapter_reviews(project_id: str, user: dict = Depends(require_auth)):
@@ -5583,7 +5447,6 @@ async def list_chapter_reviews(project_id: str, user: dict = Depends(require_aut
     # 按章节排序
     reviews.sort(key=lambda x: (x.get("volume", 0), x.get("chapter", 0)))
     return {"reviews": reviews}
-
 
 @app.get("/projects/{project_id}/review/history")
 async def list_review_history(project_id: str, user: dict = Depends(require_auth)):
@@ -5639,7 +5502,6 @@ async def list_review_history(project_id: str, user: dict = Depends(require_auth
     reviews.sort(key=lambda x: (x.get("volume", 0), x.get("chapter", 0)))
     return {"reviews": reviews}
 
-
 # ============== 题材管理 ==============
 
 @app.get("/genres")
@@ -5649,7 +5511,6 @@ async def list_genres(user: dict = Depends(require_auth)):
     genres = gm.list_genres()
     return {"genres": genres}
 
-
 @app.get("/genres/{genre_name}")
 async def get_genre_config(genre_name: str, user: dict = Depends(require_auth)):
     """获取题材配置"""
@@ -5657,14 +5518,12 @@ async def get_genre_config(genre_name: str, user: dict = Depends(require_auth)):
     config = gm.get_genre(genre_name)
     return config.to_dict()
 
-
 @app.get("/genres/{genre_name}/fatigue-words")
 async def get_genre_fatigue_words(genre_name: str, user: dict = Depends(require_auth)):
     """获取题材疲劳词库"""
     gm = get_genre_manager()
     words = gm.get_fatigue_words(genre_name)
     return {"genre": genre_name, "fatigue_words": words}
-
 
 @app.get("/genres/{genre_name}/rules")
 async def get_genre_rules(genre_name: str, user: dict = Depends(require_auth)):
@@ -5679,7 +5538,6 @@ async def get_genre_rules(genre_name: str, user: dict = Depends(require_auth)):
         ]
     }
 
-
 # ============== 章节对话 API ==============
 
 class ChapterChatRequest(BaseModel):
@@ -5689,7 +5547,6 @@ class ChapterChatRequest(BaseModel):
     chapter_num: Optional[int] = None
     message: str
     context: Optional[str] = None
-
 
 @app.post("/projects/{project_id}/chapter-chat")
 async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
@@ -5794,7 +5651,6 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
     except Exception as e:
         return {"success": False, "error": str(e)}
 
-
 def _build_chapter_chat_prompt(body_content: str, message: str) -> str:
     """构建章节对话提示（流式/非流式接口共用）"""
     return f"""## 章节内容
@@ -5811,7 +5667,6 @@ def _build_chapter_chat_prompt(body_content: str, message: str) -> str:
 3. 如有问题，用【疑问】标注
 4. 如需参考其他内容，用【参考】标注"""
 
-
 def _parse_chat_annotations(content: str) -> list:
     """从AI回复中提取【建议】/【疑问】标注（流式/非流式接口共用）"""
     import re
@@ -5826,7 +5681,6 @@ def _parse_chat_annotations(content: str) -> list:
                 "end": match.end()
             })
     return annotations
-
 
 @app.post("/projects/{project_id}/chapter-chat/stream")
 async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
@@ -5924,14 +5778,12 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
         }
     )
 
-
 class ApplySuggestionRequest(BaseModel):
     """应用建议请求"""
     chapter_id: str
     suggestion: str
     original_text: str
     reason: Optional[str] = None
-
 
 @app.post("/projects/{project_id}/chapter-apply")
 async def apply_suggestion(project_id: str, request: ApplySuggestionRequest, user: dict = Depends(require_auth)):
@@ -6006,7 +5858,6 @@ async def apply_suggestion(project_id: str, request: ApplySuggestionRequest, use
         "chapter_id": request.chapter_id
     }
 
-
 # ============== 版本历史 API ==============
 
 @app.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions")
@@ -6053,7 +5904,6 @@ async def list_chapter_versions(project_id: str, volume: int, chapter: int, user
     
     return {"versions": versions}
 
-
 @app.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions/{version_id}")
 async def get_chapter_version(project_id: str, volume: int, chapter: int, version_id: str, user: dict = Depends(require_auth)):
     """获取指定版本内容"""
@@ -6080,11 +5930,9 @@ async def get_chapter_version(project_id: str, volume: int, chapter: int, versio
         "word_count": len(content)
     }
 
-
 class VersionRestoreRequest(BaseModel):
     """版本恢复请求"""
     version_id: str
-
 
 @app.post("/projects/{project_id}/chapters/{volume}/{chapter}/versions/restore")
 async def restore_chapter_version(project_id: str, volume: int, chapter: int, request: VersionRestoreRequest, user: dict = Depends(require_auth)):
@@ -6148,7 +5996,6 @@ async def restore_chapter_version(project_id: str, volume: int, chapter: int, re
         "chapter_id": f"{volume}-{chapter}"
     }
 
-
 # ============== 修改记录 API ==============
 
 @app.get("/projects/{project_id}/chapters/{volume}/{chapter}/logs")
@@ -6173,7 +6020,6 @@ async def get_chapter_logs(project_id: str, volume: int, chapter: int, user: dic
     
     return {"logs": chapter_logs}
 
-
 @app.get("/projects/{project_id}/logs")
 async def get_all_logs(project_id: str, user: dict = Depends(require_auth)):
     """获取项目所有修改记录"""
@@ -6193,7 +6039,6 @@ async def get_all_logs(project_id: str, user: dict = Depends(require_auth)):
     
     return {"logs": logs}
 
-
 # ============== 章节审核 API ==============
 
 class ChapterReviewRequest(BaseModel):
@@ -6201,7 +6046,6 @@ class ChapterReviewRequest(BaseModel):
     volume: int
     chapter: int
     review_type: str = "all"  # all, character, plot, style, consistency
-
 
 @app.post("/projects/{project_id}/chapter-review")
 async def review_chapter(project_id: str, request: ChapterReviewRequest, user: dict = Depends(require_auth)):
@@ -6349,13 +6193,11 @@ async def review_chapter(project_id: str, request: ChapterReviewRequest, user: d
     except Exception as e:
         return {"success": False, "error": str(e)}
 
-
 class ChapterFixRequest(BaseModel):
     """章节修复请求"""
     volume: int
     chapter: int
     fixes: List[Dict[str, str]]  # [{"id": "xxx", "action": "apply|ignore"}]
-
 
 @app.post("/projects/{project_id}/chapter-fix")
 async def fix_chapter(project_id: str, request: ChapterFixRequest, user: dict = Depends(require_auth)):
@@ -6445,7 +6287,6 @@ async def fix_chapter(project_id: str, request: ChapterFixRequest, user: dict = 
         "chapter_id": f"{request.volume}-{request.chapter}"
     }
 
-
 # ============== 记忆系统 API ==============
 
 class UserPreferences(BaseModel):
@@ -6459,14 +6300,12 @@ class UserPreferences(BaseModel):
     notification_settings: Optional[Dict[str, bool]] = None  # 通知设置
     shortcut_keys: Optional[Dict[str, str]] = None  # 快捷键设置
 
-
 class ConversationMessage(BaseModel):
     """对话消息"""
     role: str  # user, assistant, system
     content: str
     timestamp: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
-
 
 @app.get("/users/me/preferences")
 async def get_user_preferences(user: dict = Depends(require_auth)):
@@ -6489,7 +6328,6 @@ async def get_user_preferences(user: dict = Depends(require_auth)):
         preferences = json.load(f)
     
     return {"success": True, "preferences": preferences}
-
 
 @app.put("/users/me/preferences")
 async def update_user_preferences(request: UserPreferences, user: dict = Depends(require_auth)):
@@ -6516,7 +6354,6 @@ async def update_user_preferences(request: UserPreferences, user: dict = Depends
         json.dump(current_prefs, f, ensure_ascii=False, indent=2)
     
     return {"success": True, "preferences": current_prefs}
-
 
 @app.get("/projects/{project_id}/conversation-history")
 async def get_conversation_history(project_id: str, limit: int = 50, offset: int = 0, user: dict = Depends(require_auth)):
@@ -6545,7 +6382,6 @@ async def get_conversation_history(project_id: str, limit: int = 50, offset: int
         "limit": limit,
         "offset": offset
     }
-
 
 @app.post("/projects/{project_id}/conversation-history")
 async def save_conversation_message(project_id: str, message: ConversationMessage, user: dict = Depends(require_auth)):
@@ -6582,7 +6418,6 @@ async def save_conversation_message(project_id: str, message: ConversationMessag
     
     return {"success": True, "message_count": len(messages)}
 
-
 @app.delete("/projects/{project_id}/conversation-history")
 async def clear_conversation_history(project_id: str, user: dict = Depends(require_auth)):
     """清除项目对话历史"""
@@ -6608,7 +6443,6 @@ async def clear_conversation_history(project_id: str, user: dict = Depends(requi
     
     return {"success": True, "message": "对话历史已清除"}
 
-
 @app.get("/projects/{project_id}/team-memory")
 async def get_team_memory(project_id: str, user: dict = Depends(require_auth)):
     """获取团队记忆（共享上下文）"""
@@ -6632,7 +6466,6 @@ async def get_team_memory(project_id: str, user: dict = Depends(require_auth)):
         "summary": memory_data.get("summary", ""),
         "last_updated": memory_data.get("last_updated")
     }
-
 
 @app.post("/projects/{project_id}/team-memory")
 async def add_team_memory(project_id: str, entry: Dict[str, Any], user: dict = Depends(require_auth)):
@@ -6672,7 +6505,6 @@ async def add_team_memory(project_id: str, entry: Dict[str, Any], user: dict = D
     
     return {"success": True, "entry": new_entry}
 
-
 @app.delete("/projects/{project_id}/team-memory/{memory_id}")
 async def delete_team_memory(project_id: str, memory_id: str, user: dict = Depends(require_auth)):
     """删除团队记忆条目"""
@@ -6705,7 +6537,6 @@ async def delete_team_memory(project_id: str, memory_id: str, user: dict = Depen
     
     return {"success": True, "message": "记忆已删除"}
 
-
 # ============== 版本清理 API ==============
 
 class VersionCleanupRequest(BaseModel):
@@ -6714,7 +6545,6 @@ class VersionCleanupRequest(BaseModel):
     chapter: Optional[int] = None
     keep_count: int = 10  # 保留最近N个版本
     before_date: Optional[str] = None  # 只清理此日期之前的版本
-
 
 @app.post("/projects/{project_id}/chapters/{volume}/{chapter}/versions/cleanup")
 async def cleanup_chapter_versions(
@@ -6781,7 +6611,6 @@ async def cleanup_chapter_versions(
         "total_before": len(files)
     }
 
-
 # ============== Agnes 媒体生成（图像 / 视频） ==============
 
 class GenerateImageRequest(BaseModel):
@@ -6794,7 +6623,6 @@ class GenerateImageRequest(BaseModel):
     response_format: Optional[str] = None  # "url" / "b64_json"
     model: Optional[str] = None     # 显式指定图像模型；缺省按 image 数量自动选择
 
-
 class GenerateVideoRequest(BaseModel):
     """Agnes 视频生成请求（agnes-video-2.5-flash，异步任务）"""
     prompt: str
@@ -6806,7 +6634,6 @@ class GenerateVideoRequest(BaseModel):
     last_frame: Optional[str] = None   # keyframe 模式
     images: Optional[List[str]] = None  # reference 模式（≤5）
     audios: Optional[List[str]] = None  # reference 模式（≤3）
-
 
 @app.post("/projects/{project_id}/generate-image")
 async def generate_image(
@@ -6831,7 +6658,6 @@ async def generate_image(
     except MediaError as e:
         raise HTTPException(status_code=502, detail=str(e))
     return {"success": True, **result}
-
 
 @app.post("/projects/{project_id}/generate-video")
 async def generate_video(
@@ -6864,7 +6690,6 @@ async def generate_video(
         resp["poll_path"] = f"/projects/{project_id}/video-status/{video_id}"
     return resp
 
-
 @app.get("/projects/{project_id}/video-status/{video_id}")
 async def video_status(
     project_id: str,
@@ -6881,9 +6706,9 @@ async def video_status(
         raise HTTPException(status_code=502, detail=str(e))
     return {"success": True, **result}
 
-
 # ============== 启动配置 ==============
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    from src.config import API_HOST, API_PORT
+    uvicorn.run(app, host=API_HOST, port=API_PORT)

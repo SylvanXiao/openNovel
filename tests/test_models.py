@@ -1,11 +1,23 @@
 # -*- coding: utf-8 -*-
-"""测试iFlow平台可用模型"""
+"""iFlow 平台模型可用性探测脚本（手动运行，非 pytest 测试）
+
+用法：
+    python tests/test_models.py
+密钥通过环境变量 IFLOW_API_KEY 提供，不写入代码。
+"""
 import asyncio
+import os
+import sys
+
 import aiohttp
 import json
 
-API_KEY = "sk-REDACTED"
-BASE_URL = "https://apis.iflow.cn/v1"
+BASE_URL = os.getenv("IFLOW_BASE_URL", "https://apis.iflow.cn/v1")
+API_KEY = os.getenv("IFLOW_API_KEY", "")
+
+if not API_KEY:
+    print("未设置 IFLOW_API_KEY 环境变量，跳过模型探测。")
+    sys.exit(0)
 
 # 常见的模型名称
 MODELS_TO_TEST = [
@@ -21,7 +33,7 @@ MODELS_TO_TEST = [
     "glm-z1-air",
     "glm-z1-airx",
     "glm-z1-flash",
-    
+
     # Qwen系列
     "qwen-turbo",
     "qwen-plus",
@@ -30,12 +42,12 @@ MODELS_TO_TEST = [
     "qwen-long",
     "qwen-vl-max",
     "qwen-vl-plus",
-    
+
     # DeepSeek系列
     "deepseek-chat",
     "deepseek-coder",
     "deepseek-reasoner",
-    
+
     # 其他常见模型
     "gpt-4",
     "gpt-4-turbo",
@@ -47,8 +59,9 @@ MODELS_TO_TEST = [
     "moonshot-v1-128k",
 ]
 
-async def test_model(session: aiohttp.ClientSession, model_name: str) -> dict:
-    """测试单个模型"""
+
+async def probe_model(session: aiohttp.ClientSession, model_name: str) -> dict:
+    """探测单个模型（函数名不以 test_ 开头，避免被 pytest 收集）"""
     url = f"{BASE_URL}/chat/completions"
     headers = {
         "Authorization": f"Bearer {API_KEY}",
@@ -59,11 +72,11 @@ async def test_model(session: aiohttp.ClientSession, model_name: str) -> dict:
         "messages": [{"role": "user", "content": "说'你好'两个字"}],
         "max_tokens": 10
     }
-    
+
     try:
         async with session.post(url, json=data, headers=headers, timeout=30) as resp:
             result = await resp.json()
-            
+
             if "choices" in result:
                 return {
                     "model": model_name,
@@ -95,22 +108,22 @@ async def main():
     print(f"\n测试模型数量: {len(MODELS_TO_TEST)}")
     print(f"API地址: {BASE_URL}")
     print("\n正在测试...\n")
-    
+
     available = []
     unavailable = []
-    
+
     async with aiohttp.ClientSession() as session:
         # 批量测试
-        tasks = [test_model(session, model) for model in MODELS_TO_TEST]
+        tasks = [probe_model(session, model) for model in MODELS_TO_TEST]
         results = await asyncio.gather(*tasks)
-    
+
     # 分类结果
     for r in results:
         if "✅" in r["status"]:
             available.append(r)
         else:
             unavailable.append(r)
-    
+
     # 打印可用模型
     print("=" * 60)
     print(f"  可用模型 ({len(available)}个)")
@@ -118,7 +131,7 @@ async def main():
     for r in available:
         print(f"  ✅ {r['model']}")
         print(f"     响应: {r.get('response', '')[:40]}")
-    
+
     # 打印不可用模型（简略）
     print("\n" + "=" * 60)
     print(f"  不可用模型 ({len(unavailable)}个)")
@@ -126,7 +139,7 @@ async def main():
     for r in unavailable:
         error_msg = r.get('error', '')[:50] if r.get('error') else ''
         print(f"  ❌ {r['model']}: {error_msg}")
-    
+
     # 保存结果
     with open("model_test_results.json", "w", encoding="utf-8") as f:
         json.dump({
@@ -134,11 +147,11 @@ async def main():
             "unavailable": [r["model"] for r in unavailable],
             "details": results
         }, f, ensure_ascii=False, indent=2)
-    
+
     print(f"\n结果已保存到: model_test_results.json")
-    
+
     return available
 
 
 if __name__ == "__main__":
-    available = asyncio.run(main())
+    asyncio.run(main())

@@ -7,17 +7,37 @@ import os
 import json
 import hashlib
 import secrets
+import threading
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from dataclasses import dataclass, asdict
 from pydantic import BaseModel
 
-# 用户数据存储
-USERS_FILE = "data/users.json"
-TOKENS_FILE = "data/tokens.json"
+# 数据目录固定在项目根下，避免依赖启动时的当前工作目录
+_DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
+USERS_FILE = os.path.join(_DATA_DIR, "users.json")
+TOKENS_FILE = os.path.join(_DATA_DIR, "tokens.json")
+USER_PROJECTS_FILE = os.path.join(_DATA_DIR, "user_projects.json")
 
 # 确保数据目录存在
-os.makedirs("data", exist_ok=True)
+os.makedirs(_DATA_DIR, exist_ok=True)
+
+# Token 有效期（小时），默认 7 天，与 src/config.py TOKEN_EXPIRE_HOURS 保持一致
+TOKEN_EXPIRE_HOURS = int(os.getenv("TOKEN_EXPIRE_HOURS", "168"))
+
+
+# 文件锁：保护 JSON 存储的并发读写（多线程 / 多 worker 场景）
+_users_lock = threading.RLock()
+_tokens_lock = threading.RLock()
+_projects_lock = threading.RLock()
+
+
+def _atomic_write_json(path: str, obj: Any) -> None:
+    """原子写 JSON：先写临时文件再替换，避免写一半崩溃损坏数据"""
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, path)
 
 
 @dataclass
@@ -97,28 +117,44 @@ def _load_users() -> Dict[str, User]:
 
 
 def _save_users(users: Dict[str, User]):
-    """保存用户数据"""
-    with open(USERS_FILE, "w", encoding="utf-8") as f:
-        json.dump({k: asdict(v) for k, v in users.items()}, f, ensure_ascii=False, indent=2)
+    """保存用户数据（原子写）"""
+    with _users_lock:
+        _atomic_write_json(USERS_FILE, {k: asdict(v) for k, v in users.items()})
 
 
-def _load_tokens() -> Dict[str, str]:
-    """加载 token 映射"""
+def _load_tokens() -> Dict[str, Dict[str, str]]:
+    """加载 token 映射
+
+    新格式: {token: {"user_id": ..., "expires_at": ISO时间}}
+    旧格式: {token: user_id字符串}，加载时自动迁移并赋予一个完整有效期
+    """
     if os.path.exists(TOKENS_FILE):
         with open(TOKENS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        migrated = {}
+        now = datetime.now()
+        for token, value in data.items():
+            if isinstance(value, dict):
+                migrated[token] = value
+            else:
+                # 旧格式：token -> user_id，从迁移时刻起算一个完整有效期
+                migrated[token] = {
+                    "user_id": value,
+                    "expires_at": (now + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
+                }
+        return migrated
     return {}
 
 
-def _save_tokens(tokens: Dict[str, str]):
-    """保存 token 映射"""
-    with open(TOKENS_FILE, "w", encoding="utf-8") as f:
-        json.dump(tokens, f, ensure_ascii=False, indent=2)
+def _save_tokens(tokens: Dict[str, Dict[str, str]]):
+    """保存 token 映射（原子写）"""
+    with _tokens_lock:
+        _atomic_write_json(TOKENS_FILE, tokens)
 
 
 # 内存缓存
 _users_cache: Dict[str, User] = {}
-_tokens_cache: Dict[str, str] = {}  # token -> user_id
+_tokens_cache: Dict[str, Dict[str, str]] = {}  # token -> {"user_id", "expires_at"}
 
 
 def _get_users() -> Dict[str, User]:
@@ -129,12 +165,24 @@ def _get_users() -> Dict[str, User]:
     return _users_cache
 
 
-def _get_tokens() -> Dict[str, str]:
+def _get_tokens() -> Dict[str, Dict[str, str]]:
     """获取 token 缓存"""
     global _tokens_cache
     if not _tokens_cache:
         _tokens_cache = _load_tokens()
     return _tokens_cache
+
+
+def _issue_token(user_id: str) -> str:
+    """生成并保存带过期时间的 token"""
+    token = _generate_token()
+    tokens = _get_tokens()
+    tokens[token] = {
+        "user_id": user_id,
+        "expires_at": (datetime.now() + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
+    }
+    _save_tokens(tokens)
+    return token
 
 
 def register_user(username: str, password: str, email: Optional[str] = None) -> Dict[str, Any]:
@@ -159,11 +207,8 @@ def register_user(username: str, password: str, email: Optional[str] = None) -> 
     users[user_id] = user
     _save_users(users)
     
-    # 生成 token
-    token = _generate_token()
-    tokens = _get_tokens()
-    tokens[token] = user_id
-    _save_tokens(tokens)
+    # 生成 token（带过期时间）
+    token = _issue_token(user_id)
     
     return {
         "success": True,
@@ -190,13 +235,9 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
     password_valid = False
     try:
         import bcrypt
-        print(f"[DEBUG] Checking password for {username}")
-        print(f"[DEBUG] Stored hash: {user.password_hash[:30]}...")
-        print(f"[DEBUG] Hash starts with $2: {user.password_hash.startswith('$2')}")
         if user.password_hash.startswith('$2'):
             # bcrypt 格式
             password_valid = bcrypt.checkpw(password.encode('utf-8'), user.password_hash.encode('utf-8'))
-            print(f"[DEBUG] bcrypt check result: {password_valid}")
         else:
             # 旧版 SHA-256 格式，尝试迁移
             if user.password_hash == hashlib.sha256(password.encode()).hexdigest():
@@ -208,17 +249,14 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
     except ImportError:
         # 没有 bcrypt，回退到 SHA-256
         password_valid = user.password_hash == hashlib.sha256(password.encode()).hexdigest()
-    except Exception as e:
-        print(f"[DEBUG] Password check error: {e}")
+    except Exception:
+        password_valid = False
     
     if not password_valid:
         return {"success": False, "error": "用户名或密码错误"}
     
-    # 生成 token
-    token = _generate_token()
-    tokens = _get_tokens()
-    tokens[token] = user.id
-    _save_tokens(tokens)
+    # 生成 token（带过期时间）
+    token = _issue_token(user.id)
     
     return {
         "success": True,
@@ -228,46 +266,66 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
 
 
 def get_user_by_token(token: str) -> Optional[User]:
-    """根据 token 获取用户"""
+    """根据 token 获取用户（校验过期时间，过期 token 惰性清除）"""
     tokens = _get_tokens()
     users = _get_users()
     
-    user_id = tokens.get(token)
+    entry = tokens.get(token)
+    if not entry:
+        return None
+    
+    # 兼容旧格式（entry 直接是 user_id 字符串）
+    user_id = entry.get("user_id") if isinstance(entry, dict) else entry
     if not user_id:
         return None
+    
+    # 校验过期时间
+    expires_at = entry.get("expires_at") if isinstance(entry, dict) else None
+    if expires_at:
+        try:
+            if datetime.now() > datetime.fromisoformat(expires_at):
+                del tokens[token]
+                _save_tokens(tokens)
+                return None
+        except (ValueError, TypeError):
+            # 过期时间格式异常视为无效 token
+            del tokens[token]
+            _save_tokens(tokens)
+            return None
     
     return users.get(user_id)
 
 
 def add_project_to_user(user_id: str, project_id: str) -> bool:
     """将项目关联到用户"""
-    # 简单实现：存储用户-项目映射
-    mapping_file = "data/user_projects.json"
+    # 简单实现：存储用户-项目映射（读改写整体加锁，防止并发覆盖）
+    mapping_file = USER_PROJECTS_FILE
     
-    mapping = {}
-    if os.path.exists(mapping_file):
-        with open(mapping_file, "r", encoding="utf-8") as f:
-            mapping = json.load(f)
-    
-    if user_id not in mapping:
-        mapping[user_id] = []
-    
-    if project_id not in mapping[user_id]:
-        mapping[user_id].append(project_id)
-    
-    with open(mapping_file, "w", encoding="utf-8") as f:
-        json.dump(mapping, f, ensure_ascii=False, indent=2)
+    with _projects_lock:
+        mapping = {}
+        if os.path.exists(mapping_file):
+            with open(mapping_file, "r", encoding="utf-8") as f:
+                mapping = json.load(f)
+        
+        if user_id not in mapping:
+            mapping[user_id] = []
+        
+        if project_id not in mapping[user_id]:
+            mapping[user_id].append(project_id)
+        
+        _atomic_write_json(mapping_file, mapping)
     
     return True
 
 
 def get_user_projects(user_id: str) -> list:
     """获取用户的项目列表"""
-    mapping_file = "data/user_projects.json"
+    mapping_file = USER_PROJECTS_FILE
     
-    if os.path.exists(mapping_file):
-        with open(mapping_file, "r", encoding="utf-8") as f:
-            mapping = json.load(f)
-            return mapping.get(user_id, [])
+    with _projects_lock:
+        if os.path.exists(mapping_file):
+            with open(mapping_file, "r", encoding="utf-8") as f:
+                mapping = json.load(f)
+                return mapping.get(user_id, [])
     
     return []

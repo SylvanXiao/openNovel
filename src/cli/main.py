@@ -14,10 +14,13 @@ from typing import Optional, Dict, Any, List
 # 添加项目路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# 加载项目根目录下的 .env（API Key、代理等环境变量）
+# 加载 .env（API Key、代理等环境变量），优先 ~/.opennovel/.env，再回退项目根
 try:
     from dotenv import load_dotenv
     _project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    _external_env = os.path.join(os.path.expanduser("~"), ".opennovel", ".env")
+    if os.path.exists(_external_env):
+        load_dotenv(_external_env)
     load_dotenv(os.path.join(_project_root, ".env"))
 except ImportError:
     pass
@@ -124,7 +127,7 @@ class OpenNovelCLI:
     """OpenNovel CLI 主类"""
     
     def __init__(self):
-        self.project_manager = ProjectManager(projects_root="./projects")
+        self.project_manager = ProjectManager(projects_root=os.path.join(_project_root, "projects"))
         self.model_manager = ModelManager(config_path="config/agent-config.json")
         self.memory_manager = None  # 加载项目后初始化
         self.agents = {}

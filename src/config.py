@@ -12,7 +12,8 @@ PROJECT_ROOT = Path(__file__).parent.parent
 
 # API 配置
 API_HOST = os.getenv("API_HOST", "127.0.0.1")
-API_PORT = int(os.getenv("API_PORT", "8010"))
+# 统一端口：start_backend.bat / README / 前端默认值均使用 8003
+API_PORT = int(os.getenv("API_PORT", "8003"))
 API_DEBUG = os.getenv("API_DEBUG", "true").lower() == "true"
 
 # CORS 配置
@@ -85,7 +86,6 @@ REVIEW_TYPES = ["all", "plot", "character", "writing", "consistency"]
 PUBLIC_PATHS = {
     "/", "/health",
     "/auth/register", "/auth/login", "/auth/me",
-    "/models/config",
     "/docs", "/openapi.json", "/redoc",
 }
 

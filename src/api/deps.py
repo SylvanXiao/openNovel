@@ -1,0 +1,101 @@
+# -*- coding: utf-8 -*-
+"""
+API 共享依赖模块
+
+集中管理 FastAPI 应用的全局实例与公共辅助函数，
+供 main.py 及各 routers/* 模块复用，避免循环导入。
+
+说明：这是 main.py 按域拆分的第一步——全局状态收敛到这里后，
+后续端点可逐个迁移到 routers/ 下的独立模块。
+"""
+import os
+import re
+from collections import OrderedDict
+from typing import Dict, Any, Optional
+
+from fastapi import HTTPException, Request
+
+from src.core import (
+    ProjectManager, ModelManager, WorkflowEngine,
+    MemoryManager, MediaGenerator,
+)
+from src.core.auth import get_user_by_token
+from src.agents import (
+    ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
+    JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
+)
+
+# 项目根目录（基于本文件位置推导，不依赖当前工作目录）
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# 全局实例
+project_manager = ProjectManager(projects_root=os.path.join(PROJECT_ROOT, "projects"))
+model_manager = ModelManager(config_path=os.path.join(PROJECT_ROOT, "config", "agent-config.json"))
+# Agnes 媒体生成（图像 / 视频），从 AGNES_API_KEY 读取凭证
+media_generator = MediaGenerator()
+workflow_engine: Optional[WorkflowEngine] = None
+agents: Dict[str, Any] = {}
+
+MAX_MEMORY_MANAGERS = 50  # 最多缓存50个项目
+memory_managers: OrderedDict[str, MemoryManager] = OrderedDict()  # LRU缓存
+
+
+def init_agents():
+    """初始化所有Agent"""
+    global agents, workflow_engine
+    agents = {
+        "世建": ShijianAgent(model_manager=model_manager),
+        "情策": QingceAgent(model_manager=model_manager),
+        "人设": RensheAgent(model_manager=model_manager),
+        "笔墨": BimoAgent(model_manager=model_manager),
+        "校审": JiaoshenAgent(model_manager=model_manager),
+        "科渊": KeyuanAgent(model_manager=model_manager),
+        "史料": ShiliaoAgent(model_manager=model_manager),
+    }
+    workflow_engine = WorkflowEngine(agents, project_manager)
+
+
+def get_memory_manager(project_id: str) -> MemoryManager:
+    """获取或创建项目的记忆管理器 (LRU淘汰)"""
+    if project_id in memory_managers:
+        memory_managers.move_to_end(project_id)
+        return memory_managers[project_id]
+
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    memory_managers[project_id] = MemoryManager(project_dir)
+
+    # LRU 淘汰 - 超过上限时移除最旧的
+    if len(memory_managers) > MAX_MEMORY_MANAGERS:
+        memory_managers.popitem(last=False)
+
+    for agent in agents.values():
+        agent.set_memory_manager(memory_managers[project_id])
+    return memory_managers[project_id]
+
+
+def _validate_project_id(project_id: str) -> str:
+    """
+    验证并清理项目ID，防止路径遍历攻击
+
+    只允许字母、数字、连字符和下划线，长度1-64
+    """
+    if not project_id:
+        raise HTTPException(status_code=400, detail="项目ID不能为空")
+    if not re.match(r'^[a-zA-Z0-9_-]{1,64}$', project_id):
+        raise HTTPException(status_code=400, detail="项目ID格式无效：只允许字母、数字、连字符和下划线，长度1-64")
+    return project_id
+
+
+async def require_auth(request: Request) -> dict:
+    """验证用户认证token，返回用户信息字典（FastAPI 依赖）"""
+    user = getattr(request.state, 'user', None)
+    if not user:
+        raise HTTPException(status_code=401, detail="无效的认证信息")
+    if hasattr(user, 'model_dump'):
+        return user.model_dump()
+    if isinstance(user, dict):
+        return user
+    return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
+
+
+init_agents()

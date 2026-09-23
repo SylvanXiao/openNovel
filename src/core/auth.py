@@ -26,10 +26,15 @@ os.makedirs(_DATA_DIR, exist_ok=True)
 TOKEN_EXPIRE_HOURS = int(os.getenv("TOKEN_EXPIRE_HOURS", "168"))
 
 
-# 文件锁：保护 JSON 存储的并发读写（多线程 / 多 worker 场景）
+# 文件锁：保护存储并发读写（多线程 / 多 worker 场景）
 _users_lock = threading.RLock()
 _tokens_lock = threading.RLock()
 _projects_lock = threading.RLock()
+
+# SQLite 存储层（users/tokens/user_projects），首次使用自动从旧 JSON 迁移
+from src.core import user_store
+user_store.init_db()
+
 
 
 def _atomic_write_json(path: str, obj: Any) -> None:
@@ -108,48 +113,26 @@ def _generate_token() -> str:
 
 
 def _load_users() -> Dict[str, User]:
-    """加载用户数据"""
-    if os.path.exists(USERS_FILE):
-        with open(USERS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return {k: User(**v) for k, v in data.items()}
-    return {}
+    """加载用户数据（SQLite）"""
+    data = user_store.load_users()
+    return {k: User(**v) for k, v in data.items()}
 
 
 def _save_users(users: Dict[str, User]):
-    """保存用户数据（原子写）"""
+    """保存用户数据（SQLite upsert）"""
     with _users_lock:
-        _atomic_write_json(USERS_FILE, {k: asdict(v) for k, v in users.items()})
+        user_store.save_users({k: asdict(v) for k, v in users.items()})
 
 
 def _load_tokens() -> Dict[str, Dict[str, str]]:
-    """加载 token 映射
-
-    新格式: {token: {"user_id": ..., "expires_at": ISO时间}}
-    旧格式: {token: user_id字符串}，加载时自动迁移并赋予一个完整有效期
-    """
-    if os.path.exists(TOKENS_FILE):
-        with open(TOKENS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        migrated = {}
-        now = datetime.now()
-        for token, value in data.items():
-            if isinstance(value, dict):
-                migrated[token] = value
-            else:
-                # 旧格式：token -> user_id，从迁移时刻起算一个完整有效期
-                migrated[token] = {
-                    "user_id": value,
-                    "expires_at": (now + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
-                }
-        return migrated
-    return {}
+    """加载 token 映射（SQLite）"""
+    return user_store.load_tokens()
 
 
 def _save_tokens(tokens: Dict[str, Dict[str, str]]):
-    """保存 token 映射（原子写）"""
+    """保存 token 映射（SQLite）"""
     with _tokens_lock:
-        _atomic_write_json(TOKENS_FILE, tokens)
+        user_store.save_tokens(tokens)
 
 
 # 内存缓存
@@ -297,35 +280,13 @@ def get_user_by_token(token: str) -> Optional[User]:
 
 
 def add_project_to_user(user_id: str, project_id: str) -> bool:
-    """将项目关联到用户"""
-    # 简单实现：存储用户-项目映射（读改写整体加锁，防止并发覆盖）
-    mapping_file = USER_PROJECTS_FILE
-    
+    """将项目关联到用户（SQLite）"""
     with _projects_lock:
-        mapping = {}
-        if os.path.exists(mapping_file):
-            with open(mapping_file, "r", encoding="utf-8") as f:
-                mapping = json.load(f)
-        
-        if user_id not in mapping:
-            mapping[user_id] = []
-        
-        if project_id not in mapping[user_id]:
-            mapping[user_id].append(project_id)
-        
-        _atomic_write_json(mapping_file, mapping)
-    
+        user_store.add_user_project(user_id, project_id)
     return True
 
 
 def get_user_projects(user_id: str) -> list:
-    """获取用户的项目列表"""
-    mapping_file = USER_PROJECTS_FILE
-    
+    """获取用户的项目列表（SQLite）"""
     with _projects_lock:
-        if os.path.exists(mapping_file):
-            with open(mapping_file, "r", encoding="utf-8") as f:
-                mapping = json.load(f)
-                return mapping.get(user_id, [])
-    
-    return []
+        return user_store.get_user_projects(user_id)

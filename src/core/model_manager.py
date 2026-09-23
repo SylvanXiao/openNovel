@@ -270,7 +270,8 @@ class ModelManager:
             return {"success": False, "error": str(result)}
 
     async def _call_openai(self, cred, prompt, **kwargs):
-        url = "https://api.openai.com/v1/chat/completions"
+        base = cred.get("base_url", "https://api.openai.com/v1").rstrip("/")
+        url = f"{base}/chat/completions"
         headers = {"Authorization": f"Bearer {cred['api_key']}", "Content-Type": "application/json"}
         data = {"model": cred["model_name"], "messages": [{"role": "user", "content": prompt}]}
         session = _get_session()

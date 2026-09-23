@@ -47,7 +47,7 @@ try:
     _external_env = os.path.join(os.path.expanduser("~"), ".opennovel", ".env")
     if os.path.exists(_external_env):
         load_dotenv(_external_env)
-    load_dotenv(os.path.join(_project_root, ".env"))
+    load_dotenv(os.path.join(_project_root, ".env"), override=True)  # 项目 .env 权威，覆盖沙箱注入的错误 key
 except ImportError:
     pass
 
@@ -159,14 +159,11 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
         )
         return response
 
-
 app = FastAPI(
     title="OpenNovel API",
     description="AI小说家 - 多Agent协同创作系统",
     version="1.0.0"
 )
-
-
 
 @app.get("/metrics")
 async def metrics():

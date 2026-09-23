@@ -275,6 +275,63 @@ python scripts/backup.py --keep 20       # 调整保留份数
 
 建议通过 Windows 任务计划 / cron 每周执行一次。恢复时将备份 zip 内的 `data/`、`projects/` 解压回项目根目录即可。
 
+## Docker 部署（docker-compose）
+
+项目提供后端（FastAPI :8003）与前端（Next.js :3000）两个镜像，`docker-compose.yml` 已内置健康检查、数据卷与前后端依赖关系（前端等待后端健康后才启动）。
+
+### 1. 前置条件
+
+- 安装 Docker（Windows 用 Docker Desktop + WSL2 后端；Linux 服务器安装 docker + docker compose 插件）
+- 检查：`docker --version && docker compose version`
+
+### 2. 准备环境变量
+
+复制 `.env.example` 为项目根目录 `.env` 并填入至少一个模型密钥（`docker-compose.yml` 从宿主机 `.env` 注入）：
+
+```bash
+cp .env.example .env
+# 编辑 .env：OPENAI_API_KEY 必需；DEEPSEEK_API_KEY / AGNES_API_KEY / GEMINI_API_KEY 可选
+# 如需启动自动备份再加：BACKUP_ON_START=1
+```
+
+### 3. 构建并启动
+
+```bash
+docker compose up -d --build
+```
+
+首次构建会拉取 python:3.12-slim 与 node:20-alpine 基础镜像并安装依赖，耗时数分钟；之后增量构建很快。
+
+### 4. 验证部署
+
+```bash
+docker compose ps                 # 两个服务均应为 Up (healthy)
+curl http://localhost:8003/health # 后端健康检查
+# 浏览器访问 http://localhost:3000（前端 /api 自动代理到 backend:8003）
+docker compose logs -f backend    # 查看后端日志（结构化，含慢请求告警）
+```
+
+### 5. 数据持久化与备份
+
+- `./projects`（创作项目）与 `./data`（SQLite `opennovel.db`、用户/偏好数据）以**卷方式挂载**进容器，删除/重建容器不丢数据
+- 首次启动时后端自动把旧的 `data/users.json` / `tokens.json` / `user_projects.json` 幂等迁移进 SQLite（JSON 保留作回退）
+- 容器内同样可用备份：设置 `BACKUP_ON_START=1` 后每次启动自动备份；或进入容器手动执行 `docker compose exec backend python scripts/backup.py`
+
+### 6. 更新与回滚
+
+```bash
+git pull                          # 拉取新版本
+docker compose up -d --build      # 增量重建并滚动更新
+docker compose down               # 停止并移除容器（数据卷保留）
+```
+
+### 7. 常见问题
+
+- **端口冲突**：`8003` / `3000` 被占用时报 bind 错误，修改 `docker-compose.yml` 中 `ports` 左侧宿主机端口即可（如 `"3001:3000"`）
+- **密钥未生效**：确认 `.env` 在项目根目录且 compose 配置中 `OPENAI_API_KEY: ${OPENAI_API_KEY:-}` 能取到值；或改用 `env_file` 显式加载
+- **SQLite 在挂载卷上的性能**：`data/opennovel.db` 使用 WAL 模式；Windows/WSL2 挂载场景下正常读写无碍，若部署在 NAS/NFS 等网络存储上建议把 `data/` 放到本地磁盘
+- **生产环境建议**：前端 3000 端口可前置 Nginx/HTTPS 反向代理；模型密钥仅保留在服务端 `.env`，不要提交仓库
+
 ## 版本信息
 
 - 版本：v1.2

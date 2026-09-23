@@ -269,17 +269,19 @@ export function ChapterReadingModal({
                 <Loader2 size={24} className="animate-spin text-gray-400" />
               </div>
             ) : (
-              <ChapterContent
-                content={isEditing ? editingContent : chapterContent}
-                onChange={setEditingContent}
-                isEditing={isEditing}
-                isSaving={isSaving}
-                onToggleEdit={() => setIsEditing(!isEditing)}
-                onSave={handleSaveEditing}
-              />
-              {saveError && (
-                <p className="mt-2 text-sm text-red-500 dark:text-red-400">{saveError}</p>
-              )}
+              <>
+                <ChapterContent
+                  content={isEditing ? editingContent : chapterContent}
+                  onChange={setEditingContent}
+                  isEditing={isEditing}
+                  isSaving={isSaving}
+                  onToggleEdit={() => setIsEditing(!isEditing)}
+                  onSave={handleSaveEditing}
+                />
+                {saveError && (
+                  <p className="mt-2 text-sm text-red-500 dark:text-red-400">{saveError}</p>
+                )}
+              </>
             )}
           </div>
 

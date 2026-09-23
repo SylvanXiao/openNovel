@@ -256,6 +256,19 @@ python tests/test_api.py
 cd web && npm run build
 ```
 
+## 数据备份
+
+项目数据位于 `data/`（SQLite 数据库 + 用户/偏好 JSON）与 `projects/`（全部创作项目）。
+两者均在百度同步盘内，数据库文件被同步盘并发同步存在损坏风险，建议定期备份到**同步盘之外**：
+
+```bash
+python scripts/backup.py                 # 备份到 ~/.opennovel/backups，保留最近 10 份
+python scripts/backup.py -o D:\backup    # 指定输出目录
+python scripts/backup.py --keep 20       # 调整保留份数
+```
+
+建议通过 Windows 任务计划 / cron 每周执行一次。恢复时将备份 zip 内的 `data/`、`projects/` 解压回项目根目录即可。
+
 ## 版本信息
 
 - 版本：v1.2

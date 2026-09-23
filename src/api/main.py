@@ -18,8 +18,12 @@ import asyncio
 import logging
 from collections import OrderedDict
 
-# 配置日志
-logging.basicConfig(level=logging.INFO)
+# 配置日志（结构化格式：时间 / 级别 / logger / 消息）
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
 logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -107,6 +111,31 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class RequestLogMiddleware(BaseHTTPMiddleware):
+    """请求日志中间件 — 记录方法、路径、状态码、耗时，慢请求告警"""
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        # 跳过健康检查与静态资源，避免噪音
+        if path in ("/", "/health") or path.startswith(("/docs", "/redoc", "/openapi.json", "/static/")):
+            return await call_next(request)
+
+        import time
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("请求异常 %s %s", request.method, path)
+            raise
+        duration_ms = (time.perf_counter() - start) * 1000
+        status = response.status_code
+        log_fn = logger.warning if duration_ms > 2000 else logger.info
+        log_fn(
+            "%s %s -> %s (%.0fms)",
+            request.method, path, status, duration_ms,
+        )
+        return response
+
+
 app = FastAPI(
     title="OpenNovel API",
     description="AI小说家 - 多Agent协同创作系统",
@@ -119,7 +148,8 @@ app.state.limiter = limiter
 # 添加限流异常处理器
 app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
-# 添加认证中间件（在 CORS 之前）
+# 添加请求日志中间件（最外层）与认证中间件（在 CORS 之前）
+app.add_middleware(RequestLogMiddleware)
 app.add_middleware(AuthMiddleware)
 
 app.add_middleware(

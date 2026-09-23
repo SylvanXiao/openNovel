@@ -474,6 +474,8 @@ class ModelRouter:
 
                     if model.provider == "anthropic":
                         return self._parse_anthropic_response(resp.status, result)
+                    if model.provider == "gemini":
+                        return self._parse_gemini_response(resp.status, result)
                     return self._parse_openai_response(resp.status, result)
 
         except asyncio.TimeoutError:
@@ -528,6 +530,32 @@ class ModelRouter:
                 body["system"] = "\n\n".join(system_parts)
             return url, headers, body
 
+        if model.provider == "gemini":
+            # Google Gemini API: /v1beta/models/{model}:generateContent
+            url = f"{model.base_url.rstrip('/')}/v1beta/models/{model.name}:generateContent"
+            if stream:
+                url += "?alt=sse"
+            headers = {
+                "x-goog-api-key": model.api_key,
+                "Content-Type": "application/json",
+            }
+            # 抽取 system 消息
+            system_parts = [m["content"] for m in messages if m.get("role") == "system"]
+            chat_messages = [
+                {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                for m in messages
+                if m.get("role") in ("user", "assistant") and m.get("content")
+            ]
+            if not chat_messages:
+                chat_messages = [{"role": "user", "parts": [{"text": prompt}]}]
+            body = {
+                "contents": chat_messages,
+                "generationConfig": {"maxOutputTokens": max_tokens},
+            }
+            if system_parts:
+                body["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
+            return url, headers, body
+
         # 默认：OpenAI 兼容协议 (/chat/completions)
         url = f"{model.base_url.rstrip('/')}/chat/completions"
         headers = {
@@ -565,6 +593,21 @@ class ModelRouter:
         if "error" in result:
             err = result["error"]
             return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
+        return {"success": False, "error": f"HTTP {status} 未知响应格式: {str(result)[:200]}"}
+
+    def _parse_gemini_response(self, status: int, result: Dict[str, Any]) -> Dict[str, Any]:
+        """解析 Google Gemini generateContent 响应"""
+        candidates = result.get("candidates") or []
+        if candidates:
+            parts = (candidates[0].get("content") or {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts if p.get("text"))
+            if text:
+                return {"success": True, "content": text}
+        if "error" in result:
+            err = result["error"]
+            return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
+        if candidates and candidates[0].get("finishReason"):
+            return {"success": False, "error": f"生成未完成: {candidates[0].get('finishReason')}"}
         return {"success": False, "error": f"HTTP {status} 未知响应格式: {str(result)[:200]}"}
 
     # ========== 流式调用 ==========
@@ -689,6 +732,9 @@ class ModelRouter:
 
                     if model.provider == "anthropic":
                         async for event in self._iter_anthropic_sse(resp):
+                            yield event
+                    elif model.provider == "gemini":
+                        async for event in self._iter_gemini_sse(resp):
                             yield event
                     else:
                         async for event in self._iter_openai_sse(resp):
@@ -827,6 +873,30 @@ class ModelRouter:
     
     # ========== 工具方法 ==========
     
+    async def _iter_gemini_sse(self, resp) -> Dict[str, Any]:
+        """
+        解析 Google Gemini SSE 流（streamGenerateContent）。
+        事件形如: data: {"candidates":[{"content":{"parts":[{"text":"..."}]}}]}
+        """
+        async for raw_line in resp.content:
+            line = raw_line.decode("utf-8", errors="ignore").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if payload == "[DONE]":
+                return
+            try:
+                chunk = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            candidates = chunk.get("candidates") or []
+            if not candidates:
+                continue
+            parts = (candidates[0].get("content") or {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts if p.get("text"))
+            if text:
+                yield {"type": "delta", "content": text}
+
     def get_available_models(self) -> List[str]:
         """获取可用模型列表"""
         return [

@@ -53,6 +53,8 @@ export function ChapterReadingModal({
   const [showReviewReport, setShowReviewReport] = useState(false);
   const [editingContent, setEditingContent] = useState<string>('');
   const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [reviewResult, setReviewResult] = useState<ReviewResult | null>(null);
   const [isReviewing, setIsReviewing] = useState(false);
   const [showModifyPanel, setShowModifyPanel] = useState(false);
@@ -154,6 +156,30 @@ export function ChapterReadingModal({
     }
   };
 
+  // 手动编辑保存
+  const handleSaveEditing = async () => {
+    if (!projectId || isSaving) return;
+    if (!editingContent.trim()) {
+      setSaveError('章节内容不能为空');
+      return;
+    }
+    setIsSaving(true);
+    setSaveError('');
+    try {
+      const result = await api.saveChapterContent(projectId, { volume, chapter, content: editingContent });
+      if (result.success) {
+        setIsEditing(false);
+        await loadChapterContent(volume, chapter);
+      } else {
+        setSaveError(result.error || '保存失败');
+      }
+    } catch (error) {
+      setSaveError((error as Error).message || '保存失败');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   const statusInfo = currentChapter?.status 
@@ -243,12 +269,17 @@ export function ChapterReadingModal({
                 <Loader2 size={24} className="animate-spin text-gray-400" />
               </div>
             ) : (
-              <ChapterContent 
+              <ChapterContent
                 content={isEditing ? editingContent : chapterContent}
                 onChange={setEditingContent}
                 isEditing={isEditing}
+                isSaving={isSaving}
                 onToggleEdit={() => setIsEditing(!isEditing)}
+                onSave={handleSaveEditing}
               />
+              {saveError && (
+                <p className="mt-2 text-sm text-red-500 dark:text-red-400">{saveError}</p>
+              )}
             )}
           </div>
 

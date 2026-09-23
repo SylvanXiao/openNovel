@@ -1,13 +1,15 @@
 'use client';
 
-import { Edit3, Check, X } from 'lucide-react';
-import { useState } from 'react';
+import { Edit3, Check, X, Loader2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
 
 interface ChapterContentProps {
   content: string;
   onChange: (content: string) => void;
   isEditing: boolean;
+  isSaving?: boolean;
   onToggleEdit: () => void;
+  onSave?: () => void;
   annotations?: Array<{
     id: string;
     type: 'suggestion' | 'warning' | 'info';
@@ -23,15 +25,37 @@ export function ChapterContent({
   content,
   onChange,
   isEditing,
+  isSaving = false,
   onToggleEdit,
+  onSave,
   annotations = [],
 }: ChapterContentProps) {
   const [editContent, setEditContent] = useState(content);
 
+  const countChars = (s: string) => (s || '').replace(/\s/g, '').length;
+
   const handleSave = () => {
     onChange(editContent);
-    onToggleEdit();
+    if (onSave) {
+      onSave();
+    } else {
+      onToggleEdit();
+    }
   };
+
+  // Ctrl+S 保存快捷键（编辑模式）
+  useEffect(() => {
+    if (!isEditing) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSave();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditing, editContent, onSave]);
 
   const handleCancel = () => {
     setEditContent(content);
@@ -53,10 +77,11 @@ export function ChapterContent({
             </button>
             <button
               onClick={handleSave}
-              className="flex items-center gap-1 px-3 py-1.5 text-sm bg-green-500 text-white hover:bg-green-600 rounded-lg transition-colors"
+              disabled={isSaving}
+              className="flex items-center gap-1 px-3 py-1.5 text-sm bg-green-500 text-white hover:bg-green-600 rounded-lg transition-colors disabled:opacity-60"
             >
-              <Check size={14} />
-              保存
+              {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+              {isSaving ? '保存中...' : '保存'}
             </button>
           </>
         ) : (
@@ -68,6 +93,9 @@ export function ChapterContent({
             编辑
           </button>
         )}
+        <span className="text-xs text-gray-400 dark:text-gray-500">
+          {countChars(isEditing ? editContent : content)} 字
+        </span>
       </div>
 
       {/* 内容渲染 */}

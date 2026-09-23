@@ -2103,3 +2103,84 @@ async def batch_write_chapters_sync(project_id: str, request: BatchWriteRequest,
         "errors": errors if errors else None,
         "message": f"已完成 {written_count}/{len(chapters_to_write)} 章的撰写，共 {total_words} 字"
     }
+
+
+class ChapterContentUpdate(BaseModel):
+    """手动保存章节内容请求（用户编辑）"""
+    content: str
+
+
+@router.put("/projects/{project_id}/chapters/{volume}/{chapter}/content")
+async def update_chapter_content(
+    project_id: str, volume: int, chapter: int,
+    request: ChapterContentUpdate, user: dict = Depends(require_auth),
+):
+    """手动保存章节内容（前端编辑器保存）"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    content = request.content or ""
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="章节内容不能为空")
+
+    # 查找章节文件（与 get_chapter 一致）
+    chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
+    if not os.path.exists(chapter_file):
+        for alt in (os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter}章.md"),
+                    os.path.join(project_dir, "章节", f"第{volume}卷", f"第{chapter:03d}章.md")):
+            if os.path.exists(alt):
+                chapter_file = alt
+                break
+        else:
+            raise HTTPException(status_code=404, detail=f"Chapter {volume}-{chapter} not found")
+
+    # 读取旧内容
+    with open(chapter_file, "r", encoding="utf-8") as f:
+        original = f.read()
+    if original.strip() == content.strip():
+        return {"success": True, "unchanged": True, "word_count": len(content), "message": "内容无变化"}
+
+    # 创建版本备份
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+    os.makedirs(version_dir, exist_ok=True)
+    version_file = os.path.join(version_dir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+    with open(version_file, "w", encoding="utf-8") as f:
+        f.write(original)
+
+    # 写回章节文件（原子写入）
+    from src.utils.atomic_io import atomic_write_text
+    atomic_write_text(chapter_file, content)
+
+    # 记录修改日志
+    logs_dir = os.path.join(project_dir, "修改记录")
+    os.makedirs(logs_dir, exist_ok=True)
+    log_file = os.path.join(logs_dir, "modifications.json")
+    logs = []
+    if os.path.exists(log_file):
+        with open(log_file, "r", encoding="utf-8") as f:
+            try:
+                logs = json.load(f)
+            except (json.JSONDecodeError, TypeError):
+                logs = []
+    logs.append({
+        "timestamp": datetime.now().isoformat(),
+        "volume": volume,
+        "chapter": chapter,
+        "action": "manual_save",
+        "user": user.get("username", "unknown"),
+        "length_before": len(original),
+        "length_after": len(content),
+    })
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(logs, f, ensure_ascii=False, indent=2)
+
+    return {
+        "success": True,
+        "volume": volume,
+        "chapter": chapter,
+        "word_count": len(content),
+        "version": os.path.basename(version_file),
+        "message": "章节已保存",
+    }

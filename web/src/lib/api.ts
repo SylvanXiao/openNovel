@@ -1018,6 +1018,17 @@ class ApiClient {
     return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/metadata`);
   }
 
+  // 手动保存章节内容（编辑器保存）
+  async saveChapterContent(
+    projectId: string,
+    data: { volume: number; chapter: number; content: string }
+  ): Promise<{ success: boolean; word_count?: number; unchanged?: boolean; message?: string; error?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${data.volume}/${data.chapter}/content`, {
+      method: 'PUT',
+      body: JSON.stringify({ content: data.content }),
+    });
+  }
+
   // ============== 用户偏好 ==============
 
   async getUserPreferences(): Promise<Record<string, unknown>> {

@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opennovel-backend
+    ports:
+      - "8003:8003"
+    environment:
+      # 从宿主机 .env 注入（可选：也可用 env_file）
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      AGNES_API_KEY: ${AGNES_API_KEY:-}
+      OPENNOVEL_ENV: production
+    volumes:
+      - ./projects:/app/projects
+      - ./data:/app/data
+      # 如使用密钥文件 .opennovel/.env（宿主机），按需挂载：
+      # - ${USERPROFILE}/.opennovel/.env:/app/.env:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8003/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: opennovel-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      # 容器内后端服务名；前端 /api 代理到 backend:8003
+      BACKEND_URL: http://backend:8003
+    restart: unless-stopped

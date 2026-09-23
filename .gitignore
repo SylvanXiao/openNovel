@@ -57,3 +57,9 @@ model_test_results.json
 # Worktrees
 .worktrees/
 worktrees/
+
+# Caches & test artifacts
+.pytest_cache/
+test-results/
+ui_shots/
+screenshots/

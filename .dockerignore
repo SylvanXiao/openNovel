@@ -1,0 +1,26 @@
+# OpenNovel 根 .dockerignore
+.git
+.gitignore
+.github
+.worktrees
+.pytest_cache
+__pycache__
+*.py[cod]
+*.log
+.env
+.env.*
+!.env.example
+node_modules
+.next
+projects
+data
+test-results
+ui_shots
+screenshots
+*.jpg
+*.png
+*.jpeg
+venv
+.venv
+Dockerfile
+docker-compose.yml

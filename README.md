@@ -65,18 +65,186 @@ cd web && npm install && npm run dev
 
 访问 http://localhost:3000 开始使用。
 
+
 ## API端点
 
-| 端点 | 方法 | 说明 |
+> 共 126 条路径定义（唯一路径约 105 条）。以下按功能模块分组。
+
+### 认证
+
+| 方法 | 端点 | 说明 |
 |------|------|------|
-| `/health` | GET | 健康检查 |
-| `/auth/login` | POST | 用户登录 |
-| `/auth/register` | POST | 用户注册 |
-| `/projects` | GET/POST | 项目列表/创建 |
-| `/projects/{id}/chapters` | GET | 章节列表 |
-| `/projects/{id}/chat` | POST | AI对话 |
-| `/projects/{id}/export` | POST | 导出书籍 |
-| `/projects/{id}/audit` | POST | 审核章节 |
+| `POST` | `/auth/register` | 用户注册 |
+| `POST` | `/auth/login` | 用户登录 |
+| `GET` | `/auth/me` | 获取当前登录用户 |
+
+### 基础
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `GET` | `/` | API根路径 |
+| `GET` | `/health` | 健康检查 |
+
+### 配置
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `GET` | `/models/config` | 获取当前模型配置 |
+| `GET` | `/projects/{project_id}/models` | 获取模型配置 |
+| `GET` | `/config/models` | 获取模型配置 |
+| `POST` | `/models/config` | 更新模型配置 |
+| `POST` | `/config/models` | 更新模型配置 |
+| `GET` | `/config/agents` | 获取Agent配置 |
+| `POST` | `/config/agents/{agent_name}/model` | 设置Agent使用的模型 |
+
+### 其他
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `POST` | `/projects/{project_id}/export` | 导出成书 |
+| `GET` | `/projects/{project_id}/export/formats` | 获取支持的导出格式 |
+| `GET` | `/genres` | 列出所有可用题材 |
+| `GET` | `/genres/{genre_name}` | 获取题材配置 |
+| `GET` | `/genres/{genre_name}/fatigue-words` | 获取题材疲劳词库 |
+| `GET` | `/genres/{genre_name}/rules` | 获取题材叙述规则 |
+| `POST` | `/projects/{project_id}/chapter-chat` | — |
+| `POST` | `/projects/{project_id}/chapter-chat/stream` | — |
+| `POST` | `/projects/{project_id}/chapter-apply` | — |
+| `GET` | `/projects/{project_id}/chapters/{volume}/{chapter}/versions` | 获取章节版本列表 |
+| `GET` | `/projects/{project_id}/chapters/{volume}/{chapter}/versions/{version_id}` | 获取指定版本内容 |
+| `POST` | `/projects/{project_id}/chapters/{volume}/{chapter}/versions/restore` | 从指定版本恢复 |
+| `GET` | `/projects/{project_id}/chapters/{volume}/{chapter}/logs` | 获取章节修改记录 |
+| `GET` | `/projects/{project_id}/logs` | 获取项目所有修改记录 |
+| `POST` | `/projects/{project_id}/chapters/{volume}/{chapter}/versions/cleanup` | — |
+| `GET` | `/users/me/preferences` | 获取当前用户偏好设置 |
+| `PUT` | `/users/me/preferences` | 更新用户偏好设置 |
+| `GET` | `/projects/{project_id}/conversation-history` | 获取项目对话历史 |
+| `POST` | `/projects/{project_id}/conversation-history` | 保存对话消息到历史 |
+| `DELETE` | `/projects/{project_id}/conversation-history` | 清除项目对话历史 |
+| `GET` | `/projects/{project_id}/team-memory` | 获取团队记忆（共享上下文） |
+| `POST` | `/projects/{project_id}/team-memory` | 添加团队记忆条目 |
+| `DELETE` | `/projects/{project_id}/team-memory/{memory_id}` | 删除团队记忆条目 |
+| `POST` | `/projects/{project_id}/generate-image` | 调用 Agnes 图像模型生成 / 编辑图片（同步）。 |
+| `POST` | `/projects/{project_id}/generate-video` | 创建 Agnes 视频生成任务（异步）。返回 video_id，随后轮询查询接口取结果。 |
+| `GET` | `/projects/{project_id}/video-status/{video_id}` | 查询 Agnes 视频任务状态；status=completed 时返回视频 URL。 |
+
+### 生成与意图
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `POST` | `/generate-ideas` | — |
+| `POST` | `/validate-idea` | — |
+| `POST` | `/generate-book-names` | — |
+| `POST` | `/projects/{project_id}/discuss-book-name` | — |
+| `POST` | `/book-name/check` | — |
+| `POST` | `/book-name/alternatives` | — |
+| `POST` | `/projects/{project_id}/book-name` | 确认书名 |
+| `POST` | `/projects/{project_id}/names` | 确认主角名字 |
+| `POST` | `/generate-outline` | — |
+| `POST` | `/generate-booknames` | — |
+| `POST` | `/chat` | — |
+| `POST` | `/intent/recognize` | — |
+
+### 项目管理
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `POST` | `/projects` | 创建新项目 |
+| `GET` | `/projects` | 列出所有项目，包含实际章节字数 |
+| `GET` | `/projects/{project_id}` | 获取项目详情 |
+| `GET` | `/projects/{project_id}/resources` | 获取项目资源状态 |
+| `GET` | `/projects/{project_id}/characters/list` | 获取角色档案列表（含内容摘要） |
+| `GET` | `/projects/{project_id}/worldview` | 获取世界观设定内容 |
+| `GET` | `/projects/{project_id}/idea` | 获取项目构思 |
+| `GET` | `/projects/{project_id}/book-name` | 获取项目书名 |
+| `GET` | `/projects/{project_id}/materials` | 获取创作资料列表 |
+| `DELETE` | `/projects/{project_id}` | 删除项目 |
+| `POST` | `/projects/{project_id}/chat` | 与 AI Agent 对话 |
+| `GET` | `/projects/{project_id}/progress` | 获取项目进度 |
+
+### 审核与修订
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `POST` | `/projects/{project_id}/review` | 审核内容 |
+| `POST` | `/projects/{project_id}/review-stream` | 流式审核内容 - 展示中间过程 |
+| `POST` | `/projects/{project_id}/chapters/{volume}/{chapter}/revise` | — |
+| `POST` | `/projects/{project_id}/chapters/{volume}/{chapter}/confirm-revision` | — |
+| `POST` | `/projects/{project_id}/audit` | 审计章节 |
+| `GET` | `/projects/{project_id}/review/{volume}/{chapter}` | 获取已保存的审核报告 |
+| `GET` | `/projects/{project_id}/reviews` | 获取项目所有章节的审核列表 |
+| `GET` | `/projects/{project_id}/review/history` | 列出审核记录历史 |
+| `POST` | `/projects/{project_id}/chapter-review` | — |
+| `POST` | `/projects/{project_id}/chapter-fix` | — |
+
+### 追踪
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `POST` | `/projects/{project_id}/consult` | — |
+| `GET` | `/workflow/phase` | 获取当前阶段 |
+| `POST` | `/workflow/phase/confirm` | 确认阶段完成 |
+| `GET` | `/workflow/history` | 获取工作流历史 |
+| `GET` | `/projects/{project_id}/tracking/status` | 获取项目追踪状态 |
+| `GET` | `/projects/{project_id}/foreshadows` | 列出所有伏笔 |
+| `POST` | `/projects/{project_id}/foreshadows` | 创建伏笔 |
+| `POST` | `/projects/{project_id}/foreshadows/resolve` | 回收伏笔 |
+| `GET` | `/projects/{project_id}/foreshadows/pending` | 获取待回收的伏笔 |
+| `GET` | `/projects/{project_id}/foreshadows/chapter/{chapter}` | 获取与指定章节相关的伏笔 |
+| `GET` | `/projects/{project_id}/characters` | 列出所有角色状态 |
+| `POST` | `/projects/{project_id}/characters` | 初始化角色状态 |
+| `PUT` | `/projects/{project_id}/characters/{name}` | 更新角色状态 |
+| `POST` | `/projects/{project_id}/characters/{name}/milestone` | 添加角色里程碑 |
+| `POST` | `/projects/{project_id}/characters/{name}/relationship` | 更新角色关系 |
+| `GET` | `/projects/{project_id}/logs` | 列出创作日志 |
+| `POST` | `/projects/{project_id}/logs` | 创建创作日志 |
+| `GET` | `/projects/{project_id}/tracking/summary` | 获取追踪摘要 |
+
+### 真相/一致性
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `GET` | `/projects/{project_id}/truth/world-state` | 获取世界当前状态 |
+| `PUT` | `/projects/{project_id}/truth/world-state` | 更新世界状态 |
+| `PUT` | `/projects/{project_id}/truth/character-state` | 更新角色在世界中的状态 |
+| `GET` | `/projects/{project_id}/truth/summaries` | 列出所有章节摘要 |
+| `GET` | `/projects/{project_id}/truth/summaries/{volume}/{chapter}` | 获取指定章节摘要 |
+| `POST` | `/projects/{project_id}/truth/summaries` | 添加章节摘要 |
+| `GET` | `/projects/{project_id}/truth/resources` | 列出所有资源 |
+| `POST` | `/projects/{project_id}/truth/resources` | 创建资源 |
+| `PUT` | `/projects/{project_id}/truth/resources/update` | 更新资源数量 |
+| `GET` | `/projects/{project_id}/truth/interactions` | 列出所有角色交互 |
+| `POST` | `/projects/{project_id}/truth/interactions` | 创建角色交互记录 |
+| `GET` | `/projects/{project_id}/truth/interactions/character/{name}` | 获取角色的所有交互 |
+| `GET` | `/projects/{project_id}/truth/emotional-arcs` | 列出所有情感弧线 |
+| `POST` | `/projects/{project_id}/truth/emotional-arcs` | 创建情感弧线记录 |
+| `GET` | `/projects/{project_id}/truth/emotional-arcs/character/{name}` | 获取角色的情感弧线 |
+| `POST` | `/projects/{project_id}/truth/snapshots` | 创建状态快照 |
+| `GET` | `/projects/{project_id}/truth/snapshots` | 列出所有快照 |
+| `GET` | `/projects/{project_id}/truth/snapshots/{volume}/{chapter}` | 获取指定章节的快照 |
+| `POST` | `/projects/{project_id}/truth/snapshots/restore` | 从快照恢复状态 |
+| `GET` | `/projects/{project_id}/truth/status` | 获取完整的真相文件状态 |
+| `POST` | `/projects/{project_id}/truth/regenerate` | — |
+
+### 章节与写作
+
+| 方法 | 端点 | 说明 |
+|------|------|------|
+| `POST` | `/projects/{project_id}/world-building` | 构建世界观 |
+| `POST` | `/projects/{project_id}/character` | 设计角色 |
+| `POST` | `/projects/{project_id}/outline` | 创建大纲 |
+| `GET` | `/projects/{project_id}/outline` | 获取项目大纲内容 |
+| `GET` | `/projects/{project_id}/outline/list` | 获取章节规划列表 |
+| `GET` | `/projects/{project_id}/chapters` | 获取章节列表，包含标题验证和无标题检测 |
+| `GET` | `/projects/{project_id}/check-protagonist` | — |
+| `POST` | `/projects/{project_id}/chapters/fix-titles` | — |
+| `POST` | `/projects/{project_id}/chapters/fix-structure` | — |
+| `GET` | `/projects/{project_id}/chapters/{volume}/{chapter}` | 获取单个章节内容 |
+| `PUT` | `/projects/{project_id}/chapters/{volume}/{chapter}/title` | — |
+| `PUT` | `/projects/{project_id}/chapters/{volume}/{chapter}/modify` | 修改章节内容 |
+| `POST` | `/projects/{project_id}/chapters` | 撰写章节 |
+| `POST` | `/projects/{project_id}/chapters/batch` | — |
+| `POST` | `/projects/{project_id}/chapters/batch-sync` | — |
 
 ## 运行测试
 

@@ -1,0 +1,11 @@
+# OpenNovel 前端 .dockerignore
+node_modules
+.next
+out
+*.log
+.env
+.env.local
+.env.*.local
+Dockerfile
+.dockerignore
+npm-debug.log*

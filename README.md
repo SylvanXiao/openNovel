@@ -256,6 +256,12 @@ python tests/test_api.py
 cd web && npm run build
 ```
 
+## 监控与运维
+
+- **请求统计**：`GET /metrics`（免认证）返回进程内请求总数、按方法/状态码分布、错误率、平均延迟与慢请求（>2s）计数，供监控探针或运维脚本轮询。
+- **日志**：结构化格式 `时间 | 级别 | logger | 消息`；`RequestLogMiddleware` 记录每次请求的方法/路径/状态码/耗时，超 2s 的慢请求自动告警。
+- **启动自动备份**：设置环境变量 `BACKUP_ON_START=1` 后，服务启动前自动执行一次数据备份（输出至 `~/.opennovel/backups`，保留最近 10 份；失败仅告警不影响启动）。
+
 ## 数据备份
 
 项目数据位于 `data/`（SQLite 数据库 + 用户/偏好 JSON）与 `projects/`（全部创作项目）。

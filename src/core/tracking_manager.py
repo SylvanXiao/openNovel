@@ -4,6 +4,7 @@
 """
 import json
 import os
+from src.utils.atomic_io import atomic_write_json
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, asdict, field
@@ -127,8 +128,7 @@ class TrackingManager:
             "foreshadows": {k: v.to_dict() for k, v in self.foreshadows.items()},
             "statistics": self._get_foreshadow_stats()
         }
-        with open(foreshadow_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(foreshadow_file, data)
     
     def _save_characters(self):
         """保存角色状态"""
@@ -138,8 +138,7 @@ class TrackingManager:
             "characters": {k: v.to_dict() for k, v in self.characters.items()},
             "updated_at": datetime.now().isoformat()
         }
-        with open(character_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(character_file, data)
     
     def _save_logs(self):
         """保存创作日志"""
@@ -150,8 +149,7 @@ class TrackingManager:
             "logs": [log.to_dict() for log in self.logs],
             "statistics": stats
         }
-        with open(log_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(log_file, data)
     
     # ========== 伏笔管理 ==========
     
@@ -556,8 +554,7 @@ class TruthFileManager:
     def _save_world_state(self):
         """保存世界状态"""
         state_file = os.path.join(self.tracking_dir, "current_state.json")
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(self.world_state.to_dict(), f, ensure_ascii=False, indent=2)
+        atomic_write_json(state_file, self.world_state.to_dict())
     
     # ========== 章节摘要 ==========
     
@@ -602,8 +599,7 @@ class TruthFileManager:
                 "total_words": sum(s.word_count for s in self.chapter_summaries)
             }
         }
-        with open(summary_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(summary_file, data)
     
     # ========== 资源账本 ==========
     
@@ -658,8 +654,7 @@ class TruthFileManager:
                 "by_owner": self._count_resources_by_owner()
             }
         }
-        with open(resource_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(resource_file, data)
     
     def _count_resources_by_type(self) -> Dict[str, int]:
         types = {}
@@ -717,8 +712,7 @@ class TruthFileManager:
             "interactions": [i.to_dict() for i in self.interactions],
             "matrix": self._build_interaction_matrix()
         }
-        with open(matrix_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(matrix_file, data)
     
     def _build_interaction_matrix(self) -> Dict[str, Dict[str, int]]:
         """构建交互计数矩阵"""
@@ -771,8 +765,7 @@ class TruthFileManager:
             "arcs": [a.to_dict() for a in self.emotional_arcs],
             "statistics": self._get_emotion_stats()
         }
-        with open(arc_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(arc_file, data)
     
     def _get_emotion_stats(self) -> Dict[str, Any]:
         """获取情感统计"""
@@ -806,8 +799,7 @@ class TruthFileManager:
             self.snapshots_dir, 
             f"chapter_{volume:02d}_{chapter:03d}.json"
         )
-        with open(snapshot_file, "w", encoding="utf-8") as f:
-            json.dump(snapshot, f, ensure_ascii=False, indent=2)
+        atomic_write_json(snapshot_file, snapshot)
         
         return snapshot_file
     

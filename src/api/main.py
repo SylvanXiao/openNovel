@@ -26,6 +26,17 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# 进程内请求统计（/metrics 端点数据源）
+_stats = {
+    "total_requests": 0,
+    "total_errors": 0,
+    "slow_requests": 0,
+    "started_at": "",
+    "by_method": {},
+    "by_status": {},
+    "total_duration_ms": 0.0,
+}
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 加载 .env（API Key、代理等环境变量），需在任何配置读取之前执行
@@ -71,6 +82,7 @@ from src.core.rate_limiter import limiter, rate_limit_exceeded_handler
 # 不需要认证的路径
 PUBLIC_PATHS = {
     "/", "/health",
+    "/metrics",
     "/auth/register", "/auth/login", "/auth/me",
     "/docs", "/openapi.json", "/redoc",
 }
@@ -115,6 +127,9 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
     """请求日志中间件 — 记录方法、路径、状态码、耗时，慢请求告警"""
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
+        if not _stats["started_at"]:
+            from datetime import datetime as _dt
+            _stats["started_at"] = _dt.now().isoformat()
         # 跳过健康检查与静态资源，避免噪音
         if path in ("/", "/health") or path.startswith(("/docs", "/redoc", "/openapi.json", "/static/")):
             return await call_next(request)
@@ -128,6 +143,15 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             raise
         duration_ms = (time.perf_counter() - start) * 1000
         status = response.status_code
+        # 更新统计
+        _stats["total_requests"] += 1
+        _stats["total_duration_ms"] += duration_ms
+        _stats["by_method"][request.method] = _stats["by_method"].get(request.method, 0) + 1
+        _stats["by_status"][str(status)] = _stats["by_status"].get(str(status), 0) + 1
+        if status >= 400:
+            _stats["total_errors"] += 1
+        if duration_ms > 2000:
+            _stats["slow_requests"] += 1
         log_fn = logger.warning if duration_ms > 2000 else logger.info
         log_fn(
             "%s %s -> %s (%.0fms)",
@@ -141,6 +165,60 @@ app = FastAPI(
     description="AI小说家 - 多Agent协同创作系统",
     version="1.0.0"
 )
+
+
+
+@app.get("/metrics")
+async def metrics():
+    """进程内请求统计（轻量可观测，无外部依赖）"""
+    total = _stats["total_requests"]
+    avg_ms = round(_stats["total_duration_ms"] / total, 1) if total else 0.0
+    return {
+        "service": "opennovel-api",
+        "uptime_seconds": _uptime_seconds(),
+        "requests": {
+            "total": total,
+            "by_method": _stats["by_method"],
+            "by_status": _stats["by_status"],
+        },
+        "errors": {
+            "total": _stats["total_errors"],
+            "rate_pct": round(100.0 * _stats["total_errors"] / total, 2) if total else 0.0,
+        },
+        "latency_ms": {
+            "avg": avg_ms,
+            "slow_requests_over_2s": _stats["slow_requests"],
+        },
+    }
+
+
+def _maybe_backup_on_start() -> None:
+    """BACKUP_ON_START=1 时在启动前执行一次数据备份（失败仅告警，不影响服务启动）"""
+    import os as _os
+    if _os.getenv("BACKUP_ON_START", "").lower() not in ("1", "true", "yes"):
+        return
+    try:
+        from scripts.backup import backup
+        import sys as _sys
+        root = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+        backup(root, _os.path.join(_os.path.expanduser("~"), ".opennovel", "backups"), keep=10)
+    except Exception as _e:
+        logger.warning("启动自动备份失败: %s", _e)
+    else:
+        logger.info("启动自动备份完成")
+
+
+def _uptime_seconds() -> int:
+    """距首个请求的时间（秒），进程存活时长近似值"""
+    if not _stats["started_at"]:
+        return 0
+    try:
+        from datetime import datetime
+        start = datetime.fromisoformat(_stats["started_at"])
+        return int((datetime.now() - start).total_seconds())
+    except Exception:
+        return 0
+
 
 # 添加限流器状态
 app.state.limiter = limiter
@@ -184,6 +262,8 @@ app.include_router(config_router)
 app.include_router(extras_router)
 
 # ============== 启动配置 ==============
+
+_maybe_backup_on_start()
 
 if __name__ == "__main__":
     import uvicorn

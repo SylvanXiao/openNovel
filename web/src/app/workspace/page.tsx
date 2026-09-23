@@ -1668,7 +1668,7 @@ export default function WorkspacePage() {
     updateAgentStatus('bimo', 'working');
     
     // 进度跟踪
-    let progressMessageId = generateMessageId();
+    const progressMessageId = generateMessageId();
     let writtenCount = 0;
     let totalWords = 0;
     let totalPlanned = 0;

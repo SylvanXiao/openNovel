@@ -57,28 +57,33 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     setCurrentReview(null);
     onChapterSelect?.(chapter.volume, chapter.chapter);
     loadChapterContent(chapter.volume, chapter.chapter);
-  }, [onChapterSelect, loadChapterContent]);
+    try {
+      localStorage.setItem(`opennovel-selected-${projectId}`, JSON.stringify({ volume: chapter.volume, chapter: chapter.chapter }));
+    } catch (e) {
+      /* 忽略存储失败 */
+    }
+  }, [onChapterSelect, loadChapterContent, projectId]);
 
   const handleSendChat = useCallback(async () => {
     if (!chatInput.trim() || !selectedChapter) return;
 
     const chapterId = `${selectedChapter.volume}-${selectedChapter.chapter}`;
-
-    if (onSendChat) {
-      onSendChat(chatInput.trim(), chapterId);
-    }
-
+    const content = chatInput.trim();
     setChatInput("");
 
+    // onChapterChat 是完整通道（内部已添加用户消息 + AI 回复）；
+    // 仅在未提供 onChapterChat 时兜底调用 onSendChat，避免用户消息重复渲染两次。
     if (onChapterChat) {
       setChatLoading(true);
       try {
-        await onChapterChat(chapterId, chatInput.trim());
+        await onChapterChat(chapterId, content);
       } catch (error) {
         console.error("Chat error:", error);
       } finally {
         setChatLoading(false);
       }
+    } else if (onSendChat) {
+      onSendChat(content, chapterId);
     }
   }, [chatInput, selectedChapter, onSendChat, onChapterChat]);
 
@@ -122,6 +127,28 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   }, [selectedChapter, onApplySuggestion]);
 
   const loading = chatLoading || reviewLoading;
+
+  // 刷新后恢复上次选中的章节
+  useEffect(() => {
+    if (!projectId || chapters.length === 0) return;
+    try {
+      const raw = localStorage.getItem(`opennovel-selected-${projectId}`);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { volume?: number; chapter?: number };
+      if (typeof saved.volume !== "number" || typeof saved.chapter !== "number") return;
+      const match = chapters.find(
+        (c) => c.volume === saved.volume && c.chapter === saved.chapter
+      );
+      if (match) {
+        setSelectedChapter(match);
+        setCurrentReview(null);
+        onChapterSelect?.(match.volume, match.chapter);
+        loadChapterContent(match.volume, match.chapter);
+      }
+    } catch (e) {
+      /* 恢复失败则保持未选中 */
+    }
+  }, [projectId, chapters, onChapterSelect, loadChapterContent]);
 
   const handleMouseDown = useCallback((side: "left" | "right") => (e: React.MouseEvent) => {
     e.preventDefault();

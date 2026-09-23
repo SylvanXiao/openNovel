@@ -33,6 +33,28 @@ import { COORDINATOR, generateMessageId, API_URL } from '@/components/workspace/
 import { TruthFilePanel } from '@/components/workspace/TruthFilePanel';
 
 
+/**
+ * 将底层 AI/网络错误转成用户可读的提示，避免把后端异常文本直接暴露在对话里
+ */
+function friendlyChatError(raw: unknown): string {
+  const msg = raw instanceof Error ? raw.message : String(raw ?? "");
+  const lower = msg.toLowerCase();
+  if (!msg) return "AI 回复失败，请重试";
+  if (/nonetype|traceback|internal server error|500|exception/i.test(lower)) {
+    return "AI 服务暂时不可用，请稍后重试";
+  }
+  if (/api[ _-]?key|invalid key|authentication|未配置/i.test(lower)) {
+    return "AI 服务配置异常，请检查 API Key 设置";
+  }
+  if (/timeout|超时/i.test(lower)) {
+    return "AI 响应超时，请稍后重试";
+  }
+  if (/network|connection|failed to fetch|网络/i.test(lower)) {
+    return "网络连接失败，请检查网络后重试";
+  }
+  return `AI 回复失败：${msg.slice(0, 80)}`;
+}
+
 export default function WorkspacePage() {
   const router = useRouter();
   const { 
@@ -3614,9 +3636,9 @@ export default function WorkspacePage() {
                       chapter_id: chapterId,
                       message,
                     });
-                    ensureAssistantMessage(data.response || data.error || '处理失败');
+                    ensureAssistantMessage(data.response || friendlyChatError(data.error || '处理失败'));
                   } catch (error) {
-                    ensureAssistantMessage(`处理失败：${(error as Error).message}`);
+                    ensureAssistantMessage(friendlyChatError(error));
                   }
                 }
 

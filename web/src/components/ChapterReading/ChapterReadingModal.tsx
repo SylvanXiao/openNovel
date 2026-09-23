@@ -86,11 +86,11 @@ export function ChapterReadingModal({
       let active = true;
       setVersionLoading(true);
       api.listVersions(projectId, volume, chapter)
-        .then((res) => { if (active) setVersionList((res.versions || []) as ChapterVersion[]); })
+        .then((res) => { if (active) setVersionList((res.versions || []) as unknown as ChapterVersion[]); })
         .catch(() => {})
         .finally(() => { if (active) setVersionLoading(false); });
       api.listChapterLogs(projectId, volume, chapter)
-        .then((res) => { if (active) setVersionLogs((res.logs || []) as ChapterLog[]); })
+        .then((res) => { if (active) setVersionLogs((res.logs || []) as unknown as ChapterLog[]); })
         .catch(() => {});
       return () => { active = false; };
     }
@@ -365,7 +365,7 @@ export function ChapterReadingModal({
                       setVersionList([]);
                       await loadChapterContent(volume, chapter);
                       const res = await api.listVersions(projectId!, volume, chapter);
-                      setVersionList((res.versions || []) as ChapterVersion[]);
+                      setVersionList((res.versions || []) as unknown as ChapterVersion[]);
                     }
                     return !!r.success;
                   } catch {

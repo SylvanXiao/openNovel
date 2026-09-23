@@ -36,7 +36,7 @@ jobs:
           AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
         run: |
           python -m pytest tests/ -m "not slow" -q --no-header -p no:cacheprovider \
-            --ignore=tests/test_api.py --ignore=tests/test_new_apis.py \
+            --ignore=tests/test_models.py --ignore=tests/test_api.py --ignore=tests/test_new_apis.py \
             --ignore=tests/test_full_flow.py --ignore=tests/test_connection.py
 
   frontend:

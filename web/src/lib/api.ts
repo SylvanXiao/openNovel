@@ -916,6 +916,18 @@ class ApiClient {
     });
   }
 
+  // ============== 章节修改 ==============
+
+  async modifyChapter(
+    projectId: string,
+    data: { volume: number; chapter: number; modify_instruction: string }
+  ): Promise<{ success: boolean; content?: string; word_count?: number; error?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${data.volume}/${data.chapter}/modify`, {
+      method: 'PUT',
+      body: JSON.stringify({ project_id: projectId, volume: data.volume, chapter: data.chapter, modify_instruction: data.modify_instruction }),
+    });
+  }
+
   // ============== 版本管理 ==============
 
   async listVersions(

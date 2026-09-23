@@ -10,6 +10,8 @@ import { ChapterFooter } from './ChapterFooter';
 import { VersionHistoryPanel } from '../ChapterVersions/VersionHistoryPanel';
 import { ChapterLogsPanel } from '../ChapterLogs/ChapterLogsPanel';
 import { ReviewReport } from '../Review/ReviewReport';
+import { api } from '@/lib/api';
+import type { ReviewIssue, ReviewResult } from '../Review/ReviewReport';
 import { 
   ChapterMetadata, 
   useChapterContext, 
@@ -51,6 +53,12 @@ export function ChapterReadingModal({
   const [showReviewReport, setShowReviewReport] = useState(false);
   const [editingContent, setEditingContent] = useState<string>('');
   const [isEditing, setIsEditing] = useState(false);
+  const [reviewResult, setReviewResult] = useState<ReviewResult | null>(null);
+  const [isReviewing, setIsReviewing] = useState(false);
+  const [showModifyPanel, setShowModifyPanel] = useState(false);
+  const [modifyInstruction, setModifyInstruction] = useState('');
+  const [isModifying, setIsModifying] = useState(false);
+  const [modifyError, setModifyError] = useState('');
 
   // 加载章节数据
   useEffect(() => {
@@ -77,6 +85,74 @@ export function ChapterReadingModal({
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
   }, [isOpen, onClose]);
+
+  // AI 审阅
+  const handleAIReview = async () => {
+    if (!projectId || isReviewing) return;
+    setIsReviewing(true);
+    setReviewResult(null);
+    setShowReviewReport(true);
+    try {
+      const result = await api.chapterReview(projectId, { volume, chapter });
+      setReviewResult({
+        ...result,
+        issues: (result.issues || []) as ReviewIssue[],
+      });
+    } catch (error) {
+      setReviewResult({ success: false, error: (error as Error).message });
+    } finally {
+      setIsReviewing(false);
+    }
+  };
+
+  // 应用 / 忽略修复
+  const applyFix = async (issues: ReviewIssue[], action: 'apply' | 'ignore') => {
+    if (!projectId || issues.length === 0) return;
+    const fixes = issues.map((issue) => ({
+      id: issue.id || '',
+      action,
+      original: issue.original,
+      suggested: issue.suggested,
+    }));
+    try {
+      await api.chapterFix(projectId, { volume, chapter, fixes });
+      const appliedIds = new Set(issues.map((i) => i.id));
+      setReviewResult((prev) =>
+        prev
+          ? { ...prev, issues: (prev.issues || []).filter((i) => !appliedIds.has(i.id)) }
+          : prev
+      );
+    } catch (error) {
+      console.error('应用修复失败:', error);
+    }
+  };
+
+  const handleApplyIssue = (issue: ReviewIssue) => applyFix([issue], 'apply');
+  const handleIgnoreIssue = (issue: ReviewIssue) => applyFix([issue], 'ignore');
+  const handleApplyAll = () => applyFix(reviewResult?.issues || [], 'apply');
+  const handleIgnoreAll = () => applyFix(reviewResult?.issues || [], 'ignore');
+
+  // 对话修改
+  const handleSubmitModify = async () => {
+    const instruction = modifyInstruction.trim();
+    if (!projectId || !instruction || isModifying) return;
+    setIsModifying(true);
+    setModifyError('');
+    try {
+      const result = await api.modifyChapter(projectId, { volume, chapter, modify_instruction: instruction });
+      if (result.success) {
+        await loadChapterContent(volume, chapter);
+        setShowModifyPanel(false);
+        setModifyInstruction('');
+      } else {
+        setModifyError(result.error || '修改失败');
+      }
+    } catch (error) {
+      setModifyError((error as Error).message || '修改失败');
+    } finally {
+      setIsModifying(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -209,8 +285,9 @@ export function ChapterReadingModal({
             </div>
 
             <ChapterFooter
-              onAIReview={() => {/* TODO: 触发AI审阅 */}}
-              onChatModify={() => {/* TODO: 打开对话修改 */}}
+              onAIReview={handleAIReview}
+              onChatModify={() => setShowModifyPanel(true)}
+              isReviewing={isReviewing}
               onPrev={() => onNavigate?.('prev')}
               onNext={() => onNavigate?.('next')}
               hasPrev={hasPrev}
@@ -244,11 +321,71 @@ export function ChapterReadingModal({
 
           {/* 子面板：审阅报告 */}
           <AnimatePresence>
-            {showReviewReport && currentChapter && (
+            {showReviewReport && (
               <ReviewReport
                 chapter={currentChapter}
+                result={reviewResult || undefined}
+                loading={isReviewing}
                 onClose={() => setShowReviewReport(false)}
+                onApplyIssue={handleApplyIssue}
+                onIgnoreIssue={handleIgnoreIssue}
+                onApplyAll={handleApplyAll}
+                onIgnoreAll={handleIgnoreAll}
               />
+            )}
+          </AnimatePresence>
+
+          {/* 子面板：对话修改 */}
+          <AnimatePresence>
+            {showModifyPanel && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 20 }}
+                className="border-t dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-4"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-medium text-sm">对话修改</h3>
+                  <button
+                    onClick={() => setShowModifyPanel(false)}
+                    className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 text-sm"
+                  >
+                    关闭
+                  </button>
+                </div>
+                <textarea
+                  value={modifyInstruction}
+                  onChange={(e) => setModifyInstruction(e.target.value)}
+                  placeholder="请输入修改要求，例如：把本章打斗场景写得更紧张一些，增加主角的心理描写..."
+                  rows={3}
+                  className="w-full p-3 text-sm rounded-lg border dark:border-gray-700 bg-white dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500 resize-y"
+                />
+                {modifyError && (
+                  <p className="mt-1 text-sm text-red-500">{modifyError}</p>
+                )}
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    onClick={() => setShowModifyPanel(false)}
+                    className="px-3 py-1.5 text-sm rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={handleSubmitModify}
+                    disabled={isModifying || !modifyInstruction.trim()}
+                    className="flex items-center gap-1 px-4 py-1.5 text-sm bg-purple-500 text-white hover:bg-purple-600 disabled:bg-purple-300 rounded-lg transition-colors"
+                  >
+                    {isModifying ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin" />
+                        修改中...
+                      </>
+                    ) : (
+                      '提交修改'
+                    )}
+                  </button>
+                </div>
+              </motion.div>
             )}
           </AnimatePresence>
         </motion.div>

@@ -44,6 +44,15 @@ export const ReviewReport: React.FC<ReviewReportProps> = ({
   onIgnoreAll,
   loading,
 }) => {
+  if (loading) {
+    return (
+      <div className="p-4 text-center">
+        <div className="text-blue-500 mb-2">AI 审核中...</div>
+        <p className="text-sm text-gray-500">正在分析章节内容，请稍候</p>
+      </div>
+    );
+  }
+
   if (!result || !result.success) {
     return (
       <div className="p-4 text-center">

@@ -150,6 +150,103 @@ export function useChatEngine(options: UseChatEngineOptions = {}) {
     }
   }, [isProcessing, addMessage]);
 
+  // 根据 action 执行对应操作，返回反馈消息
+  const executeAction = async (action: string, params: Record<string, unknown>): Promise<string | null> => {
+    if (!projectId) return null;
+    const volume = Number(params.volume) || 1;
+    const chapter = Number(params.chapter) || 1;
+
+    try {
+      switch (action) {
+        case 'write': {
+          const result = await api.writeChapter(projectId, { volume, chapter });
+          if (result.success) {
+            return `第${volume}卷 第${chapter}章已生成（${result.word_count ?? 0}字）。`;
+          }
+          return `写作失败：${result.error || '未知错误'}`;
+        }
+        case 'modify':
+        case 'revise': {
+          const instruction = String(params.instruction || params.modify_instruction || '请根据最新要求修改本章内容');
+          const result = await api.modifyChapter(projectId, { volume, chapter, modify_instruction: instruction });
+          if (result.success) {
+            return `第${volume}卷 第${chapter}章已按您的意见修改完成（${result.word_count ?? 0}字）。`;
+          }
+          return `修改失败：${result.error || '未知错误'}`;
+        }
+        case 'review': {
+          if (params.review_all) {
+            const result = await api.reviewContent(projectId, { volume, chapter, review_type: 'text' });
+            return result.success
+              ? `已审核第${volume}卷 第${chapter}章。`
+              : `审核失败：${result.error || '未知错误'}`;
+          }
+          const result = await api.chapterReview(projectId, { volume, chapter });
+          if (result.success) {
+            const issues = (result.issues || []).length;
+            return `第${volume}卷 第${chapter}章审核完成：评分 ${result.score ?? 0}，发现 ${issues} 个问题。可在章节阅读页查看详情。`;
+          }
+          return `审核失败：${result.error || '未知错误'}`;
+        }
+        case 'batch_write': {
+          const result = await api.batchWriteChapters(projectId, {
+            start_volume: volume,
+            start_chapter: chapter,
+          });
+          return `批量写作完成：${result.written_count} 章，共 ${result.total_words} 字。${result.message || ''}`;
+        }
+        case 'worldview': {
+          const result = await api.buildWorld(projectId, {
+            era: params.era ? String(params.era) : undefined,
+            setting: params.setting ? String(params.setting) : undefined,
+          });
+          return result.success ? '世界观已构建完成。' : `世界观构建失败：${result.error || '未知错误'}`;
+        }
+        case 'character': {
+          const result = await api.designCharacter(projectId, {
+            character_type: params.character_type ? String(params.character_type) : 'protagonist',
+            name: params.name ? String(params.name) : undefined,
+          });
+          return result.success ? '角色设计完成。' : `角色设计失败：${result.error || '未知错误'}`;
+        }
+        case 'outline': {
+          const result = await api.createOutline(projectId, {});
+          return result.success ? '大纲已生成。' : `大纲生成失败：${result.error || '未知错误'}`;
+        }
+        case 'check': {
+          const result = await api.listChapters(projectId);
+          const count = result.chapters ? result.chapters.length : 0;
+          return `当前项目共 ${count} 章，共 ${result.total_words ?? 0} 字。`;
+        }
+        case 'rename_title': {
+          const result = await api.renameChapterTitle(projectId, volume, chapter, String(params.new_title || ''));
+          return result.success
+            ? `第${volume}卷 第${chapter}章标题已改为「${result.new_title}」。`
+            : `重命名失败：${result.message || '未知错误'}`;
+        }
+        case 'regenerate_titles': {
+          const result = await api.fixChapterTitles(projectId);
+          return result.success
+            ? `章节标题修复完成，共修复 ${result.fixed} 个。`
+            : `修复失败：${result.message || '未知错误'}`;
+        }
+        case 'export': {
+          const result = await api.exportBook(projectId);
+          if (result.success) {
+            const files = Object.keys(result.files || {}).join('、');
+            return `导出完成：${files}。`;
+          }
+          return `导出失败：${result.error || '未知错误'}`;
+        }
+        default:
+          return null;
+      }
+    } catch (error) {
+      console.error(`执行动作 ${action} 失败:`, error);
+      return `执行「${action}」时出错：${(error as Error).message}`;
+    }
+  };
+
   // 分析用户意图并分发给AI团队
   const analyzeAndDispatch = async (userInput: string) => {
     if (!projectId) {
@@ -185,8 +282,18 @@ export function useChatEngine(options: UseChatEngineOptions = {}) {
       const action = intentResult.action || intentResult.intent;
       const params = intentResult.params || {};
 
-      // TODO: 根据不同的 action 执行相应的操作
-      // 目前先记录，后续会在这里添加具体的处理逻辑
+      // 分发执行具体的操作（chat/navigate 仅展示回复，不执行）
+      if (action !== 'chat' && action !== 'navigate') {
+        const feedback = await executeAction(action, params);
+        if (feedback) {
+          addMessage({
+            fromAgent: '流光',
+            content: feedback,
+            timestamp: new Date(),
+            type: 'notification',
+          });
+        }
+      }
 
     } catch (error) {
       console.error('意图识别失败:', error);

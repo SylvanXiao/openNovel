@@ -7,7 +7,7 @@ import { ChapterHeader } from './ChapterHeader';
 import { ChapterMeta } from './ChapterMeta';
 import { ChapterContent } from './ChapterContent';
 import { ChapterFooter } from './ChapterFooter';
-import { VersionHistoryPanel } from '../ChapterVersions/VersionHistoryPanel';
+import { VersionHistoryPanel, ChapterVersion, ChapterLog } from '../ChapterVersions/VersionHistoryPanel';
 import { ChapterLogsPanel } from '../ChapterLogs/ChapterLogsPanel';
 import { ReviewReport } from '../Review/ReviewReport';
 import { api } from '@/lib/api';
@@ -49,6 +49,9 @@ export function ChapterReadingModal({
   const { currentChapter, chapterContent, isLoading, loadChapterMetadata, loadChapterContent } = useChapterContext({ projectId });
 
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [versionList, setVersionList] = useState<ChapterVersion[]>([]);
+  const [versionLogs, setVersionLogs] = useState<ChapterLog[]>([]);
+  const [versionLoading, setVersionLoading] = useState(false);
   const [showChapterLogs, setShowChapterLogs] = useState(false);
   const [showReviewReport, setShowReviewReport] = useState(false);
   const [editingContent, setEditingContent] = useState<string>('');
@@ -76,6 +79,22 @@ export function ChapterReadingModal({
       setEditingContent(chapterContent);
     }
   }, [chapterContent, isEditing]);
+
+  // 加载版本历史与日志
+  useEffect(() => {
+    if (showVersionHistory && projectId) {
+      let active = true;
+      setVersionLoading(true);
+      api.listVersions(projectId, volume, chapter)
+        .then((res) => { if (active) setVersionList((res.versions || []) as ChapterVersion[]); })
+        .catch(() => {})
+        .finally(() => { if (active) setVersionLoading(false); });
+      api.listChapterLogs(projectId, volume, chapter)
+        .then((res) => { if (active) setVersionLogs((res.logs || []) as ChapterLog[]); })
+        .catch(() => {});
+      return () => { active = false; };
+    }
+  }, [showVersionHistory, projectId, volume, chapter]);
 
   // ESC 关闭
   useEffect(() => {
@@ -335,6 +354,32 @@ export function ChapterReadingModal({
                 projectId={projectId}
                 volume={volume}
                 chapter={chapter}
+                versions={versionList}
+                logs={versionLogs}
+                loading={versionLoading}
+                currentVersionId={currentChapter?.current_version}
+                onRestoreVersion={async (v) => {
+                  try {
+                    const r = await api.restoreVersion(projectId!, volume, chapter, v.version_id);
+                    if (r.success) {
+                      setVersionList([]);
+                      await loadChapterContent(volume, chapter);
+                      const res = await api.listVersions(projectId!, volume, chapter);
+                      setVersionList((res.versions || []) as ChapterVersion[]);
+                    }
+                    return !!r.success;
+                  } catch {
+                    return false;
+                  }
+                }}
+                onViewVersion={async (v) => {
+                  try {
+                    const r = await api.getVersionContent(projectId!, volume, chapter, v.version_id);
+                    if (r.content) {
+                      window.alert(r.content.slice(0, 500));
+                    }
+                  } catch {}
+                }}
                 onClose={() => setShowVersionHistory(false)}
               />
             )}

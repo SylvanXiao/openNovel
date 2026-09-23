@@ -72,7 +72,12 @@ async def export_book(project_id: str, request: ExportRequest = ExportRequest())
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported format: {request.format}")
         
-        return {"success": True, "files": results}
+        # 失败项（空路径）显式标注，避免前端误以为导出成功
+        warnings = [
+            f"{fmt} 导出失败：缺少依赖（ebooklib/reportlab）或生成出错，请查看服务日志"
+            for fmt, path in results.items() if not path
+        ]
+        return {"success": True, "files": results, "warnings": warnings}
     
     except Exception as e:
         return {"success": False, "error": str(e)}

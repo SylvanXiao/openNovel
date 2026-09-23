@@ -30,6 +30,7 @@ from src.api.deps import (
 from src.core.auth import (
     UserRegister, UserLogin, User,
     register_user, login_user, get_user_by_token, add_project_to_user,
+    get_user_projects,
 )
 from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
@@ -169,6 +170,9 @@ async def create_project(project: ProjectCreate, background_tasks: BackgroundTas
             with open(os.path.join(project_dir, "idea.txt"), "w", encoding="utf-8") as f:
                 f.write(project.project_idea)
         
+        # 将项目关联到当前用户（多用户隔离）
+        add_project_to_user(user["id"], result.project_id)
+
         # 启动后台任务生成初始内容（世界观和角色档案）
         background_tasks.add_task(
             generate_initial_content,
@@ -191,8 +195,9 @@ async def create_project(project: ProjectCreate, background_tasks: BackgroundTas
 
 @router.get("/projects")
 async def list_projects(user: dict = Depends(require_auth)):
-    """列出所有项目，包含实际章节字数"""
-    projects = project_manager.list_projects()
+    """列出当前用户的项目，包含实际章节字数（多用户隔离）"""
+    allowed = set(get_user_projects(user["id"]))
+    projects = [p for p in project_manager.list_projects() if p.get('project_id') in allowed]
     
     # 为每个项目计算实际章节字数
     for project in projects:

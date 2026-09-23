@@ -31,6 +31,14 @@ export interface UseChapterContextOptions {
   projectId?: string;
 }
 
+function getAuthHeaders(json = false): Record<string, string> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  return {
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+  };
+}
+
 export function useChapterContext(options: UseChapterContextOptions = {}) {
   const { projectId } = options;
 
@@ -47,7 +55,7 @@ export function useChapterContext(options: UseChapterContextOptions = {}) {
     setError(null);
 
     try {
-      const data = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010'}/projects/${projectId}/chapters/${volume}/${chapter}/metadata`);
+      const data = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010'}/projects/${projectId}/chapters/${volume}/${chapter}/metadata`, { headers: getAuthHeaders() });
       const result = await data.json();
 
       if (result) {
@@ -72,7 +80,7 @@ export function useChapterContext(options: UseChapterContextOptions = {}) {
 
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
-      const response = await fetch(`${apiUrl}/projects/${projectId}/chapters/${volume}/${chapter}`);
+      const response = await fetch(`${apiUrl}/projects/${projectId}/chapters/${volume}/${chapter}`, { headers: getAuthHeaders() });
 
       if (response.ok) {
         const result = await response.json();
@@ -110,9 +118,9 @@ export function useChapterContext(options: UseChapterContextOptions = {}) {
 
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
-      const response = await fetch(`${apiUrl}/projects/${projectId}/chapters/${volume}/${chapter}`, {
+      const response = await fetch(`${apiUrl}/projects/${projectId}/chapters/${volume}/${chapter}/content`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ content }),
       });
 

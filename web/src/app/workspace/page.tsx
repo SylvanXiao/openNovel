@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { ChapterReadingModal } from '@/components/ChapterReading/ChapterReadingModal';
 import { motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { ModelSettings } from '@/components/layout/ModelSettings';
@@ -3415,6 +3416,7 @@ export default function WorkspacePage() {
   }
 
   return (
+    <>
     <div className="h-screen flex overflow-hidden" style={{ backgroundColor: 'var(--background)' }}>
       <Sidebar 
         onOpenResourcePanel={fetchResource} 
@@ -3706,6 +3708,36 @@ export default function WorkspacePage() {
         )}
           </div>
         </div>
+
+        {readingChapter && currentProject && (() => {
+          const sorted = [...chaptersList].sort(
+            (a, b) => a.volume - b.volume || a.chapter - b.chapter
+          );
+          const idx = sorted.findIndex(
+            (c) => c.volume === readingChapter.volume && c.chapter === readingChapter.chapter
+          );
+          const prev = idx > 0 ? sorted[idx - 1] : null;
+          const next = idx >= 0 && idx < sorted.length - 1 ? sorted[idx + 1] : null;
+          return (
+            <ChapterReadingModal
+              projectId={currentProject.project_id}
+              volume={readingChapter.volume}
+              chapter={readingChapter.chapter}
+              title={readingChapter.title}
+              isOpen={true}
+              onClose={() => setReadingChapter(null)}
+              onNavigate={(dir) => {
+                const target = dir === 'prev' ? prev : next;
+                if (target) {
+                  loadChapterContent(target.volume, target.chapter, target.title || `第${target.chapter}章`);
+                }
+              }}
+              hasPrev={!!prev}
+              hasNext={!!next}
+            />
+          );
+        })()}
+    </>
     );
   }
 

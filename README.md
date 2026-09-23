@@ -279,6 +279,23 @@ python scripts/backup.py --keep 20       # 调整保留份数
 
 项目提供后端（FastAPI :8003）与前端（Next.js :3000）两个镜像，`docker-compose.yml` 已内置健康检查、数据卷与前后端依赖关系（前端等待后端健康后才启动）。
 
+### 0. 一键部署脚本（推荐）
+
+```bash
+./deploy.sh             # Linux / macOS / Git Bash：引导 .env → 构建启动 → 健康检查
+./deploy.sh --no-input  # 非交互模式（.env 缺失时自动从 .env.example 复制）
+./deploy.sh --no-health # 跳过健康检查轮询
+```
+
+Windows 用户（PowerShell）：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass   # 首次运行解除执行策略限制
+.\deploy.ps1
+```
+
+脚本自动完成：检查 Docker/compose → 生成并校验 `.env`（未配置密钥给出提示但不阻断）→ `docker compose up -d --build` → 轮询后端 `/health` 就绪后输出访问地址。
+
 ### 1. 前置条件
 
 - 安装 Docker（Windows 用 Docker Desktop + WSL2 后端；Linux 服务器安装 docker + docker compose 插件）

@@ -92,7 +92,7 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
             <div className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)] text-xs">历史</div>
             <button
               onClick={onOpenVersionHistory}
-              className="text-[var(--primary)] hover:text-[var(--primary)] dark:text-blue-400 dark:hover:text-blue-300"
+              className="text-[var(--primary)] hover:text-[var(--primary)] text-[var(--primary)] dark:hover:text-blue-300"
             >
               查看版本
             </button>

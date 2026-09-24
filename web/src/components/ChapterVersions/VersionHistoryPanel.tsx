@@ -132,7 +132,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
     return (
       <div className="flex items-center justify-center h-32">
         <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
-          <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+          <div className="w-4 h-4 border-2 border-[var(--border)] border-t-[var(--muted-foreground)] rounded-full animate-spin" />
           加载中...
         </div>
       </div>
@@ -153,7 +153,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
             className={`px-2 py-1 text-xs rounded ${
               viewMode === "list"
                 ? "bg-blue-100 text-blue-700"
-                : "hover:bg-gray-100 dark:hover:bg-gray-700"
+                : "hover:bg-[var(--muted)]"
             }`}
           >
             列表
@@ -163,7 +163,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
             className={`px-2 py-1 text-xs rounded ${
               viewMode === "compare"
                 ? "bg-blue-100 text-blue-700"
-                : "hover:bg-gray-100 dark:hover:bg-gray-700"
+                : "hover:bg-[var(--muted)]"
             }`}
           >
             对比
@@ -187,7 +187,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
             return (
               <div
                 key={version.version_id}
-                className={`border-b border-gray-100 dark:border-gray-800 ${
+                className={`border-b border-[var(--border)] ${
                   isCurrent ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]" : ""
                 }`}
               >
@@ -216,14 +216,14 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => toggleExpand(version.version_id)}
-                      className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+                      className="p-1.5 rounded hover:bg-[var(--muted)]"
                       title="查看详情"
                     >
                       {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
                     <button
                       onClick={() => onViewVersion?.(version)}
-                      className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+                      className="p-1.5 rounded hover:bg-[var(--muted)]"
                       title="查看内容"
                     >
                       <Eye size={14} />
@@ -232,11 +232,11 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                       <button
                         onClick={() => handleRestore(version)}
                         disabled={isRestoring}
-                        className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+                        className="p-1.5 rounded hover:bg-[var(--muted)] disabled:opacity-50"
                         title="恢复此版本"
                       >
                         {isRestoring ? (
-                          <div className="w-3.5 h-3.5 border border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+                          <div className="w-3.5 h-3.5 border border-[var(--border)] border-t-[var(--muted-foreground)] rounded-full animate-spin" />
                         ) : (
                           <RotateCcw size={14} />
                         )}
@@ -274,14 +274,14 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
 
       {logs.length > 0 && (
         <div className="border-t border-[var(--border)]">
-          <div className="px-4 py-2 bg-[var(--muted)] dark:bg-gray-800">
+          <div className="px-4 py-2 bg-[var(--muted)]">
             <span className="text-sm font-medium">修改记录</span>
           </div>
           <div className="max-h-48 overflow-y-auto">
             {logs.map((log, idx) => (
               <div
                 key={idx}
-                className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 hover:bg-[var(--muted)]/50 cursor-pointer"
+                className="px-4 py-2 border-b border-[var(--border)] hover:bg-[var(--muted)]/50 cursor-pointer"
                 onClick={() => onViewLog?.(log)}
               >
                 <div className="flex items-center justify-between">
@@ -341,7 +341,7 @@ const CompareView: React.FC<CompareViewProps> = ({
                 className={`w-full p-2 text-left text-sm rounded ${
                   selectedVersions[0] === version.version_id
                     ? "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]"
-                    : "hover:bg-gray-100 dark:hover:bg-gray-700"
+                    : "hover:bg-[var(--muted)]"
                 }`}
               >
                 {version.version_id}
@@ -360,7 +360,7 @@ const CompareView: React.FC<CompareViewProps> = ({
                   className={`w-full p-2 text-left text-sm rounded ${
                     selectedVersions[1] === version.version_id
                       ? "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]"
-                      : "hover:bg-gray-100 dark:hover:bg-gray-700"
+                      : "hover:bg-[var(--muted)]"
                   }`}
                 >
                   {version.version_id}

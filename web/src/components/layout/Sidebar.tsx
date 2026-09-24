@@ -432,7 +432,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                                     e.stopPropagation();
                                     onRenameChapter?.(chapter.volume, chapter.chapter, chapter.title);
                                   }}
-                                  className="p-1 rounded opacity-0 group-hover:opacity-50 hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all"
+                                  className="p-1 rounded opacity-0 group-hover:opacity-50 hover:opacity-100 hover:bg-[var(--muted)] transition-all"
                                   title="重命名标题"
                                 >
                                   <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

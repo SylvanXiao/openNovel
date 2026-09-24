@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ChapterChatTab } from "./ChapterChatTab";
 import { TeamChatTab } from "./TeamChatTab";
+import { MessageCircle, BookOpen, Users, PanelLeftClose } from "lucide-react";
 
 export interface ChatMessage {
   id: string;
@@ -51,7 +52,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   if (collapsed) {
     return (
-      <div className="w-10 h-full border-l border-[var(--border)] flex flex-col items-center py-4 bg-[var(--muted)] dark:bg-gray-800">
+      <div className="w-10 h-full border-l border-[var(--border)] flex flex-col items-center py-4 bg-[var(--muted)]">
         <Button
           variant="ghost"
           size="sm"
@@ -59,7 +60,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           className="mb-4"
           title="展开对话"
         >
-          <span className="text-lg">💬</span>
+          <MessageCircle size={18} />
         </Button>
         <div className="flex flex-col gap-4">
           <Button
@@ -71,7 +72,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             }}
             title="章节对话"
           >
-            📖
+            <BookOpen size={18} />
           </Button>
           <Button
             variant={activeTab === "team" ? "secondary" : "ghost"}
@@ -82,7 +83,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             }}
             title="团队对话"
           >
-            👥
+            <Users size={18} />
           </Button>
         </div>
       </div>
@@ -90,32 +91,34 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   }
 
   return (
-    <div className="w-80 h-full border-l border-[var(--border)] flex flex-col bg-[var(--muted)] dark:bg-gray-800">
+    <div className="w-80 h-full border-l border-[var(--border)] flex flex-col bg-[var(--muted)]">
       <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border)]">
         <div className="flex">
           <button
             onClick={() => setActiveTab("chapter")}
-            className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
+            className={`px-3 py-1.5 text-sm rounded-md transition-colors flex items-center gap-1.5 ${
               activeTab === "chapter"
-                ? "bg-white dark:bg-gray-700 shadow-sm"
-                : "text-[var(--muted-foreground)] hover:text-gray-900 dark:hover:text-gray-200"
+                ? "bg-[var(--card)] shadow-sm text-[var(--foreground)]"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             }`}
           >
-            📖 章节对话
+            <BookOpen size={14} />
+            章节对话
           </button>
           <button
             onClick={() => setActiveTab("team")}
-            className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
+            className={`px-3 py-1.5 text-sm rounded-md transition-colors flex items-center gap-1.5 ${
               activeTab === "team"
-                ? "bg-white dark:bg-gray-700 shadow-sm"
-                : "text-[var(--muted-foreground)] hover:text-gray-900 dark:hover:text-gray-200"
+                ? "bg-[var(--card)] shadow-sm text-[var(--foreground)]"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             }`}
           >
-            👥 团队对话
+            <Users size={14} />
+            团队对话
           </button>
         </div>
-        <Button variant="ghost" size="sm" onClick={onToggleCollapse}>
-          ›
+        <Button variant="ghost" size="sm" onClick={onToggleCollapse} title="收起对话">
+          <PanelLeftClose size={16} />
         </Button>
       </div>
 

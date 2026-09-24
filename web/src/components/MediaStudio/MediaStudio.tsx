@@ -39,7 +39,7 @@ function splitList(text: string): string[] {
 const inputCls =
   "w-full rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 transition " +
   "border-[var(--border)] bg-[var(--card)] " +
-  "text-gray-900 dark:text-gray-100 focus:ring-[var(--ring)]";
+  "text-[var(--foreground)] focus:ring-[var(--ring)]";
 const labelCls = "block text-xs font-medium mb-1 text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]";
 
 export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClose }) => {
@@ -176,12 +176,12 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
       >
         {/* 头部 */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border)]">
-          <div className="flex items-center gap-2 font-semibold text-gray-900 dark:text-gray-100">
+          <div className="flex items-center gap-2 font-semibold text-[var(--foreground)]">
             <Clapperboard size={18} style={{ color: "var(--primary)" }} />
             媒体生成
             <span className="text-xs font-normal text-[var(--muted-foreground)]">Agnes</span>
           </div>
-          <button onClick={onClose} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700">
+          <button onClick={onClose} className="p-1 rounded hover:bg-[var(--muted)]">
             <X size={18} className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]" />
           </button>
         </div>
@@ -194,7 +194,7 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
               onClick={() => setTab(t)}
               className={`px-3 py-1.5 text-sm rounded-t-md ${
                 tab === t
-                  ? "bg-[var(--muted)] dark:bg-gray-800 text-gray-900 dark:text-gray-100 font-medium border-b-2 border-[var(--primary)]"
+                  ? "bg-[var(--muted)] text-[var(--foreground)] font-medium border-b-2 border-[var(--primary)]"
                   : "text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]"
               }`}
             >

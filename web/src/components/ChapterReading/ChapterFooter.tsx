@@ -59,7 +59,7 @@ export function ChapterFooter({
         <button
           onClick={onPrev}
           disabled={!hasPrev}
-          className="p-2 text-[var(--muted-foreground)] hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
+          className="p-2 text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
           title="上一章"
         >
           <ChevronLeft size={18} />
@@ -67,7 +67,7 @@ export function ChapterFooter({
         <button
           onClick={onNext}
           disabled={!hasNext}
-          className="p-2 text-[var(--muted-foreground)] hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
+          className="p-2 text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
           title="下一章"
         >
           <ChevronRight size={18} />

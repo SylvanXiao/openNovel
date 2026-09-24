@@ -43,7 +43,7 @@ export const TeamChatTab: React.FC<TeamChatTabProps> = ({
       case "editor":
         return "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300";
       case "ai":
-        return "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-blue-700 dark:text-blue-300";
+        return "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)]";
       default:
         return "bg-[var(--muted)] text-[var(--foreground)]";
     }
@@ -71,8 +71,8 @@ export const TeamChatTab: React.FC<TeamChatTabProps> = ({
                   message.type === "user"
                     ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
                     : message.type === "system"
-                    ? "bg-[var(--muted)] text-gray-600 dark:text-[var(--muted-foreground)] text-xs"
-                    : "bg-white dark:bg-gray-700 shadow-sm"
+                    ? "bg-[var(--muted)] text-[var(--muted-foreground)] text-xs"
+                    : "bg-[var(--card)] shadow-sm"
                 }`}
               >
                 {message.role && (
@@ -98,7 +98,7 @@ export const TeamChatTab: React.FC<TeamChatTabProps> = ({
         )}
         {loading && (
           <div className="flex justify-start">
-            <div className="bg-white dark:bg-gray-700 rounded-lg px-3 py-2 shadow-sm">
+            <div className="bg-[var(--card)] rounded-lg px-3 py-2 shadow-sm">
               <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
                 <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
                 <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
@@ -118,7 +118,7 @@ export const TeamChatTab: React.FC<TeamChatTabProps> = ({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="输入团队消息... (Enter发送, Shift+Enter换行)"
-            className="flex-1 resize-none rounded-md border border-[var(--border)] bg-white dark:bg-gray-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+            className="flex-1 resize-none rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
             rows={2}
           />
           <Button onClick={handleSend} disabled={!input.trim() || loading}>

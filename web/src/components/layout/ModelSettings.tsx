@@ -530,7 +530,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                         key={agent.id}
                         onClick={() => setSelectedAgentId(agent.id)}
                         className={`w-full flex items-center gap-2 p-2 rounded-lg mb-1 transition-colors text-left ${
-                          isSelected ? 'bg-blue-50 dark:bg-blue-900/30' : 'hover:bg-[var(--muted)]'
+                          isSelected ? 'bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]' : 'hover:bg-[var(--muted)]'
                         }`}
                         style={{ 
                           borderLeft: isSelected ? `3px solid ${agent.color}` : '3px solid transparent',
@@ -635,14 +635,14 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                     {/* 当前选中的供应商 */}
                     <button
                       onClick={() => setShowProviderList(!showProviderList)}
-                      className="w-full p-3 rounded-lg border flex items-center justify-between hover:border-blue-400 transition-colors"
+                      className="w-full p-3 rounded-lg border flex items-center justify-between hover:border-[var(--ring)] transition-colors"
                       style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}
                     >
                       <div className="flex items-center gap-2">
                         {getProviderIcon(currentProvider)}
                         <span style={{ color: 'var(--foreground)' }}>{currentProvider.name}</span>
                         {currentProvider.region === 'china' ? (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)] dark:text-blue-400">国内</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)] text-[var(--primary)]">国内</span>
                         ) : (
                           <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--muted)] text-[var(--muted-foreground)]">国外</span>
                         )}

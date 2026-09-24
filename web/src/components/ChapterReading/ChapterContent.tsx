@@ -153,7 +153,7 @@ export function ChapterContent({
                     {annotation.onIgnore && (
                       <button
                         onClick={annotation.onIgnore}
-                        className="px-2 py-1 text-xs bg-[var(--muted)] text-gray-600 dark:text-[var(--muted-foreground)] rounded hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
+                        className="px-2 py-1 text-xs bg-[var(--muted)] text-[var(--muted-foreground)] rounded hover:bg-[var(--muted)] transition-colors"
                       >
                         忽略
                       </button>

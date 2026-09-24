@@ -222,7 +222,7 @@ export function ChapterReadingModal({
           onClick={(e) => e.stopPropagation()}
         >
           {/* 头部 */}
-          <div className="flex items-center justify-between px-6 py-4 border-b dark:border-gray-700">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)]">
             <div className="flex items-center gap-3">
               <FileText size={20} className="text-[var(--primary)]" />
               <h2 className="text-lg font-semibold">
@@ -247,7 +247,7 @@ export function ChapterReadingModal({
 
           {/* 状态栏 */}
           {currentChapter && (
-            <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)] dark:bg-gray-800/50 text-sm">
+            <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)] text-sm">
               {currentChapter.word_count > 0 && (
                 <span className="flex items-center gap-1">
                   <FileText size={14} />
@@ -305,31 +305,31 @@ export function ChapterReadingModal({
           </div>
 
           {/* 底部工具栏 */}
-          <div className="flex items-center justify-between px-6 py-4 border-t dark:border-gray-700 bg-[var(--muted)] dark:bg-gray-800/50">
+          <div className="flex items-center justify-between px-6 py-4 border-t border-[var(--border)] bg-[var(--muted)]">
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setShowVersionHistory(true)}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-[var(--muted)] transition-colors"
               >
                 <Clock size={14} />
                 版本历史
               </button>
               <button
                 onClick={() => onOpenReview?.()}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-[var(--muted)] transition-colors"
               >
                 <Eye size={14} />
                 查看审核
               </button>
               <button
                 onClick={() => onOpenTruth?.()}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-[var(--muted)] transition-colors"
               >
                 <Brain size={14} />
                 查看真相
               </button>
               <button
-                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-[var(--muted)] transition-colors"
               >
                 <Download size={14} />
                 导出
@@ -420,13 +420,13 @@ export function ChapterReadingModal({
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 20 }}
-                className="border-t dark:border-gray-700 bg-[var(--muted)] dark:bg-gray-800/50 p-4"
+                className="border-t border-[var(--border)] bg-[var(--muted)] p-4"
               >
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-medium text-sm">对话修改</h3>
                   <button
                     onClick={() => setShowModifyPanel(false)}
-                    className="text-[var(--muted-foreground)] hover:text-gray-700 dark:hover:text-[var(--muted-foreground)] text-sm"
+                    className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-sm"
                   >
                     关闭
                   </button>
@@ -436,7 +436,7 @@ export function ChapterReadingModal({
                   onChange={(e) => setModifyInstruction(e.target.value)}
                   placeholder="请输入修改要求，例如：把本章打斗场景写得更紧张一些，增加主角的心理描写..."
                   rows={3}
-                  className="w-full p-3 text-sm rounded-lg border dark:border-gray-700 bg-[var(--card)] focus:outline-none focus:ring-2 focus:ring-purple-500 resize-y"
+                  className="w-full p-3 text-sm rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)] resize-y"
                 />
                 {modifyError && (
                   <p className="mt-1 text-sm text-red-500">{modifyError}</p>
@@ -444,14 +444,14 @@ export function ChapterReadingModal({
                 <div className="mt-2 flex justify-end gap-2">
                   <button
                     onClick={() => setShowModifyPanel(false)}
-                    className="px-3 py-1.5 text-sm rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                    className="px-3 py-1.5 text-sm rounded-lg hover:bg-[var(--muted)] transition-colors"
                   >
                     取消
                   </button>
                   <button
                     onClick={handleSubmitModify}
                     disabled={isModifying || !modifyInstruction.trim()}
-                    className="flex items-center gap-1 px-4 py-1.5 text-sm bg-purple-500 text-white hover:bg-purple-600 disabled:bg-purple-300 rounded-lg transition-colors"
+                    className="flex items-center gap-1 px-4 py-1.5 text-sm bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-40 rounded-lg transition-colors"
                   >
                     {isModifying ? (
                       <>

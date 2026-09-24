@@ -154,7 +154,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
               onClick={() => onModeChange?.("side-by-side")}
               className={`px-2 py-1 text-xs rounded flex items-center gap-1 ${
                 mode === "side-by-side"
-                  ? "bg-white dark:bg-gray-700 shadow"
+                  ? "bg-[var(--card)] shadow"
                   : ""
               }`}
             >
@@ -165,7 +165,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
               onClick={() => onModeChange?.("inline")}
               className={`px-2 py-1 text-xs rounded flex items-center gap-1 ${
                 mode === "inline"
-                  ? "bg-white dark:bg-gray-700 shadow"
+                  ? "bg-[var(--card)] shadow"
                   : ""
               }`}
             >
@@ -176,7 +176,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
           {onClose && (
             <button
               onClick={onClose}
-              className="px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+              className="px-2 py-1 text-sm hover:bg-[var(--muted)] rounded"
             >
               关闭
             </button>

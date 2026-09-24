@@ -986,7 +986,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
         </button>
       </div>
 
-      <div className="p-4 rounded-lg bg-[var(--muted)] dark:bg-gray-800 mb-4">
+      <div className="p-4 rounded-lg bg-[var(--muted)] mb-4">
         <div className="text-center">
           <span className={`text-5xl font-bold ${getScoreColor(review.score)}`}>
             {review.score}
@@ -1014,7 +1014,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
           </div>
         </div>
         {review.summary && (
-          <p className="mt-4 text-sm text-gray-600 dark:text-[var(--muted-foreground)]">
+          <p className="mt-4 text-sm text-[var(--muted-foreground)]">
             {review.summary}
           </p>
         )}
@@ -1038,7 +1038,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
               <span className="text-xs text-[var(--muted-foreground)]">{issue.category}</span>
             </div>
             <p className="text-sm font-medium mb-1">{issue.location}</p>
-            <p className="text-xs text-gray-600 dark:text-[var(--muted-foreground)] mb-2">{issue.reason}</p>
+            <p className="text-xs text-[var(--muted-foreground)] mb-2">{issue.reason}</p>
 
             {issue.original && issue.suggested && (
               <div className="grid grid-cols-2 gap-2 text-xs">

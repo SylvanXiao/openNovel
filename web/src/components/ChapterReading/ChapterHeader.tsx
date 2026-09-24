@@ -11,7 +11,7 @@ export function ChapterHeader({ chapter }: ChapterHeaderProps) {
   const statusInfo = CHAPTER_STATUS_LABELS[chapter.status] || CHAPTER_STATUS_LABELS.draft;
 
   return (
-    <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)] dark:bg-gray-800/50 border-b dark:border-gray-700">
+    <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)]/50 border-b dark:border-gray-700">
       {/* 状态标签 */}
       <div className="flex items-center gap-2">
         {chapter.status === 'draft' && (

@@ -98,7 +98,7 @@ export const ReviewReport: React.FC<ReviewReportProps> = ({
           <button
             onClick={onIgnoreAll}
             disabled={loading || issues.length === 0}
-            className="px-3 py-1.5 text-sm rounded-md bg-[var(--muted)] hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 text-sm rounded-md bg-[var(--muted)] hover:bg-[var(--muted)] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             全部忽略
           </button>
@@ -164,7 +164,7 @@ export const ReviewReport: React.FC<ReviewReportProps> = ({
                     <button
                       onClick={() => onIgnoreIssue?.(issue)}
                       disabled={loading}
-                      className="px-2 py-1 text-xs rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+                      className="px-2 py-1 text-xs rounded hover:bg-[var(--muted)] disabled:opacity-50"
                     >
                       忽略
                     </button>
@@ -184,7 +184,7 @@ export const ReviewReport: React.FC<ReviewReportProps> = ({
                 </p>
 
                 {issue.original && issue.suggested && (
-                  <div className="mt-3 p-3 bg-[var(--muted)] dark:bg-gray-800 rounded text-xs">
+                  <div className="mt-3 p-3 bg-[var(--muted)] rounded text-xs">
                     <div className="mb-2">
                       <span className="text-[var(--muted-foreground)]">原文:</span>
                       <pre className="mt-1 p-2 bg-red-50 dark:bg-red-900/20 rounded text-red-700 dark:text-red-300 whitespace-pre-wrap">

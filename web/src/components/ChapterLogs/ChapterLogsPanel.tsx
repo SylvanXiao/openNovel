@@ -77,7 +77,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
       manual_edit: {
         label: "手动编辑",
         icon: <FileText size={14} />,
-        color: "text-gray-600 bg-[var(--muted)] dark:bg-gray-800",
+        color: "text-gray-600 bg-[var(--muted)]",
       },
       ignore_suggestion: {
         label: "忽略建议",
@@ -113,7 +113,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
     return (
       <div className="flex items-center justify-center h-32">
         <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
-          <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+          <div className="w-4 h-4 border-2 border-[var(--border)] border-t-[var(--muted-foreground)] rounded-full animate-spin" />
           加载中...
         </div>
       </div>
@@ -136,13 +136,13 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
         </button>
       </div>
 
-      <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 bg-[var(--muted)] dark:bg-gray-800/50">
+      <div className="px-4 py-2 border-b border-[var(--border)] bg-[var(--muted)]/50">
         <div className="flex items-center gap-2 text-xs">
           <Filter size={12} className="text-[var(--muted-foreground)]" />
           <select
             value={filter.action || ""}
             onChange={(e) => handleFilterChange("action", e.target.value)}
-            className="px-2 py-1 rounded border bg-white dark:bg-gray-700"
+            className="px-2 py-1 rounded border bg-[var(--card)]"
           >
             <option value="">全部操作</option>
             {uniqueActions.map((action) => (
@@ -154,7 +154,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
           <select
             value={filter.user || ""}
             onChange={(e) => handleFilterChange("user", e.target.value)}
-            className="px-2 py-1 rounded border bg-white dark:bg-gray-700"
+            className="px-2 py-1 rounded border bg-[var(--card)]"
           >
             <option value="">全部用户</option>
             {uniqueUsers.map((user) => (
@@ -225,11 +225,11 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
                     >
                       <div className="space-y-2">
                         <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 bg-[var(--muted)] dark:bg-gray-800 rounded">
+                          <div className="p-2 bg-[var(--muted)] rounded">
                             <div className="text-[var(--muted-foreground)] mb-1">时间</div>
                             <div>{formatDate(log.timestamp)}</div>
                           </div>
-                          <div className="p-2 bg-[var(--muted)] dark:bg-gray-800 rounded">
+                          <div className="p-2 bg-[var(--muted)] rounded">
                             <div className="text-[var(--muted-foreground)] mb-1">操作者</div>
                             <div>{log.user}</div>
                           </div>

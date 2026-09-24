@@ -286,7 +286,6 @@ export default function WorkspacePage() {
               fromAgent: m.role || (m.type === 'user' ? '用户' : 'AI助手'),
               content: m.content || '',
               timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
-              chapterId: m.chapter_id || '',
             });
           });
           return;

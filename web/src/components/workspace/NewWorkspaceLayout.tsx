@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square } from "lucide-react";
+import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -33,12 +33,10 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   onChapterReview,
   onApplySuggestion,
 }) => {
-  const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState<boolean>(() => typeof window !== "undefined" && window.innerWidth < 1280);
   const [activeTab, setActiveTab] = useState<RightTab>("chapter");
-  const [leftWidth, setLeftWidth] = useState(240);
   const [rightWidth, setRightWidth] = useState(320);
-  const [dragging, setDragging] = useState<"left" | "right" | null>(null);
+  const [dragging, setDragging] = useState<"right" | null>(null);
 
   const [selectedChapter, setSelectedChapter] = useState<WorkspaceChapter | null>(null);
   const [chatInput, setChatInput] = useState("");
@@ -415,18 +413,14 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [projectId, chapters, onChapterSelect, loadChapterContent]);
 
-  const handleMouseDown = useCallback((side: "left" | "right") => (e: React.MouseEvent) => {
+  const handleMouseDown = useCallback((side: "right") => (e: React.MouseEvent) => {
     e.preventDefault();
     setDragging(side);
   }, []);
 
   const handleMouseMove = useCallback((e: MouseEvent) => {
     if (!dragging) return;
-    if (dragging === "left") {
-      setLeftWidth(Math.max(160, Math.min(480, e.clientX)));
-    } else {
-      setRightWidth(Math.max(200, Math.min(600, window.innerWidth - e.clientX)));
-    }
+    setRightWidth(Math.max(200, Math.min(600, window.innerWidth - e.clientX)));
   }, [dragging]);
 
   const handleMouseUp = useCallback(() => {
@@ -437,7 +431,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     if (dragging) {
       window.addEventListener("mousemove", handleMouseMove);
       window.addEventListener("mouseup", handleMouseUp);
-      document.body.style.cursor = dragging === "left" ? "col-resize" : "col-resize";
+      document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
       return () => {
         window.removeEventListener("mousemove", handleMouseMove);
@@ -450,54 +444,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
   return (
     <div className="flex h-full">
-      <aside
-        className="border-r flex flex-col flex-shrink-0"
-        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)", width: leftSidebarCollapsed ? 48 : leftWidth }}
-      >
-        <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
-          {!leftSidebarCollapsed && <span className="font-medium text-sm">章节列表</span>}
-          <button
-            onClick={() => setLeftSidebarCollapsed(!leftSidebarCollapsed)}
-            className="p-1 rounded hover:bg-[var(--muted)]"
-          >
-            {leftSidebarCollapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
-          </button>
-        </div>
-
-        {!leftSidebarCollapsed && (
-          <div className="flex-1 overflow-y-auto">
-            {chapters.length === 0 ? (
-              <div className="p-4 text-center text-sm text-[var(--muted-foreground)]">暂无章节</div>
-            ) : (
-              <div className="p-2 space-y-1">
-                {chapters.map((chapter) => (
-                  <button
-                    key={`${chapter.volume}-${chapter.chapter}`}
-                    onClick={() => handleChapterClick(chapter)}
-                    className={`w-full p-2 rounded-lg text-left text-sm transition-colors ${
-                      selectedChapter?.volume === chapter.volume && selectedChapter?.chapter === chapter.chapter
-                        ? "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]"
-                        : "hover:bg-[var(--muted)]"
-                    }`}
-                  >
-                    <div className="font-medium">
-                      第{chapter.chapter}章 {chapter.title}
-                    </div>
-                    <div className="text-xs opacity-60 mt-0.5">
-                      {chapter.word_count.toLocaleString()}字
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </aside>
-
-      <div
-        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-[var(--ring)] active:bg-[var(--ring)] transition-colors"
-        onMouseDown={handleMouseDown("left")}
-      />
+      {/* 章节列表已并入左侧目录栏（Sidebar） */}
 
       <main className="flex-1 flex flex-col overflow-hidden" style={{ minWidth: 400 }}>
         <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>

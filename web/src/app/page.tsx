@@ -11,6 +11,9 @@ const AGENTS = [
   { icon: BookOpen, name: '情策', role: '剧情策划师', color: '#a87a3e' },
   { icon: UserRound, name: '人设', role: '角色设计师', color: '#7a4a21' },
   { icon: PenLine, name: '笔墨', role: '主笔作家', color: '#5b6d8f' },
+];
+
+const ADVISORS = [
   { icon: ClipboardCheck, name: '校审', role: '编辑校对', color: '#6b7f52' },
   { icon: FlaskConical, name: '科渊', role: '科学顾问', color: '#8a5a9e' },
   { icon: ScrollText, name: '史料', role: '历史顾问', color: '#9e5a5a' },
@@ -110,8 +113,8 @@ export default function HomePage() {
       <section className="py-16 px-5" style={{ backgroundColor: 'var(--card)' }}>
         <div className="max-w-6xl mx-auto">
           <h2 className="text-3xl font-semibold text-center mb-3" style={{ fontFamily: 'var(--font-serif)' }}>专业创作团队</h2>
-          <p className="text-center text-sm mb-12" style={{ color: 'var(--muted-foreground)' }}>每位专家负责一个创作维度，协同产出完整作品</p>
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
+          <p className="text-center text-sm mb-8" style={{ color: 'var(--muted-foreground)' }}>每位专家负责一个创作维度，协同产出完整作品</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {AGENTS.map((agent, i) => (
               <div 
                 key={i} 
@@ -121,6 +124,21 @@ export default function HomePage() {
                   <agent.icon size={22} />
                 </div>
                 <div className="font-medium">{agent.name}</div>
+                <div className="text-xs mt-1" style={{ color: 'var(--muted-foreground)' }}>{agent.role}</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-center text-xs mt-8 mb-4" style={{ color: 'var(--muted-foreground)' }}>—— 支撑顾问 ——</div>
+          <div className="grid grid-cols-3 gap-4">
+            {ADVISORS.map((agent, i) => (
+              <div 
+                key={i} 
+                className="paper-card p-5 text-center group transition-transform hover:-translate-y-1"
+              >
+                <div className="w-11 h-11 mx-auto rounded-xl flex items-center justify-center mb-3" style={{ backgroundColor: 'color-mix(in_srgb, var(--accent) 14%, transparent)', color: 'var(--accent)' }}>
+                  <agent.icon size={20} />
+                </div>
+                <div className="font-medium text-sm">{agent.name}</div>
                 <div className="text-xs mt-1" style={{ color: 'var(--muted-foreground)' }}>{agent.role}</div>
               </div>
             ))}

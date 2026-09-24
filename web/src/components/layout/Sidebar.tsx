@@ -242,9 +242,9 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
   return (
     <>
       <motion.div 
-        className="w-64 h-full border-r flex flex-col"
+        className="w-56 h-full border-r flex flex-col"
         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
-        initial={{ width: 256 }}
+        initial={{ width: 224 }}
       >
         {/* 项目头部 */}
         <div 

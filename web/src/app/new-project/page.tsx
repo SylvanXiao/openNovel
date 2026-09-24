@@ -51,7 +51,7 @@ export default function NewProjectPage() {
   
   // 步骤状态
   const [step, setStep] = useState(1);
-  const totalSteps = 7;
+  const totalSteps = 3;
   
   // 模式选择
   const [mode, setMode] = useState<'quick' | 'auto' | 'inspiration' | null>(null);
@@ -290,37 +290,43 @@ export default function NewProjectPage() {
       fetchAiIdeas();
     }
     // 只有在没有加载过书名建议时才加载
-    if (step === 6 && bookNameSuggestions.length === 0) {
+    if (step === 3 && bookNameSuggestions.length === 0 && mode !== 'quick') {
       fetchBookNameSuggestions();
     }
   }, [step, mode]);
 
   // 选择书名后检查唯一性
   useEffect(() => {
-    if (selectedBookName && step === 6) {
+    if (selectedBookName && step === 3 && mode !== 'quick') {
       checkBookNameUniqueness(selectedBookName);
     }
   }, [selectedBookName]);
 
   // 渲染步骤指示器
   const renderStepIndicator = () => (
-    <div className="flex items-center justify-center gap-2 mb-8">
+    <div className="flex items-center justify-center gap-3 mb-8">
       {Array.from({ length: totalSteps }, (_, i) => i + 1).map((s) => (
-        <div key={s} className="flex items-center">
-          <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
-              s === step
-                ? 'bg-[var(--primary)] text-[var(--primary-foreground)] scale-110'
-                : s < step
-                ? 'bg-green-500 text-white'
-                : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
-            }`}
-          >
-            {s < step ? <Check size={16} /> : s}
+        <div key={s} className="flex flex-col items-center">
+          <div className="flex items-center">
+            <div
+              className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
+                s === step
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)] scale-110 shadow-md'
+                  : s < step
+                  ? 'bg-green-500 text-white'
+                  : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+              }`}
+            >
+              {s < step ? <Check size={16} /> : s}
+            </div>
+            {s < totalSteps && (
+              <div className={`w-14 h-0.5 ${s < step ? 'bg-green-500' : 'bg-[var(--muted)]'}`} />
+            )}
           </div>
-          {s < totalSteps && (
-            <div className={`w-6 h-0.5 mx-1 ${s < step ? 'bg-green-500' : 'bg-[var(--muted)]'}`} />
-          )}
+          <span className={`text-[11px] mt-1.5 ${s === step ? 'font-medium' : 'opacity-60'}`}
+            style={{ color: s === step ? 'var(--primary)' : 'var(--muted-foreground)' }}>
+            {['创意', '设定', '确认'][s - 1]}
+          </span>
         </div>
       ))}
     </div>
@@ -351,7 +357,7 @@ export default function NewProjectPage() {
           const randomIdea = quickIdeas[Math.floor(Math.random() * quickIdeas.length)];
           setUserIdea(randomIdea);
           setSelectedBookName(`《${formData.protagonist_name}传奇》`);
-          setStep(7); // 直接跳到最后确认步骤
+          setStep(3); // 直接跳到确认步骤
         }}
         className="w-full p-6 rounded-xl border-2 text-left transition-all hover:scale-[1.02] bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] text-white"
       >
@@ -558,28 +564,6 @@ export default function NewProjectPage() {
         </>
       )}
       
-      <div className="flex gap-4 pt-4">
-        <button
-          onClick={() => setStep(1)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          上一步
-        </button>
-        <button
-          onClick={() => {
-            // 自动填充类型
-            if (mode === 'auto' && selectedIdea) {
-              setFormData(prev => ({ ...prev, genre: selectedIdea.genre }));
-            }
-            setStep(3);
-          }}
-          disabled={mode === 'auto' ? !selectedIdea : !userIdea.trim()}
-          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90"
-        >
-          下一步
-        </button>
-      </div>
     </motion.div>
   );
 
@@ -672,21 +656,6 @@ export default function NewProjectPage() {
         <p className="text-xs opacity-60 mt-1">最小值：{DEFAULTS.chapterWordsMin.toLocaleString()}字</p>
       </div>
       
-      <div className="flex gap-4 pt-4">
-        <button
-          onClick={() => setStep(2)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          上一步
-        </button>
-        <button
-          onClick={() => setStep(4)}
-          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90"
-        >
-          下一步
-        </button>
-      </div>
     </motion.div>
   );
 
@@ -742,21 +711,6 @@ export default function NewProjectPage() {
         />
       </div>
       
-      <div className="flex gap-4 pt-4">
-        <button
-          onClick={() => setStep(3)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          上一步
-        </button>
-        <button
-          onClick={() => setStep(5)}
-          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90"
-        >
-          下一步
-        </button>
-      </div>
     </motion.div>
   );
 
@@ -944,22 +898,6 @@ export default function NewProjectPage() {
         </>
       )}
       
-      <div className="flex gap-4 pt-4">
-        <button
-          onClick={() => setStep(5)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          上一步
-        </button>
-        <button
-          onClick={() => setStep(7)}
-          disabled={!selectedBookName && !customBookName}
-          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90"
-        >
-          下一步
-        </button>
-      </div>
     </motion.div>
   );
 
@@ -1018,42 +956,76 @@ export default function NewProjectPage() {
         </div>
       )}
       
-      <div className="flex gap-4 pt-4">
-        <button
-          onClick={() => setStep(6)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          上一步
-        </button>
-        <button
-          onClick={handleCreateProject}
-          disabled={isLoading}
-          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90 flex items-center justify-center gap-2"
-        >
-          {isLoading ? (
-            <>
-              <Loader2 size={20} className="animate-spin" />
-              创建中...
-            </>
-          ) : (
-            '创建项目'
-          )}
-        </button>
-      </div>
     </motion.div>
   );
 
   // 渲染当前步骤
   const renderCurrentStep = () => {
     switch (step) {
-      case 1: return renderStep1();
-      case 2: return renderStep2();
-      case 3: return renderStep3();
-      case 4: return renderStep4();
-      case 5: return renderStep5();
-      case 6: return renderStep6();
-      case 7: return renderStep7();
+      case 1:
+        return renderStep1();
+      case 2:
+        return (
+          <motion.div
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="space-y-10"
+          >
+            {renderStep2()}
+            <div className="border-t pt-2" style={{ borderColor: 'var(--border)' }} />
+            {renderStep3()}
+            {renderStep4()}
+            <div className="flex gap-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+              <button
+                onClick={() => setStep(1)}
+                className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                上一步
+              </button>
+              <button
+                onClick={() => setStep(3)}
+                className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90"
+              >
+                下一步
+              </button>
+            </div>
+          </motion.div>
+        );
+      case 3:
+        return (
+          <motion.div
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="space-y-10"
+          >
+            {renderStep6()}
+            {renderStep7()}
+            <div className="flex gap-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+              <button
+                onClick={() => setStep(2)}
+                className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                上一步
+              </button>
+              <button
+                onClick={handleCreateProject}
+                disabled={isLoading}
+                className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90 flex items-center justify-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 size={20} className="animate-spin" />
+                    创建中...
+                  </>
+                ) : (
+                  '创建项目'
+                )}
+              </button>
+            </div>
+          </motion.div>
+        );
       default: return null;
     }
   };

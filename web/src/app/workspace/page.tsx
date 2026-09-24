@@ -350,9 +350,16 @@ export default function WorkspacePage() {
       return;
     }
     
-    // 如果有项目但没有当前项目，自动加载第一个项目的详情
+    // 如果有项目但没有当前项目，优先加载上次编辑的项目（「继续创作」记忆化）
     if (projects.length > 0 && !currentProject) {
-      loadProject(projects[0].project_id);
+      let targetProjectId = projects[0].project_id;
+      try {
+        const savedProjectId = localStorage.getItem('opennovel-selected-project');
+        if (savedProjectId && projects.some(p => p.project_id === savedProjectId)) {
+          targetProjectId = savedProjectId;
+        }
+      } catch (e) { /* 忽略存储失败 */ }
+      loadProject(targetProjectId);
       projectLoadedRef.current = true;
       return;
     }
@@ -3433,6 +3440,9 @@ export default function WorkspacePage() {
 
   // 选择项目
   const handleSelectProject = async (project: Project) => {
+    try {
+      localStorage.setItem('opennovel-selected-project', project.project_id);
+    } catch (e) { /* 忽略存储失败 */ }
     await loadProject(project.project_id);
     setInitState('ready');
     addMessage({

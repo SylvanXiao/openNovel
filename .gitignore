@@ -40,8 +40,8 @@ out/
 Thumbs.db
 
 # Project specific
-projects/
-data/
+/projects/
+/data/
 
 # Test screenshots
 *.jpg

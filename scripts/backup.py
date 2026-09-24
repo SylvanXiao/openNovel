@@ -16,6 +16,7 @@ OpenNovel 数据备份脚本
 """
 import argparse
 import os
+import sqlite3
 import zipfile
 from datetime import datetime
 
@@ -30,8 +31,29 @@ def _iter_backup_files(out_dir):
             yield os.path.join(out_dir, f)
 
 
-def backup(project_root, out_dir, keep=10):
+def _checkpoint_sqlite(project_root):
+    """对 data/opennovel.db 执行 WAL checkpoint(TRUNCATE)，确保主库自洽后再打包。
+
+    失败（如库被其他连接占用/不存在）仅告警，不阻断备份。
+    """
+    db = os.path.join(project_root, "data", "opennovel.db")
+    if not os.path.exists(db):
+        return
+    try:
+        con = sqlite3.connect(db, timeout=5)
+        try:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            con.close()
+        print("SQLite WAL checkpoint 完成: data/opennovel.db")
+    except Exception as e:
+        print(f"警告: WAL checkpoint 失败（不影响文件级备份）: {e}")
+
+
+def backup(project_root, out_dir, keep=10, checkpoint=True):
     """打包 data/ 与 projects/ 到 out_dir，轮转保留最近 keep 份。"""
+    if checkpoint:
+        _checkpoint_sqlite(project_root)
     os.makedirs(out_dir, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest = os.path.join(out_dir, f"{BACKUP_PREFIX}{stamp}.zip")
@@ -76,5 +98,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="OpenNovel 数据备份（data + projects）")
     ap.add_argument("-o", "--output", default=DEFAULT_OUT, help=f"输出目录（默认 {DEFAULT_OUT}）")
     ap.add_argument("--keep", type=int, default=10, help="保留最近备份份数（默认 10）")
+    ap.add_argument("--no-checkpoint", action="store_true", help="跳过 SQLite WAL checkpoint")
     args = ap.parse_args()
-    backup(ROOT, args.output, args.keep)
+    backup(ROOT, args.output, args.keep, checkpoint=not args.no_checkpoint)

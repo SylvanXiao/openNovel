@@ -262,6 +262,45 @@ app.include_router(extras_router)
 
 _maybe_backup_on_start()
 
+
+def _start_backup_scheduler() -> None:
+    """每日定时备份：daemon 线程按 BACKUP_HOUR（默认 03:00）循环调度。
+
+    BACKUP_ENABLED=0 可关闭；失败仅告警，不影响服务。
+    """
+    import threading
+    import time as _time
+    from datetime import datetime, timedelta
+
+    if os.getenv("BACKUP_ENABLED", "").lower() in ("0", "false", "no"):
+        return
+    try:
+        hour = int(os.getenv("BACKUP_HOUR", "3"))
+    except ValueError:
+        hour = 3
+    keep = int(os.getenv("BACKUP_KEEP", "10"))
+
+    def _loop() -> None:
+        while True:
+            now = datetime.now()
+            nxt = now.replace(hour=hour, minute=0, second=5, microsecond=0)
+            if nxt <= now:
+                nxt += timedelta(days=1)
+            _time.sleep(max(1, (nxt - now).total_seconds()))
+            try:
+                from scripts.backup import backup
+                root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+                backup(root, os.path.join(os.path.expanduser("~"), ".opennovel", "backups"), keep=keep)
+                logger.info("定时备份完成（每日 %02d:00）", hour)
+            except Exception as _e:
+                logger.warning("定时备份失败: %s", _e)
+
+    threading.Thread(target=_loop, daemon=True, name="backup-scheduler").start()
+    logger.info("定时备份已启用：每日 %02d:00，保留 %d 份（BACKUP_ENABLED=0 可关闭）", hour, keep)
+
+
+_start_backup_scheduler()
+
 if __name__ == "__main__":
     import uvicorn
     from src.config import API_HOST, API_PORT

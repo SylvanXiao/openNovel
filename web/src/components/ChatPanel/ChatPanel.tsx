@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ChapterChatTab } from "./ChapterChatTab";
 import { TeamChatTab } from "./TeamChatTab";
-import { MessageCircle, BookOpen, Users, PanelLeftClose } from "lucide-react";
+import { MessageCircle, BookOpen, Users, PanelLeft } from "lucide-react";
 
 export interface ChatMessage {
   id: string;
@@ -118,7 +118,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
         </div>
         <Button variant="ghost" size="sm" onClick={onToggleCollapse} title="收起对话">
-          <PanelLeftClose size={16} />
+          <PanelLeft size={16} />
         </Button>
       </div>
 

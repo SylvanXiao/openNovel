@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2 } from "lucide-react";
+import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -43,6 +43,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [selectedChapter, setSelectedChapter] = useState<WorkspaceChapter | null>(null);
   const [chatInput, setChatInput] = useState("");
   const [teamInput, setTeamInput] = useState("");
+  const [teamMessagesLocal, setTeamMessagesLocal] = useState<ChatMessage[]>([]);
   const [currentReview, setCurrentReview] = useState<ReviewData | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
@@ -60,6 +61,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [quotes, setQuotes] = useState<any[]>([]);
   const [quotesLoading, setQuotesLoading] = useState(false);
   const [quoteMsg, setQuoteMsg] = useState<string | null>(null);
+  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [dashboard, setDashboard] = useState<any>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [ttsPlaying, setTtsPlaying] = useState(false);
+  const [ttsRole, setTtsRole] = useState<"narration" | "male" | "female">("narration");
 
   const {
     chapterContent,
@@ -79,6 +85,22 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       /* 忽略存储失败 */
     }
   }, [onChapterSelect, loadChapterContent, projectId]);
+
+  // 初始加载团队对话（多设备同步）
+  useEffect(() => {
+    if (!projectId) return;
+    api.getChats(projectId, "team").then((res) => {
+      if (res.success && res.messages && res.messages.length > 0) {
+        setTeamMessagesLocal(res.messages.map((m: any) => ({
+          id: m.id || `team_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          type: m.type === "system" ? "system" : (m.type === "user" ? "user" : "assistant"),
+          role: m.role || (m.type === "user" ? "我" : "AI助手"),
+          content: m.content || "",
+          timestamp: m.timestamp ? Number(m.timestamp) : Date.now(),
+        })));
+      }
+    }).catch(() => {});
+  }, [projectId]);
 
   const handleSendChat = useCallback(async () => {
     if (!chatInput.trim() || !selectedChapter) return;
@@ -103,11 +125,39 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [chatInput, selectedChapter, onSendChat, onChapterChat]);
 
+  // 团队对话：本地管理 + 后端持久化（AI 回复 1s 后模拟）
   const handleSendTeamMessage = useCallback(() => {
     if (!teamInput.trim()) return;
-    onSendTeamMessage?.(teamInput.trim());
+    const content = teamInput.trim();
     setTeamInput("");
-  }, [teamInput, onSendTeamMessage]);
+    const userMsg: ChatMessage = {
+      id: `team_${Date.now()}`,
+      type: "user",
+      role: "我",
+      content,
+      timestamp: Date.now(),
+    };
+    setTeamMessagesLocal((prev) => {
+      const next = [...prev, userMsg];
+      api.saveChats(projectId, "team", next).catch(() => {});
+      return next;
+    });
+    onSendTeamMessage?.(content);
+    setTimeout(() => {
+      const aiMsg: ChatMessage = {
+        id: `team_${Date.now() + 1}`,
+        type: "assistant",
+        role: "AI助手",
+        content: `收到您的消息：「${content}」\n\n作为团队助手，我可以帮您协调AI创作团队、查询项目状态、管理章节等。请问有什么可以帮您？`,
+        timestamp: Date.now(),
+      };
+      setTeamMessagesLocal((prev) => {
+        const next = [...prev, aiMsg];
+        api.saveChats(projectId, "team", next).catch(() => {});
+        return next;
+      });
+    }, 1000);
+  }, [teamInput, teamMessagesLocal, onSendTeamMessage, projectId]);
 
   const handleStartReview = useCallback(async () => {
     if (!selectedChapter || !onChapterReview) return;
@@ -283,6 +333,47 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [selectedChapter, chapterContent, saveChapterContent, loadChapterContent]);
 
+  const handleOpenDashboard = useCallback(() => {
+    setDashboardOpen(true);
+    setDashboardLoading(true);
+    api.getDashboard(projectId).then((res) => {
+      if (res.success) setDashboard(res);
+    }).catch(() => {}).finally(() => setDashboardLoading(false));
+  }, [projectId]);
+
+  // TTS 朗读：Web Speech API，按角色音色（旁白/男主/女主）
+  const handleSpeak = useCallback(() => {
+    if (!chapterContent || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setAssistError("当前浏览器不支持语音朗读");
+      return;
+    }
+    const synth = window.speechSynthesis;
+    if (ttsPlaying) {
+      synth.cancel();
+      setTtsPlaying(false);
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(chapterContent.replace(/^#{1,6}\s*/gm, ""));
+    utter.lang = "zh-CN";
+    const voices = synth.getVoices();
+    const zh = voices.find((v) => v.lang === "zh-CN") || voices.find((v) => v.lang?.startsWith("zh"));
+    if (zh) utter.voice = zh;
+    if (ttsRole === "male") { utter.pitch = 0.7; utter.rate = 0.92; }
+    else if (ttsRole === "female") { utter.pitch = 1.45; utter.rate = 1.02; }
+    else { utter.pitch = 1.0; utter.rate = 1.0; }
+    utter.onend = () => setTtsPlaying(false);
+    utter.onerror = () => setTtsPlaying(false);
+    synth.speak(utter);
+    setTtsPlaying(true);
+  }, [chapterContent, ttsPlaying, ttsRole]);
+
+  // 预取语音列表（部分浏览器需要异步加载）
+  useEffect(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
+  }, []);
+
   const handleApplySuggestion = useCallback(async (issue: ReviewIssue) => {
     if (!selectedChapter || !onApplySuggestion) return;
 
@@ -453,6 +544,33 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <Bookmark size={14} />
               金句
             </button>
+            <button
+              onClick={handleOpenDashboard}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center gap-1"
+            >
+              <BarChart3 size={14} />
+              看板
+            </button>
+            <button
+              onClick={handleSpeak}
+              disabled={!selectedChapter || !chapterContent}
+              className={`px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1 ${ttsPlaying ? "bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700" : ""}`}
+            >
+              {ttsPlaying ? <Square size={14} /> : <Volume2 size={14} />}
+              {ttsPlaying ? "停止" : "朗读"}
+            </button>
+            <select
+              value={ttsRole}
+              onChange={(e) => setTtsRole(e.target.value as any)}
+              disabled={!selectedChapter || ttsPlaying}
+              className="px-1.5 py-1.5 text-xs rounded-lg border bg-transparent outline-none disabled:opacity-50"
+              style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
+              title="朗读音色"
+            >
+              <option value="narration">旁白</option>
+              <option value="male">男主</option>
+              <option value="female">女主</option>
+            </select>
             <button
               onClick={handleCollectSelection}
               disabled={!selectedChapter}
@@ -647,6 +765,88 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             </div>
           </div>
         )}
+        {dashboardOpen && (
+          <div className="fixed inset-0 bg-black/50 z-40 flex items-center justify-center" onClick={() => setDashboardOpen(false)}>
+            <div
+              className="w-[680px] max-w-[92vw] max-h-[78vh] overflow-y-auto rounded-xl shadow-2xl p-5 border"
+              style={{ backgroundColor: "var(--card)", borderColor: "var(--border)" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <LayoutDashboard size={18} style={{ color: "var(--primary)" }} />
+                  <span className="font-semibold" style={{ color: "var(--foreground)" }}>创作数据看板</span>
+                </div>
+                <button onClick={() => setDashboardOpen(false)} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: "var(--muted-foreground)" }}>✕</button>
+              </div>
+              {dashboardLoading && !dashboard ? (
+                <p className="text-sm text-center py-8" style={{ color: "var(--muted-foreground)" }}>加载中...</p>
+              ) : dashboard ? (
+                <div className="space-y-5">
+                  {/* 统计卡片 */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="p-3 rounded-lg border text-center" style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                      <div className="text-2xl font-bold" style={{ color: "var(--primary)" }}>{dashboard.total_words?.toLocaleString()}</div>
+                      <div className="text-xs mt-1" style={{ color: "var(--muted-foreground)" }}>总字数</div>
+                    </div>
+                    <div className="p-3 rounded-lg border text-center" style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                      <div className="text-2xl font-bold" style={{ color: "#10b981" }}>{dashboard.total_chapters}</div>
+                      <div className="text-xs mt-1" style={{ color: "var(--muted-foreground)" }}>章节数</div>
+                    </div>
+                    <div className="p-3 rounded-lg border text-center" style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                      <div className="text-2xl font-bold" style={{ color: "#f59e0b" }}>{dashboard.total_quotes}</div>
+                      <div className="text-xs mt-1" style={{ color: "var(--muted-foreground)" }}>金句收藏</div>
+                    </div>
+                  </div>
+
+                  {/* 每章字数 */}
+                  <div>
+                    <div className="text-sm font-medium mb-2" style={{ color: "var(--foreground)" }}>各章字数</div>
+                    <div className="space-y-1.5">
+                      {(dashboard.chapters || []).map((c: any, idx: number) => {
+                        const max = Math.max(...(dashboard.chapters || []).map((x: any) => x.words || 0), 1);
+                        const pct = Math.max(4, Math.round(((c.words || 0) / max) * 100));
+                        return (
+                          <div key={idx} className="flex items-center gap-2">
+                            <span className="text-xs w-24 flex-shrink-0 truncate" style={{ color: "var(--muted-foreground)" }}>第{c.volume}卷 第{c.chapter}章</span>
+                            <div className="flex-1 h-3 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                              <div className="h-full rounded" style={{ width: `${pct}%`, backgroundColor: "var(--primary)", opacity: 0.85 }} />
+                            </div>
+                            <span className="text-xs w-16 text-right flex-shrink-0" style={{ color: "var(--muted-foreground)" }}>{c.words?.toLocaleString()}字</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 更新日历（近 30 天） */}
+                  <div>
+                    <div className="text-sm font-medium mb-2" style={{ color: "var(--foreground)" }}>近 {dashboard.recent_days || 0} 天更新</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(dashboard.calendar || []).map((d: any, idx: number) => {
+                        const max = Math.max(...(dashboard.calendar || []).map((x: any) => x.words || 0), 1);
+                        const alpha = Math.max(0.12, Math.min(0.95, ((d.words || 0) / max) * 0.9 + 0.1));
+                        return (
+                          <div
+                            key={idx}
+                            title={`${d.date} · ${d.chapters} 章 · ${d.words?.toLocaleString()} 字`}
+                            className="w-7 h-7 rounded flex items-center justify-center text-[10px] font-medium cursor-default"
+                            style={{ backgroundColor: `rgba(16, 185, 129, ${alpha})`, color: alpha > 0.5 ? "#fff" : "#064e3b" }}
+                          >
+                            {Number(d.date.slice(8, 10))}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="text-xs mt-1" style={{ color: "var(--muted-foreground)" }}>颜色越深表示当天写作字数越多</p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-center py-8" style={{ color: "var(--muted-foreground)" }}>暂无数据</p>
+              )}
+            </div>
+          </div>
+        )}
       </main>
 
       <div
@@ -697,7 +897,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                 />
               ) : (
                 <TeamChatView
-                  messages={externalTeamMessages || []}
+                  messages={teamMessagesLocal}
                   loading={loading}
                 />
               )}
@@ -889,7 +1089,7 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
 
   return (
     <div className="space-y-3">
-      {messages.map((msg) => (
+      {messages.slice(-50).map((msg) => (
         <div
           key={msg.id}
           className={`flex ${msg.type === "user" ? "justify-end" : "justify-start"}`}
@@ -939,7 +1139,7 @@ const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
 
   return (
     <div className="space-y-3">
-      {messages.map((msg) => (
+      {messages.slice(-50).map((msg) => (
         <div
           key={msg.id}
           className={`flex ${msg.type === "user" ? "justify-end" : "justify-start"}`}

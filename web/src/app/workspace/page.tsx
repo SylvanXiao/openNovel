@@ -27,7 +27,12 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api, Project } from '@/lib/api';
 
-import { NewWorkspaceLayout } from '@/components/workspace/NewWorkspaceLayout';
+import dynamic from 'next/dynamic';
+// 路由级懒加载：工作台布局组件独立分包
+const NewWorkspaceLayout = dynamic(
+  () => import('@/components/workspace/NewWorkspaceLayout').then((m) => m.NewWorkspaceLayout),
+  { ssr: true, loading: () => <div className="flex-1 flex items-center justify-center text-sm text-gray-500">加载工作台...</div> }
+);
 import type { WorkspaceChapter } from '@/types/workspace';
 import { COORDINATOR, generateMessageId, API_URL } from '@/components/workspace/workspaceUtils';
 import { TruthFilePanel } from '@/components/workspace/TruthFilePanel';
@@ -239,29 +244,55 @@ export default function WorkspacePage() {
         timestamp: m.timestamp.toISOString(),
       }));
       localStorage.setItem(key, JSON.stringify(savedMessages));
+      api.saveChats(currentProject.project_id, 'chapter', savedMessages.map((m: any) => ({
+        id: m.id,
+        type: m.type === 'notification' ? 'system' : m.type,
+        role: m.fromAgent || '',
+        content: m.content || '',
+        timestamp: new Date(m.timestamp).getTime() || Date.now(),
+        chapter_id: m.chapterId || '',
+      }))).catch(() => {});
     }
   }, [messages, currentProject?.project_id]);
 
-  // 对话历史恢复 - 从 localStorage 加载
+  // 对话历史恢复 - 从后端（优先）或 localStorage 加载
   useEffect(() => {
     if (typeof window !== 'undefined' && currentProject?.project_id && messages.length === 0) {
       const key = `chat_history_${currentProject.project_id}`;
-      const saved = localStorage.getItem(key);
-      if (saved) {
-        try {
-          const savedMessages = JSON.parse(saved);
-          // 恢复最近20条消息，并为每条消息生成新的唯一ID
-          savedMessages.slice(-20).forEach((m: any) => {
+      const restoreLocal = () => {
+        const saved = localStorage.getItem(key);
+        if (saved) {
+          try {
+            const savedMessages = JSON.parse(saved);
+            // 恢复最近20条消息，并为每条消息生成新的唯一ID
+            savedMessages.slice(-20).forEach((m: any) => {
+              addMessage({
+                ...m,
+                id: generateMessageId(), // 生成新的唯一ID
+                timestamp: new Date(m.timestamp),
+              });
+            });
+          } catch (e) {
+            console.error('恢复对话历史失败:', e);
+          }
+        }
+      };
+      api.getChats(currentProject.project_id, 'chapter').then((res) => {
+        if (res.success && res.messages && res.messages.length > 0) {
+          res.messages.slice(-20).forEach((m: any) => {
             addMessage({
-              ...m,
-              id: generateMessageId(), // 生成新的唯一ID
-              timestamp: new Date(m.timestamp),
+              id: m.id || generateMessageId(),
+              type: m.type === 'system' ? 'notification' as const : (m.type === 'user' ? 'user' as const : 'assistant' as const),
+              fromAgent: m.role || (m.type === 'user' ? '用户' : 'AI助手'),
+              content: m.content || '',
+              timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
+              chapterId: m.chapter_id || '',
             });
           });
-        } catch (e) {
-          console.error('恢复对话历史失败:', e);
+          return;
         }
-      }
+        restoreLocal();
+      }).catch(() => restoreLocal());
     }
   }, [currentProject?.project_id]);
 

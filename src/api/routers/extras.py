@@ -1100,5 +1100,127 @@ async def delete_quote(project_id: str, quote_id: str, user: dict = Depends(requ
         raise HTTPException(status_code=404, detail="金句不存在")
     from src.utils.atomic_io import atomic_write_json
     atomic_write_json(path, remain)
-    return {"success": True, "count": len(remain)}
+class ChatMessageItem(BaseModel):
+    """聊天消息"""
+    id: str = ""
+    type: str = "user"
+    role: str = ""
+    content: str = ""
+    timestamp: int = 0
+    chapter_id: Optional[str] = ""
+
+
+class ChatsSaveRequest(BaseModel):
+    """聊天记录保存请求"""
+    channel: str = "chapter"
+    messages: List[ChatMessageItem] = []
+
+
+def _chats_path(project_id: str, channel: str) -> str:
+    return os.path.join(project_manager.projects_root, project_id, "聊天记录", channel + ".json")
+
+
+@router.get("/projects/{project_id}/chats")
+async def get_chats(project_id: str, channel: str = "chapter", user: dict = Depends(require_auth)):
+    """获取项目聊天记录"""
+    project_id = _validate_project_id(project_id)
+    channel = channel if channel in ("chapter", "team") else "chapter"
+    path = _chats_path(project_id, channel)
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return {"success": True, "messages": data if isinstance(data, list) else []}
+        except (json.JSONDecodeError, TypeError):
+            return {"success": True, "messages": []}
+    return {"success": True, "messages": []}
+
+
+@router.post("/projects/{project_id}/chats")
+async def save_chats(project_id: str, request: ChatsSaveRequest, user: dict = Depends(require_auth)):
+    """保存项目聊天记录（全量覆盖，最多保留 200 条）"""
+    project_id = _validate_project_id(project_id)
+    channel = request.channel if request.channel in ("chapter", "team") else "chapter"
+    path = _chats_path(project_id, channel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    msgs = [m.model_dump() for m in request.messages][-200:]
+    from src.utils.atomic_io import atomic_write_json
+    atomic_write_json(path, msgs)
+    return {"success": True, "count": len(msgs)}
+
+
+@router.get("/projects/{project_id}/dashboard")
+async def get_dashboard(project_id: str, user: dict = Depends(require_auth)):
+    """创作数据看板：字数/章节统计、更新日历、金句统计"""
+    import collections
+    project_id = _validate_project_id(project_id)
+    proj_root = os.path.join(project_manager.projects_root, project_id)
+    chapters_dir = os.path.join(proj_root, "章节")
+    chapter_stats = []      # 每章：{volume, chapter, title, words}
+    daily_words = collections.Counter()   # 日期 -> 字数（按版本记录 mtime）
+    daily_chapters = collections.Counter()  # 日期 -> 章节数
+
+    if os.path.isdir(chapters_dir):
+        for vol_name in sorted(os.listdir(chapters_dir)):
+            vol_dir = os.path.join(chapters_dir, vol_name)
+            if not os.path.isdir(vol_dir):
+                continue
+            for fname in sorted(os.listdir(vol_dir)):
+                if not fname.endswith(".md"):
+                    continue
+                fpath = os.path.join(vol_dir, fname)
+                try:
+                    with open(fpath, "r", encoding="utf-8") as f:
+                        content = f.read()
+                except Exception:
+                    continue
+                words = len(re.sub(r"\s+", "", content))
+                try:
+                    vol_num = int(re.sub(r"\D", "", vol_name)) if re.search(r"\d", vol_name) else 0
+                except Exception:
+                    vol_num = 0
+                try:
+                    chap_num = int(re.sub(r"\D", "", fname))
+                except Exception:
+                    chap_num = 0
+                title = re.sub(r"^#+\s*", "", content.splitlines()[0]).strip() if content.splitlines() else fname
+                chapter_stats.append({
+                    "volume": vol_num, "chapter": chap_num, "title": title,
+                    "words": words, "file": fname,
+                })
+                # 更新日历：按修改时间统计
+                mtime = os.path.getmtime(fpath)
+                day = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
+                daily_words[day] += words
+                daily_chapters[day] += 1
+
+    chapter_stats.sort(key=lambda x: (x["volume"], x["chapter"]))
+    total_words = sum(c["words"] for c in chapter_stats)
+
+    # 金句统计
+    quotes_path = os.path.join(proj_root, "金句收藏", "quotes.json")
+    quotes = []
+    if os.path.exists(quotes_path):
+        try:
+            with open(quotes_path, "r", encoding="utf-8") as f:
+                qd = json.load(f)
+            quotes = qd if isinstance(qd, list) else []
+        except (json.JSONDecodeError, TypeError):
+            quotes = []
+
+    recent = sorted(daily_chapters.keys(), reverse=True)[:30]
+    calendar = [
+        {"date": d, "chapters": daily_chapters[d], "words": daily_words[d]}
+        for d in recent
+    ]
+
+    return {
+        "success": True,
+        "total_words": total_words,
+        "total_chapters": len(chapter_stats),
+        "total_quotes": len(quotes),
+        "chapters": chapter_stats,
+        "calendar": calendar,
+        "recent_days": len(recent),
+    }
 

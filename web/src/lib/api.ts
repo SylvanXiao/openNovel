@@ -964,6 +964,25 @@ class ApiClient {
     return this.request(`/projects/${projectId}/quotes/${quoteId}`, { method: 'DELETE' });
   }
 
+  // ============== 聊天持久化 ==============
+
+  async getChats(projectId: string, channel: 'chapter' | 'team' = 'chapter'): Promise<{ success: boolean; messages?: any[]; error?: string }> {
+    return this.request(`/projects/${projectId}/chats?channel=${channel}`);
+  }
+
+  async saveChats(projectId: string, channel: 'chapter' | 'team', messages: any[]): Promise<{ success: boolean; count?: number; error?: string }> {
+    return this.request(`/projects/${projectId}/chats`, {
+      method: 'POST',
+      body: JSON.stringify({ channel, messages }),
+    });
+  }
+
+  // ============== 创作数据看板 ==============
+
+  async getDashboard(projectId: string): Promise<{ success: boolean; total_words?: number; total_chapters?: number; total_quotes?: number; chapters?: any[]; calendar?: any[]; error?: string }> {
+    return this.request(`/projects/${projectId}/dashboard`);
+  }
+
   // ============== 模型配置 ==============
 
   async getModelConfig(): Promise<{ success: boolean; credentials?: any[]; role_mapping?: Record<string, string>; available_models?: string[]; error?: string }> {

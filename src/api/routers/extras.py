@@ -205,10 +205,14 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
 
     try:
         result = await agent.call_model(chat_prompt)
+        if not result:
+            return {"success": False, "error": "AI 调用无返回结果，请检查模型配置"}
+        content = result.get("response") or result.get("content") or ""
+        if result.get("success") is False or not content:
+            return {"success": False, "error": result.get("error") or "AI 调用失败，请检查模型配置"}
         
         # 解析AI回复中的标注
         annotations = []
-        content = result.get("response", result.get("content", ""))
         
         # 提取【建议】标注
         import re

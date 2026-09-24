@@ -38,9 +38,9 @@ function splitList(text: string): string[] {
 
 const inputCls =
   "w-full rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 transition " +
-  "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 " +
-  "text-gray-900 dark:text-gray-100 focus:ring-blue-500";
-const labelCls = "block text-xs font-medium mb-1 text-gray-500 dark:text-gray-400";
+  "border-[var(--border)] bg-[var(--card)] " +
+  "text-gray-900 dark:text-gray-100 focus:ring-[var(--ring)]";
+const labelCls = "block text-xs font-medium mb-1 text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]";
 
 export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClose }) => {
   const [tab, setTab] = useState<"image" | "video">("image");
@@ -171,31 +171,31 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl border bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl border bg-[var(--card)] border-[var(--border)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 头部 */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-700">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-2 font-semibold text-gray-900 dark:text-gray-100">
             <Clapperboard size={18} style={{ color: "var(--primary)" }} />
             媒体生成
-            <span className="text-xs font-normal text-gray-400">Agnes</span>
+            <span className="text-xs font-normal text-[var(--muted-foreground)]">Agnes</span>
           </div>
           <button onClick={onClose} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700">
-            <X size={18} className="text-gray-500 dark:text-gray-400" />
+            <X size={18} className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]" />
           </button>
         </div>
 
         {/* Tab */}
-        <div className="px-5 pt-3 flex gap-1 border-b border-gray-200 dark:border-gray-700">
+        <div className="px-5 pt-3 flex gap-1 border-b border-[var(--border)]">
           {(["image", "video"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
               className={`px-3 py-1.5 text-sm rounded-t-md ${
                 tab === t
-                  ? "bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-gray-100 font-medium border-b-2 border-blue-500"
-                  : "text-gray-500 dark:text-gray-400"
+                  ? "bg-[var(--muted)] dark:bg-gray-800 text-gray-900 dark:text-gray-100 font-medium border-b-2 border-[var(--primary)]"
+                  : "text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]"
               }`}
             >
               {t === "image" ? "图像" : "视频"}
@@ -250,16 +250,16 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
 
             {imgError && <p className="text-sm text-red-500">{imgError}</p>}
             {imgResult && (
-              <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+              <div className="rounded-lg border border-[var(--border)] p-3 space-y-2">
                 {imgSrc ? (
                   <img src={imgSrc} alt="generated" className="max-h-72 mx-auto rounded-lg" />
                 ) : (
-                  <p className="text-sm text-gray-400">未返回图片</p>
+                  <p className="text-sm text-[var(--muted-foreground)]">未返回图片</p>
                 )}
-                <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                <div className="flex items-center justify-between text-xs text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]">
                   <span>模型：{imgResult.model}</span>
                   {imgResult.url && (
-                    <a href={imgResult.url} target="_blank" rel="noreferrer" className="text-blue-500 hover:underline">
+                    <a href={imgResult.url} target="_blank" rel="noreferrer" className="text-[var(--primary)] hover:underline">
                       下载 / 新窗打开
                     </a>
                   )}
@@ -351,10 +351,10 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
             {vError && <p className="text-sm text-red-500">{vError}</p>}
 
             {vTask && (
-              <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
-                <div className="text-xs text-gray-500 dark:text-gray-400">
+              <div className="rounded-lg border border-[var(--border)] p-3 space-y-2">
+                <div className="text-xs text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]">
                   任务 {vTask.video_id} · 状态：
-                  <span className={videoDone ? "text-green-500" : videoFailed ? "text-red-500" : "text-blue-500"}>
+                  <span className={videoDone ? "text-green-500" : videoFailed ? "text-red-500" : "text-[var(--primary)]"}>
                     {vStatus?.status || "pending"}
                   </span>
                 </div>
@@ -365,7 +365,7 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
                     生成失败：{String(vStatus?.error || "未知错误")}
                   </p>
                 ) : (
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
+                  <p className="text-sm text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]">
                     <Loader2 size={14} className="inline animate-spin mr-1" />
                     生成中，自动轮询结果…
                   </p>
@@ -375,7 +375,7 @@ export const MediaStudio: React.FC<MediaStudioProps> = ({ projectId, open, onClo
                     href={vStatus.video_url as string}
                     target="_blank"
                     rel="noreferrer"
-                    className="block text-xs text-blue-500 hover:underline"
+                    className="block text-xs text-[var(--primary)] hover:underline"
                   >
                     在新窗口打开视频
                   </a>

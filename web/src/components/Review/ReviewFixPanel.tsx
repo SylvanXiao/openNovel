@@ -44,7 +44,7 @@ export const ReviewFixPanel: React.FC<ReviewFixPanelProps> = ({
       case "warning":
         return <span className="text-yellow-500">△</span>;
       case "suggestion":
-        return <span className="text-blue-500">○</span>;
+        return <span className="text-[var(--primary)]">○</span>;
     }
   };
 
@@ -61,7 +61,7 @@ export const ReviewFixPanel: React.FC<ReviewFixPanelProps> = ({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
         <h3 className="font-medium">一键修复 ({fixes.length})</h3>
         <div className="flex gap-2">
           <Button
@@ -84,7 +84,7 @@ export const ReviewFixPanel: React.FC<ReviewFixPanelProps> = ({
 
       <div className="flex-1 overflow-y-auto">
         {fixes.length === 0 ? (
-          <div className="flex items-center justify-center h-32 text-gray-500">
+          <div className="flex items-center justify-center h-32 text-[var(--muted-foreground)]">
             暂无修复项
           </div>
         ) : (
@@ -92,7 +92,7 @@ export const ReviewFixPanel: React.FC<ReviewFixPanelProps> = ({
             {fixes.map((fix) => (
               <div
                 key={fix.id}
-                className="p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                className="p-4 hover:bg-[var(--muted)]/50"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-2 flex-1">
@@ -102,10 +102,10 @@ export const ReviewFixPanel: React.FC<ReviewFixPanelProps> = ({
                         <Badge variant={fix.type === "error" ? "error" : fix.type === "warning" ? "warning" : "info"}>
                           {getTypeLabel(fix.type)}
                         </Badge>
-                        <span className="text-xs text-gray-500">{fix.category}</span>
+                        <span className="text-xs text-[var(--muted-foreground)]">{fix.category}</span>
                       </div>
                       <p className="text-sm font-medium mb-1">{fix.location}</p>
-                      <p className="text-xs text-gray-600 dark:text-gray-400">
+                      <p className="text-xs text-[var(--muted-foreground)]">
                         {fix.reason}
                       </p>
                     </div>
@@ -131,21 +131,21 @@ export const ReviewFixPanel: React.FC<ReviewFixPanelProps> = ({
 
                 <button
                   onClick={() => handleToggle(fix.id)}
-                  className="mt-3 w-full text-xs text-left text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                  className="mt-3 w-full text-xs text-left text-[var(--muted-foreground)] hover:text-gray-700 dark:hover:text-[var(--muted-foreground)]"
                 >
                   {expandedId === fix.id ? "收起详情 ▲" : "查看详情 ▼"}
                 </button>
 
                 {expandedId === fix.id && (
-                  <div className="mt-3 p-3 bg-gray-100 dark:bg-gray-800 rounded text-xs font-mono">
+                  <div className="mt-3 p-3 bg-[var(--muted)] rounded text-xs font-mono">
                     <div className="mb-2">
-                      <span className="text-gray-500">原文:</span>
+                      <span className="text-[var(--muted-foreground)]">原文:</span>
                       <pre className="mt-1 p-2 bg-red-50 dark:bg-red-900/20 rounded text-red-700 dark:text-red-300 whitespace-pre-wrap">
                         {fix.original}
                       </pre>
                     </div>
                     <div>
-                      <span className="text-gray-500">修改为:</span>
+                      <span className="text-[var(--muted-foreground)]">修改为:</span>
                       <pre className="mt-1 p-2 bg-green-50 dark:bg-green-900/20 rounded text-green-700 dark:text-green-300 whitespace-pre-wrap">
                         {fix.suggested}
                       </pre>

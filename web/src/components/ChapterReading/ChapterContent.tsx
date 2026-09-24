@@ -70,7 +70,7 @@ export function ChapterContent({
           <>
             <button
               onClick={handleCancel}
-              className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+              className="flex items-center gap-1 px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:bg-[var(--muted)] rounded-lg transition-colors"
             >
               <X size={14} />
               取消
@@ -87,13 +87,13 @@ export function ChapterContent({
         ) : (
           <button
             onClick={onToggleEdit}
-            className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+            className="flex items-center gap-1 px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:bg-[var(--muted)] rounded-lg transition-colors"
           >
             <Edit3 size={14} />
             编辑
           </button>
         )}
-        <span className="text-xs text-gray-400 dark:text-gray-500">
+        <span className="text-xs text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]">
           {countChars(isEditing ? editContent : content)} 字
         </span>
       </div>
@@ -103,13 +103,13 @@ export function ChapterContent({
         <textarea
           value={editContent}
           onChange={(e) => setEditContent(e.target.value)}
-          className="w-full min-h-[400px] p-4 border dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 font-serif leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full min-h-[400px] p-4 border dark:border-gray-700 rounded-lg bg-[var(--card)] text-gray-800 dark:text-gray-200 font-serif leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           placeholder="在此编辑章节内容..."
         />
       ) : (
         <div className="whitespace-pre-wrap font-serif leading-loose text-gray-800 dark:text-gray-200">
           {content || (
-            <span className="text-gray-400 italic">暂无内容</span>
+            <span className="text-[var(--muted-foreground)] italic">暂无内容</span>
           )}
         </div>
       )}
@@ -117,7 +117,7 @@ export function ChapterContent({
       {/* 批注显示区域 */}
       {annotations.length > 0 && !isEditing && (
         <div className="mt-6 border-t dark:border-gray-700 pt-4">
-          <h4 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">修改建议</h4>
+          <h4 className="text-sm font-medium text-[var(--muted-foreground)] mb-3">修改建议</h4>
           <div className="space-y-3">
             {annotations.map((annotation) => (
               <div
@@ -127,16 +127,16 @@ export function ChapterContent({
                     ? 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800'
                     : annotation.type === 'warning'
                     ? 'bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800'
-                    : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800'
+                    : 'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] border-blue-200 dark:border-blue-800'
                 }`}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <p className="text-sm text-gray-700 dark:text-gray-300">
+                    <p className="text-sm text-[var(--foreground)]">
                       {annotation.content}
                     </p>
                     {annotation.suggestion && (
-                      <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                      <p className="mt-1 text-sm text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)]">
                         建议：{annotation.suggestion}
                       </p>
                     )}
@@ -153,7 +153,7 @@ export function ChapterContent({
                     {annotation.onIgnore && (
                       <button
                         onClick={annotation.onIgnore}
-                        className="px-2 py-1 text-xs bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
+                        className="px-2 py-1 text-xs bg-[var(--muted)] text-gray-600 dark:text-[var(--muted-foreground)] rounded hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
                       >
                         忽略
                       </button>

@@ -51,7 +51,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   if (collapsed) {
     return (
-      <div className="w-10 h-full border-l border-gray-200 dark:border-gray-700 flex flex-col items-center py-4 bg-gray-50 dark:bg-gray-800">
+      <div className="w-10 h-full border-l border-[var(--border)] flex flex-col items-center py-4 bg-[var(--muted)] dark:bg-gray-800">
         <Button
           variant="ghost"
           size="sm"
@@ -90,15 +90,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   }
 
   return (
-    <div className="w-80 h-full border-l border-gray-200 dark:border-gray-700 flex flex-col bg-gray-50 dark:bg-gray-800">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-gray-200 dark:border-gray-700">
+    <div className="w-80 h-full border-l border-[var(--border)] flex flex-col bg-[var(--muted)] dark:bg-gray-800">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border)]">
         <div className="flex">
           <button
             onClick={() => setActiveTab("chapter")}
             className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
               activeTab === "chapter"
                 ? "bg-white dark:bg-gray-700 shadow-sm"
-                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                : "text-[var(--muted-foreground)] hover:text-gray-900 dark:hover:text-gray-200"
             }`}
           >
             📖 章节对话
@@ -108,7 +108,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
               activeTab === "team"
                 ? "bg-white dark:bg-gray-700 shadow-sm"
-                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                : "text-[var(--muted-foreground)] hover:text-gray-900 dark:hover:text-gray-200"
             }`}
           >
             👥 团队对话

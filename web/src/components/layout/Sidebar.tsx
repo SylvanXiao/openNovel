@@ -212,22 +212,22 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
           className="w-16 h-full border-r flex flex-col items-center py-4 gap-4"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
         >
-          <Link href="/" className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">
+          <Link href="/" className="p-2 rounded-lg hover:bg-[var(--muted)]">
             <Home size={20} />
           </Link>
-          <Link href="/workspace" className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">
+          <Link href="/workspace" className="p-2 rounded-lg hover:bg-[var(--muted)]">
             <BookOpen size={20} />
           </Link>
-          <button className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">
+          <button className="p-2 rounded-lg hover:bg-[var(--muted)]">
             <User size={20} />
           </button>
-          <button className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">
+          <button className="p-2 rounded-lg hover:bg-[var(--muted)]">
             <Globe size={20} />
           </button>
           <div className="flex-1" />
           <button 
             onClick={() => setShowSettings(true)}
-            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+            className="p-2 rounded-lg hover:bg-[var(--muted)]"
           >
             <Settings size={20} />
           </button>
@@ -248,7 +248,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
       >
         {/* 项目头部 */}
         <div 
-          className="p-4 border-b cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 relative"
+          className="p-4 border-b cursor-pointer hover:bg-[var(--muted)] relative"
           style={{ borderColor: 'var(--border)' }}
           onClick={() => setShowProjectList(!showProjectList)}
         >
@@ -266,7 +266,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="absolute left-0 right-0 top-full bg-white dark:bg-gray-900 border rounded-lg shadow-lg z-50 max-h-64 overflow-y-auto"
+                className="absolute left-0 right-0 top-full bg-[var(--card)] border rounded-lg shadow-lg z-50 max-h-64 overflow-y-auto"
                 style={{ borderColor: 'var(--border)' }}
               >
                 {isLoading ? (
@@ -286,7 +286,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                             loadProject(project.project_id);
                             setShowProjectList(false);
                           }}
-                          className="w-full p-3 text-left hover:bg-gray-100 dark:hover:bg-gray-800"
+                          className="w-full p-3 text-left hover:bg-[var(--muted)]"
                         >
                           <div className="font-medium">{project.name}</div>
                           <div className="text-xs opacity-60">{project.genre} · {displayWords.toLocaleString()}字</div>
@@ -321,7 +321,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                     <button
                       onClick={handleFixStructure}
                       disabled={fixingStructure}
-                      className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+                      className="p-1 rounded hover:bg-[var(--muted)] transition-colors disabled:opacity-50"
                       title="修复章节结构"
                     >
                       {fixingStructure ? (
@@ -386,7 +386,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                   <div key={volumeNum} className="mt-1">
                     <button
                       onClick={() => toggleVolume(Number(volumeNum))}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-left"
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)] text-left"
                     >
                       <motion.div
                         animate={{ rotate: expandedVolumes.includes(Number(volumeNum)) ? 90 : 0 }}
@@ -413,7 +413,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                             .map((chapter) => (
                               <div
                                 key={`${chapter.volume}-${chapter.chapter}`}
-                                className="flex items-center gap-1 px-3 py-1.5 pl-8 text-sm rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 group"
+                                className="flex items-center gap-1 px-3 py-1.5 pl-8 text-sm rounded-lg hover:bg-[var(--muted)] group"
                               >
                                 <button
                                   onClick={() => onOpenChapter?.(chapter.volume, chapter.chapter, chapter.title)}
@@ -463,7 +463,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
           <div className="mt-4 space-y-1">
             <button 
               onClick={() => onOpenResourcePanel?.('characters')}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
             >
               <User size={16} />
               <span>角色档案</span>
@@ -472,14 +472,14 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                   <Check size={12} /> {resources.characterCount}
                 </span>
               ) : (
-                <span className="ml-auto text-xs text-gray-400 flex items-center gap-1">
+                <span className="ml-auto text-xs text-[var(--muted-foreground)] flex items-center gap-1">
                   <AlertCircle size={12} /> 待建
                 </span>
               )}
             </button>
             <button 
               onClick={() => onOpenResourcePanel?.('worldview')}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
             >
               <Globe size={16} />
               <span>世界观设定</span>
@@ -488,14 +488,14 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                   <Check size={12} />
                 </span>
               ) : (
-                <span className="ml-auto text-xs text-gray-400 flex items-center gap-1">
+                <span className="ml-auto text-xs text-[var(--muted-foreground)] flex items-center gap-1">
                   <AlertCircle size={12} /> 待建
                 </span>
               )}
             </button>
             <button 
               onClick={() => onOpenResourcePanel?.('outline')}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
             >
               <BookOpen size={16} />
               <span>章节规划</span>
@@ -504,7 +504,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                   <Check size={12} /> {resources.outlineChapters}章
                 </span>
               ) : (
-                <span className="ml-auto text-xs text-gray-400 flex items-center gap-1">
+                <span className="ml-auto text-xs text-[var(--muted-foreground)] flex items-center gap-1">
                   <AlertCircle size={12} /> 待建
                 </span>
               )}
@@ -519,7 +519,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
             <button 
               onClick={() => setShowExportMenu(!showExportMenu)}
               disabled={!currentProject || exporting}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)] disabled:opacity-50"
             >
               {exporting ? (
                 <Loader2 size={16} className="animate-spin" />
@@ -536,36 +536,36 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
-                  className="absolute bottom-full left-0 right-0 mb-1 bg-white dark:bg-gray-900 border rounded-lg shadow-lg z-50"
+                  className="absolute bottom-full left-0 right-0 mb-1 bg-[var(--card)] border rounded-lg shadow-lg z-50"
                   style={{ borderColor: 'var(--border)' }}
                 >
                   <button
                     onClick={() => handleExport('txt')}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 rounded-t-lg"
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--muted)] rounded-t-lg"
                   >
                     📄 TXT - 纯文本格式
                   </button>
                   <button
                     onClick={() => handleExport('markdown')}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--muted)]"
                   >
                     📝 Markdown - 带格式
                   </button>
                   <button
                     onClick={() => handleExport('epub')}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--muted)]"
                   >
                     📚 EPUB - 电子书格式
                   </button>
                   <button
                     onClick={() => handleExport('pdf')}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--muted)]"
                   >
                     📖 PDF - 打印格式
                   </button>
                   <button
                     onClick={() => handleExport('all')}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 rounded-b-lg border-t"
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--muted)] rounded-b-lg border-t"
                     style={{ borderColor: 'var(--border)' }}
                   >
                     📦 全部格式
@@ -577,7 +577,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
           
           <button 
             onClick={() => setShowSettings(true)}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)]"
           >
             <Settings size={16} />
             <span>设置</span>

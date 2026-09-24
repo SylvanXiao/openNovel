@@ -458,7 +458,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           {!leftSidebarCollapsed && <span className="font-medium text-sm">章节列表</span>}
           <button
             onClick={() => setLeftSidebarCollapsed(!leftSidebarCollapsed)}
-            className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800"
+            className="p-1 rounded hover:bg-[var(--muted)]"
           >
             {leftSidebarCollapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
           </button>
@@ -467,7 +467,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
         {!leftSidebarCollapsed && (
           <div className="flex-1 overflow-y-auto">
             {chapters.length === 0 ? (
-              <div className="p-4 text-center text-sm text-gray-500">暂无章节</div>
+              <div className="p-4 text-center text-sm text-[var(--muted-foreground)]">暂无章节</div>
             ) : (
               <div className="p-2 space-y-1">
                 {chapters.map((chapter) => (
@@ -476,8 +476,8 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                     onClick={() => handleChapterClick(chapter)}
                     className={`w-full p-2 rounded-lg text-left text-sm transition-colors ${
                       selectedChapter?.volume === chapter.volume && selectedChapter?.chapter === chapter.chapter
-                        ? "bg-blue-100 dark:bg-blue-900/30"
-                        : "hover:bg-gray-100 dark:hover:bg-gray-800"
+                        ? "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]"
+                        : "hover:bg-[var(--muted)]"
                     }`}
                   >
                     <div className="font-medium">
@@ -495,14 +495,14 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       </aside>
 
       <div
-        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-blue-400 active:bg-blue-500 transition-colors"
+        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-[var(--ring)] active:bg-[var(--ring)] transition-colors"
         onMouseDown={handleMouseDown("left")}
       />
 
       <main className="flex-1 flex flex-col overflow-hidden" style={{ minWidth: 400 }}>
         <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
           <div className="flex items-center gap-2">
-            <span className="font-medium">
+            <span className="font-medium" style={{ fontFamily: "var(--font-serif)" }}>
               {selectedChapter
                 ? `第${selectedChapter.volume}卷 第${selectedChapter.chapter}章`
                 : "选择章节"}
@@ -516,7 +516,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleContinue}
               disabled={!selectedChapter || assistLoading || contentLoading}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
             >
               <PenLine size={14} />
               {assistLoading ? "生成中..." : "续写"}
@@ -524,7 +524,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handlePolish}
               disabled={!selectedChapter || assistLoading || contentLoading}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
             >
               <Wand2 size={14} />
               润色
@@ -532,21 +532,21 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={() => { setIdeasOpen(true); setIdeasError(null); }}
               disabled={!selectedChapter || ideasLoading}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
             >
               <Lightbulb size={14} />
               灵感
             </button>
             <button
               onClick={handleOpenQuotes}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
             >
               <Bookmark size={14} />
               金句
             </button>
             <button
               onClick={handleOpenDashboard}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
             >
               <BarChart3 size={14} />
               看板
@@ -554,7 +554,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleSpeak}
               disabled={!selectedChapter || !chapterContent}
-              className={`px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1 ${ttsPlaying ? "bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700" : ""}`}
+              className={`px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1 ${ttsPlaying ? "bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700" : ""}`}
             >
               {ttsPlaying ? <Square size={14} /> : <Volume2 size={14} />}
               {ttsPlaying ? "停止" : "朗读"}
@@ -574,7 +574,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleCollectSelection}
               disabled={!selectedChapter}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
             >
               <Bookmark size={13} />
               收藏选中
@@ -582,7 +582,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleStartReview}
               disabled={!selectedChapter || reviewLoading}
-              className="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
             >
               <Sparkles size={14} />
               {reviewLoading ? "审核中..." : "AI审核"}
@@ -592,7 +592,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
         <div className="flex-1 overflow-y-auto p-4">
           {!selectedChapter ? (
-            <div className="flex items-center justify-center h-full text-gray-500">
+            <div className="flex items-center justify-center h-full text-[var(--muted-foreground)]">
               <div className="text-center">
                 <MessageSquare size={48} className="mx-auto mb-2 opacity-30" />
                 <p className="text-sm">从左侧选择一个章节开始</p>
@@ -623,35 +623,35 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                 <div className="flex gap-2">
                   <button
                     onClick={handleApplyAssist}
-                    className="px-3 py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                    className="px-3 py-1.5 text-xs rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
                   >
                     {assistResult.mode === "continue" ? "插入文末" : "替换选中"}
                   </button>
                   <button
                     onClick={() => { setAssistResult(null); setAssistSelection(""); }}
-                    className="px-3 py-1.5 text-xs rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800"
+                    className="px-3 py-1.5 text-xs rounded-lg border hover:bg-[var(--muted)]"
                   >
                     放弃
                   </button>
                 </div>
               </div>
-              <div className="whitespace-pre-wrap text-sm leading-relaxed bg-gray-50 dark:bg-gray-900/50 p-4 rounded-lg">
+              <div className="whitespace-pre-wrap text-sm leading-relaxed bg-[var(--muted)] p-4 rounded-lg">
                 {assistResult.text}
               </div>
-              <p className="text-xs text-gray-500">共 {assistResult.text.length} 字，应用后将保存为新版本</p>
+              <p className="text-xs text-[var(--muted-foreground)]">共 {assistResult.text.length} 字，应用后将保存为新版本</p>
             </div>
           ) : contentLoading ? (
             <div className="flex items-center justify-center h-full">
-              <div className="animate-spin w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full" />
+              <div className="animate-spin w-6 h-6 border-2 border-[var(--primary)] border-t-transparent rounded-full" />
             </div>
           ) : chapterContent ? (
-            <div className="prose max-w-none">
-              <div className="whitespace-pre-wrap text-sm leading-relaxed">
+            <div className="prose max-w-3xl mx-auto px-10 py-12 my-5 paper-card shadow-md rounded-lg">
+              <div className="whitespace-pre-wrap text-[15px] leading-[2.05]">
                 {chapterContent}
               </div>
             </div>
           ) : (
-            <div className="text-center py-8 text-gray-500">
+            <div className="text-center py-8 text-[var(--muted-foreground)]">
               <p className="text-sm">选择章节后内容将在此显示</p>
               <p className="text-xs mt-1">点击「AI审核」开始章节审核</p>
               <p className="text-xs">或使用右侧对话与AI讨论章节内容</p>
@@ -673,7 +673,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400">预设灵感</span>
                   )}
                 </div>
-                <button onClick={() => setIdeasOpen(false)} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: "var(--muted-foreground)" }}>✕</button>
+                <button onClick={() => setIdeasOpen(false)} className="p-1 rounded hover:bg-[var(--muted)]" style={{ color: "var(--muted-foreground)" }}>✕</button>
               </div>
               <div className="flex items-center gap-2 mb-3">
                 <button
@@ -711,7 +711,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                       >插入文末</button>
                       <button
                         onClick={() => handleCollectIdea(idea)}
-                        className="text-xs px-2 py-1 rounded-lg border hover:bg-gray-100 dark:hover:bg-gray-800"
+                        className="text-xs px-2 py-1 rounded-lg border hover:bg-[var(--muted)]"
                         style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
                       >收藏</button>
                     </div>
@@ -736,7 +736,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   <Bookmark size={18} style={{ color: "var(--primary)" }} />
                   <span className="font-semibold" style={{ color: "var(--foreground)" }}>金句收藏（{quotes.length}）</span>
                 </div>
-                <button onClick={() => setQuoteOpen(false)} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: "var(--muted-foreground)" }}>✕</button>
+                <button onClick={() => setQuoteOpen(false)} className="p-1 rounded hover:bg-[var(--muted)]" style={{ color: "var(--muted-foreground)" }}>✕</button>
               </div>
               {quoteMsg && (
                 <div className="text-sm mb-2 p-2 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800" style={{ color: "var(--foreground)" }}>{quoteMsg}</div>
@@ -777,7 +777,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   <LayoutDashboard size={18} style={{ color: "var(--primary)" }} />
                   <span className="font-semibold" style={{ color: "var(--foreground)" }}>创作数据看板</span>
                 </div>
-                <button onClick={() => setDashboardOpen(false)} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: "var(--muted-foreground)" }}>✕</button>
+                <button onClick={() => setDashboardOpen(false)} className="p-1 rounded hover:bg-[var(--muted)]" style={{ color: "var(--muted-foreground)" }}>✕</button>
               </div>
               {dashboardLoading && !dashboard ? (
                 <p className="text-sm text-center py-8" style={{ color: "var(--muted-foreground)" }}>加载中...</p>
@@ -809,7 +809,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                         return (
                           <div key={idx} className="flex items-center gap-2">
                             <span className="text-xs w-24 flex-shrink-0 truncate" style={{ color: "var(--muted-foreground)" }}>第{c.volume}卷 第{c.chapter}章</span>
-                            <div className="flex-1 h-3 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                            <div className="flex-1 h-3 rounded bg-[var(--muted)] overflow-hidden">
                               <div className="h-full rounded" style={{ width: `${pct}%`, backgroundColor: "var(--primary)", opacity: 0.85 }} />
                             </div>
                             <span className="text-xs w-16 text-right flex-shrink-0" style={{ color: "var(--muted-foreground)" }}>{c.words?.toLocaleString()}字</span>
@@ -850,7 +850,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       </main>
 
       <div
-        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-blue-400 active:bg-blue-500 transition-colors"
+        className="w-1 cursor-col-resize flex-shrink-0 hover:bg-[var(--ring)] active:bg-[var(--ring)] transition-colors"
         onMouseDown={handleMouseDown("right")}
       />
 
@@ -864,7 +864,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <button
                 onClick={() => setActiveTab("chapter")}
                 className={`px-3 py-2 text-sm transition-colors ${
-                  activeTab === "chapter" ? "bg-blue-50 dark:bg-blue-900/20 font-medium" : ""
+                  activeTab === "chapter" ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] font-medium" : ""
                 }`}
               >
                 章节对话
@@ -872,7 +872,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <button
                 onClick={() => setActiveTab("team")}
                 className={`px-3 py-2 text-sm transition-colors ${
-                  activeTab === "team" ? "bg-blue-50 dark:bg-blue-900/20 font-medium" : ""
+                  activeTab === "team" ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] font-medium" : ""
                 }`}
               >
                 团队对话
@@ -881,7 +881,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           )}
           <button
             onClick={() => setRightPanelCollapsed(!rightPanelCollapsed)}
-            className="ml-auto p-2 hover:bg-gray-100 dark:hover:bg-gray-800"
+            className="ml-auto p-2 hover:bg-[var(--muted)]"
           >
             {rightPanelCollapsed ? "‹" : "›"}
           </button>
@@ -918,12 +918,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                     }}
                     placeholder={selectedChapter ? "讨论当前章节..." : "先选择章节"}
                     disabled={!selectedChapter || loading}
-                    className="flex-1 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="flex-1 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
                   />
                   <button
                     onClick={handleSendChat}
                     disabled={!chatInput.trim() || !selectedChapter || loading}
-                    className="px-3 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
                   >
                     <Send size={16} />
                   </button>
@@ -942,12 +942,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                     }}
                     placeholder="团队消息..."
                     disabled={loading}
-                    className="flex-1 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="flex-1 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
                   />
                   <button
                     onClick={handleSendTeamMessage}
                     disabled={!teamInput.trim() || loading}
-                    className="px-3 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
                   >
                     <Send size={16} />
                   </button>
@@ -980,41 +980,41 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
         <h2 className="text-lg font-medium">AI审核报告</h2>
         <button
           onClick={onDismiss}
-          className="px-3 py-1 text-sm rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="px-3 py-1 text-sm rounded-lg hover:bg-[var(--muted)]"
         >
           关闭
         </button>
       </div>
 
-      <div className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 mb-4">
+      <div className="p-4 rounded-lg bg-[var(--muted)] dark:bg-gray-800 mb-4">
         <div className="text-center">
           <span className={`text-5xl font-bold ${getScoreColor(review.score)}`}>
             {review.score}
           </span>
-          <p className="text-sm text-gray-500 mt-1">质量评分</p>
+          <p className="text-sm text-[var(--muted-foreground)] mt-1">质量评分</p>
         </div>
         <div className="grid grid-cols-3 gap-4 mt-4 text-center">
           <div>
             <div className="text-xl font-semibold text-red-600">
               {review.issues.filter((i) => i.type === "error").length}
             </div>
-            <p className="text-xs text-gray-500">问题</p>
+            <p className="text-xs text-[var(--muted-foreground)]">问题</p>
           </div>
           <div>
             <div className="text-xl font-semibold text-yellow-600">
               {review.issues.filter((i) => i.type === "warning").length}
             </div>
-            <p className="text-xs text-gray-500">警告</p>
+            <p className="text-xs text-[var(--muted-foreground)]">警告</p>
           </div>
           <div>
-            <div className="text-xl font-semibold text-blue-600">
+            <div className="text-xl font-semibold text-[var(--primary)]">
               {review.issues.filter((i) => i.type === "suggestion").length}
             </div>
-            <p className="text-xs text-gray-500">建议</p>
+            <p className="text-xs text-[var(--muted-foreground)]">建议</p>
           </div>
         </div>
         {review.summary && (
-          <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
+          <p className="mt-4 text-sm text-gray-600 dark:text-[var(--muted-foreground)]">
             {review.summary}
           </p>
         )}
@@ -1022,7 +1022,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
 
       <div className="space-y-3">
         {review.issues.map((issue, idx) => (
-          <div key={issue.id || idx} className="p-4 rounded-lg border bg-white dark:bg-gray-900">
+          <div key={issue.id || idx} className="p-4 rounded-lg border bg-[var(--card)]">
             <div className="flex items-center gap-2 mb-2">
               <span
                 className={`px-2 py-0.5 text-xs rounded ${
@@ -1035,21 +1035,21 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
               >
                 {issue.type === "error" ? "问题" : issue.type === "warning" ? "警告" : "建议"}
               </span>
-              <span className="text-xs text-gray-500">{issue.category}</span>
+              <span className="text-xs text-[var(--muted-foreground)]">{issue.category}</span>
             </div>
             <p className="text-sm font-medium mb-1">{issue.location}</p>
-            <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">{issue.reason}</p>
+            <p className="text-xs text-gray-600 dark:text-[var(--muted-foreground)] mb-2">{issue.reason}</p>
 
             {issue.original && issue.suggested && (
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <p className="text-gray-500 mb-1">原文:</p>
+                  <p className="text-[var(--muted-foreground)] mb-1">原文:</p>
                   <div className="p-2 rounded bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 whitespace-pre-wrap">
                     {issue.original}
                   </div>
                 </div>
                 <div>
-                  <p className="text-gray-500 mb-1">修改为:</p>
+                  <p className="text-[var(--muted-foreground)] mb-1">修改为:</p>
                   <div className="p-2 rounded bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 whitespace-pre-wrap">
                     {issue.suggested}
                   </div>
@@ -1060,7 +1060,7 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
             <div className="flex justify-end gap-2 mt-3">
               <button
                 onClick={() => onApply(issue)}
-                className="px-3 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700"
+                className="px-3 py-1 text-xs rounded bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
               >
                 应用修改
               </button>
@@ -1080,7 +1080,7 @@ interface ChatViewProps {
 const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
   if (messages.length === 0) {
     return (
-      <div className="text-center py-8 text-gray-500">
+      <div className="text-center py-8 text-[var(--muted-foreground)]">
         <MessageSquare size={32} className="mx-auto mb-2 opacity-30" />
         <p className="text-sm">开始与AI讨论当前章节</p>
       </div>
@@ -1097,10 +1097,10 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
           <div
             className={`max-w-[85%] rounded-lg px-3 py-2 ${
               msg.type === "user"
-                ? "bg-blue-500 text-white"
+                ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
                 : msg.type === "system"
-                ? "bg-gray-200 dark:bg-gray-700 text-xs"
-                : "bg-gray-100 dark:bg-gray-800"
+                ? "bg-[var(--muted)] text-xs"
+                : "bg-[var(--muted)]"
             }`}
           >
             {msg.role && <div className="text-xs opacity-70 mb-1">{msg.role}</div>}
@@ -1113,7 +1113,7 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
       ))}
       {loading && (
         <div className="flex justify-start">
-          <div className="bg-gray-100 dark:bg-gray-800 rounded-lg px-3 py-2">
+          <div className="bg-[var(--muted)] rounded-lg px-3 py-2">
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
               <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
@@ -1129,7 +1129,7 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
 const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
   if (messages.length === 0) {
     return (
-      <div className="text-center py-8 text-gray-500">
+      <div className="text-center py-8 text-[var(--muted-foreground)]">
         <MessageSquare size={32} className="mx-auto mb-2 opacity-30" />
         <p className="text-sm">团队对话空间</p>
         <p className="text-xs mt-1">与团队成员和AI协作讨论</p>
@@ -1147,10 +1147,10 @@ const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
           <div
             className={`max-w-[85%] rounded-lg px-3 py-2 ${
               msg.type === "user"
-                ? "bg-blue-500 text-white"
+                ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
                 : msg.type === "system"
-                ? "bg-gray-200 dark:bg-gray-700 text-xs"
-                : "bg-gray-100 dark:bg-gray-800"
+                ? "bg-[var(--muted)] text-xs"
+                : "bg-[var(--muted)]"
             }`}
           >
             {msg.role && (
@@ -1167,7 +1167,7 @@ const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
       ))}
       {loading && (
         <div className="flex justify-start">
-          <div className="bg-gray-100 dark:bg-gray-800 rounded-lg px-3 py-2">
+          <div className="bg-[var(--muted)] rounded-lg px-3 py-2">
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
               <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />

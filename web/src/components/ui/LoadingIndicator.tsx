@@ -148,13 +148,13 @@ export function LoadingIndicator({
                   setElapsedTime(0);
                   onRetry?.();
                 }}
-                className="px-4 py-2 rounded-lg bg-blue-500 text-white font-medium hover:bg-blue-600 transition-colors"
+                className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 transition-colors"
               >
                 重试
               </button>
               <button
                 onClick={() => onTimeout?.()}
-                className="px-4 py-2 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                className="px-4 py-2 rounded-lg border font-medium hover:bg-[var(--muted)] transition-colors"
                 style={{ borderColor: 'var(--border)' }}
               >
                 取消
@@ -170,14 +170,14 @@ export function LoadingIndicator({
                   animate={{ rotate: 360 }}
                   transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}
                 >
-                  <Loader2 className="w-6 h-6 text-blue-500" />
+                  <Loader2 className="w-6 h-6 text-[var(--primary)]" />
                 </motion.div>
                 <motion.div
                   className="absolute inset-0 flex items-center justify-center"
                   animate={{ scale: [1, 1.2, 1] }}
                   transition={{ duration: 1.5, repeat: Infinity }}
                 >
-                  <Sparkles className="w-3 h-3 text-blue-400" />
+                  <Sparkles className="w-3 h-3 text-[var(--primary)]" />
                 </motion.div>
               </div>
               <div className="flex-1">
@@ -208,9 +208,9 @@ export function LoadingIndicator({
                     {currentStep !== undefined ? currentStep + 1 : 0}/{totalSteps}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                <div className="h-2 rounded-full bg-[var(--muted)] overflow-hidden">
                   <motion.div
-                    className="h-full bg-gradient-to-r from-blue-500 to-purple-500 rounded-full"
+                    className="h-full bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] rounded-full"
                     initial={{ width: 0 }}
                     animate={{ width: `${calculatedProgress || 0}%` }}
                     transition={{ duration: 0.3 }}
@@ -226,9 +226,9 @@ export function LoadingIndicator({
                   <span className="opacity-70">进度</span>
                   <span className="opacity-70">{calculatedProgress}%</span>
                 </div>
-                <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                <div className="h-2 rounded-full bg-[var(--muted)] overflow-hidden">
                   <motion.div
-                    className="h-full bg-gradient-to-r from-blue-500 to-purple-500 rounded-full"
+                    className="h-full bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] rounded-full"
                     initial={{ width: 0 }}
                     animate={{ width: `${calculatedProgress}%` }}
                     transition={{ duration: 0.3 }}
@@ -271,7 +271,7 @@ export function LoadingIndicator({
                       currentStep !== undefined && index < currentStep
                         ? 'opacity-50'
                         : currentStep === index
-                        ? 'text-blue-500 font-medium'
+                        ? 'text-[var(--primary)] font-medium'
                         : 'opacity-30'
                     }`}
                   >
@@ -280,8 +280,8 @@ export function LoadingIndicator({
                         currentStep !== undefined && index < currentStep
                           ? 'bg-green-500 text-white'
                           : currentStep === index
-                          ? 'bg-blue-500 text-white'
-                          : 'bg-gray-200 dark:bg-gray-700'
+                          ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                          : 'bg-[var(--muted)]'
                       }`}
                     >
                       {currentStep !== undefined && index < currentStep ? '✓' : index + 1}
@@ -333,7 +333,7 @@ export function SimpleLoading({
         animate={{ rotate: 360 }}
         transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
       >
-        <Loader2 className="w-5 h-5 text-blue-500" />
+        <Loader2 className="w-5 h-5 text-[var(--primary)]" />
       </motion.div>
       <span className="opacity-70">{message}</span>
     </div>

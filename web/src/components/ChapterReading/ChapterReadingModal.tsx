@@ -218,13 +218,13 @@ export function ChapterReadingModal({
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
-          className="w-full max-w-4xl max-h-[90vh] bg-white dark:bg-gray-900 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+          className="w-full max-w-4xl max-h-[90vh] bg-[var(--card)] rounded-xl shadow-2xl overflow-hidden flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {/* 头部 */}
           <div className="flex items-center justify-between px-6 py-4 border-b dark:border-gray-700">
             <div className="flex items-center gap-3">
-              <FileText size={20} className="text-blue-500" />
+              <FileText size={20} className="text-[var(--primary)]" />
               <h2 className="text-lg font-semibold">
                 第{volume}卷 第{chapter}章 {title || currentChapter?.title || ''}
               </h2>
@@ -239,7 +239,7 @@ export function ChapterReadingModal({
             </div>
             <button
               onClick={onClose}
-              className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+              className="p-2 hover:bg-[var(--muted)] rounded-lg transition-colors"
             >
               <X size={20} />
             </button>
@@ -247,7 +247,7 @@ export function ChapterReadingModal({
 
           {/* 状态栏 */}
           {currentChapter && (
-            <div className="flex items-center gap-4 px-6 py-3 bg-gray-50 dark:bg-gray-800/50 text-sm">
+            <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)] dark:bg-gray-800/50 text-sm">
               {currentChapter.word_count > 0 && (
                 <span className="flex items-center gap-1">
                   <FileText size={14} />
@@ -264,7 +264,7 @@ export function ChapterReadingModal({
                 </span>
               )}
               {currentChapter.ai_summary && (
-                <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
+                <span className="flex items-center gap-1 text-[var(--muted-foreground)]">
                   <Brain size={14} />
                   {currentChapter.ai_summary}
                 </span>
@@ -285,7 +285,7 @@ export function ChapterReadingModal({
           <div className="flex-1 overflow-y-auto px-6 py-4">
             {isLoading ? (
               <div className="flex items-center justify-center h-40">
-                <Loader2 size={24} className="animate-spin text-gray-400" />
+                <Loader2 size={24} className="animate-spin text-[var(--muted-foreground)]" />
               </div>
             ) : (
               <>
@@ -305,7 +305,7 @@ export function ChapterReadingModal({
           </div>
 
           {/* 底部工具栏 */}
-          <div className="flex items-center justify-between px-6 py-4 border-t dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
+          <div className="flex items-center justify-between px-6 py-4 border-t dark:border-gray-700 bg-[var(--muted)] dark:bg-gray-800/50">
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setShowVersionHistory(true)}
@@ -420,13 +420,13 @@ export function ChapterReadingModal({
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 20 }}
-                className="border-t dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-4"
+                className="border-t dark:border-gray-700 bg-[var(--muted)] dark:bg-gray-800/50 p-4"
               >
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-medium text-sm">对话修改</h3>
                   <button
                     onClick={() => setShowModifyPanel(false)}
-                    className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 text-sm"
+                    className="text-[var(--muted-foreground)] hover:text-gray-700 dark:hover:text-[var(--muted-foreground)] text-sm"
                   >
                     关闭
                   </button>
@@ -436,7 +436,7 @@ export function ChapterReadingModal({
                   onChange={(e) => setModifyInstruction(e.target.value)}
                   placeholder="请输入修改要求，例如：把本章打斗场景写得更紧张一些，增加主角的心理描写..."
                   rows={3}
-                  className="w-full p-3 text-sm rounded-lg border dark:border-gray-700 bg-white dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500 resize-y"
+                  className="w-full p-3 text-sm rounded-lg border dark:border-gray-700 bg-[var(--card)] focus:outline-none focus:ring-2 focus:ring-purple-500 resize-y"
                 />
                 {modifyError && (
                   <p className="mt-1 text-sm text-red-500">{modifyError}</p>

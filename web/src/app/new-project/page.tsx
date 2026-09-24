@@ -310,16 +310,16 @@ export default function NewProjectPage() {
           <div
             className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
               s === step
-                ? 'bg-blue-500 text-white scale-110'
+                ? 'bg-[var(--primary)] text-[var(--primary-foreground)] scale-110'
                 : s < step
                 ? 'bg-green-500 text-white'
-                : 'bg-gray-200 dark:bg-gray-700 text-gray-500'
+                : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
             }`}
           >
             {s < step ? <Check size={16} /> : s}
           </div>
           {s < totalSteps && (
-            <div className={`w-6 h-0.5 mx-1 ${s < step ? 'bg-green-500' : 'bg-gray-200 dark:bg-gray-700'}`} />
+            <div className={`w-6 h-0.5 mx-1 ${s < step ? 'bg-green-500' : 'bg-[var(--muted)]'}`} />
           )}
         </div>
       ))}
@@ -353,7 +353,7 @@ export default function NewProjectPage() {
           setSelectedBookName(`《${formData.protagonist_name}传奇》`);
           setStep(7); // 直接跳到最后确认步骤
         }}
-        className="w-full p-6 rounded-xl border-2 text-left transition-all hover:scale-[1.02] bg-gradient-to-r from-blue-500 to-purple-500 text-white"
+        className="w-full p-6 rounded-xl border-2 text-left transition-all hover:scale-[1.02] bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] text-white"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center">
@@ -387,8 +387,8 @@ export default function NewProjectPage() {
           onClick={() => { setMode('auto'); setStep(2); }}
           className={`p-6 rounded-xl border-2 text-left transition-all hover:scale-[1.02] ${
             mode === 'auto'
-              ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-              : 'border-gray-200 dark:border-gray-700 hover:border-blue-300'
+              ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+              : 'border-gray-200 dark:border-gray-700 hover:border-[var(--ring)]'
           }`}
           style={{ borderColor: mode === 'auto' ? 'var(--accent, #3b82f6)' : 'var(--border)' }}
         >
@@ -411,8 +411,8 @@ export default function NewProjectPage() {
           onClick={() => { setMode('inspiration'); setStep(2); }}
           className={`p-6 rounded-xl border-2 text-left transition-all hover:scale-[1.02] ${
             mode === 'inspiration'
-              ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-              : 'border-gray-200 dark:border-gray-700 hover:border-blue-300'
+              ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+              : 'border-gray-200 dark:border-gray-700 hover:border-[var(--ring)]'
           }`}
           style={{ borderColor: mode === 'inspiration' ? 'var(--accent, #3b82f6)' : 'var(--border)' }}
         >
@@ -467,14 +467,14 @@ export default function NewProjectPage() {
                     onClick={() => setSelectedIdea(idea)}
                     className={`w-full p-4 rounded-lg border text-left transition-all ${
                       selectedIdea === idea
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'hover:border-blue-300'
+                        ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                        : 'hover:border-[var(--ring)]'
                     }`}
                     style={{ borderColor: selectedIdea === idea ? 'var(--accent, #3b82f6)' : 'var(--border)' }}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <h3 className="font-bold">{idea.title}</h3>
-                      <span className="text-xs px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800">
+                      <span className="text-xs px-2 py-1 rounded-full bg-[var(--muted)]">
                         {idea.genre}
                       </span>
                     </div>
@@ -485,7 +485,7 @@ export default function NewProjectPage() {
               
               <button
                 onClick={fetchAiIdeas}
-                className="w-full py-2 text-sm text-blue-500 hover:text-blue-600 flex items-center justify-center gap-2"
+                className="w-full py-2 text-sm text-[var(--primary)] hover:opacity-80 flex items-center justify-center gap-2"
               >
                 <RefreshCw size={16} />
                 换一批创意
@@ -504,7 +504,7 @@ export default function NewProjectPage() {
             value={userIdea}
             onChange={(e) => setUserIdea(e.target.value)}
             placeholder="例如：现代人穿越到1966年附身世界第一台AI机器人，见证AI发展史"
-            className="w-full h-32 p-4 rounded-lg border resize-none focus:ring-2 focus:ring-blue-500 outline-none"
+            className="w-full h-32 p-4 rounded-lg border resize-none focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
             style={{
               borderColor: 'var(--border)',
               backgroundColor: 'var(--card)',
@@ -544,7 +544,7 @@ export default function NewProjectPage() {
           <button
             onClick={validateUserIdea}
             disabled={!userIdea.trim() || validatingIdea}
-            className="w-full py-3 rounded-lg border border-blue-500 text-blue-500 font-medium hover:bg-blue-50 dark:hover:bg-blue-900/20 disabled:opacity-50 flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-lg border border-[var(--primary)] text-[var(--primary)] font-medium hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {validatingIdea ? (
               <>
@@ -561,7 +561,7 @@ export default function NewProjectPage() {
       <div className="flex gap-4 pt-4">
         <button
           onClick={() => setStep(1)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
           style={{ borderColor: 'var(--border)' }}
         >
           上一步
@@ -575,7 +575,7 @@ export default function NewProjectPage() {
             setStep(3);
           }}
           disabled={mode === 'auto' ? !selectedIdea : !userIdea.trim()}
-          className="flex-1 py-3 rounded-lg bg-blue-500 text-white font-medium disabled:opacity-50 hover:bg-blue-600"
+          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90"
         >
           下一步
         </button>
@@ -604,8 +604,8 @@ export default function NewProjectPage() {
               onClick={() => setFormData({ ...formData, genre })}
               className={`px-4 py-2 rounded-lg border transition-colors ${
                 formData.genre === genre
-                  ? 'bg-blue-500 text-white border-blue-500'
-                  : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                  : 'hover:bg-[var(--muted)]'
               }`}
               style={{ borderColor: formData.genre === genre ? 'var(--accent, #3b82f6)' : 'var(--border)' }}
             >
@@ -624,8 +624,8 @@ export default function NewProjectPage() {
               onClick={() => setFormData({ ...formData, style })}
               className={`px-4 py-2 rounded-lg border transition-colors ${
                 formData.style === style
-                  ? 'bg-blue-500 text-white border-blue-500'
-                  : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+                  : 'hover:bg-[var(--muted)]'
               }`}
               style={{ borderColor: formData.style === style ? 'var(--accent, #3b82f6)' : 'var(--border)' }}
             >
@@ -641,7 +641,7 @@ export default function NewProjectPage() {
           type="number"
           value={formData.target_words}
           onChange={(e) => setFormData({ ...formData, target_words: parseInt(e.target.value) || DEFAULTS.targetWords })}
-          className="w-full p-3 rounded-lg border focus:ring-2 focus:ring-blue-500 outline-none"
+          className="w-full p-3 rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           style={{
             borderColor: 'var(--border)',
             backgroundColor: 'var(--card)',
@@ -662,7 +662,7 @@ export default function NewProjectPage() {
               setFormData({ ...formData, chapter_words: value || DEFAULTS.chapterWords });
             }
           }}
-          className="w-full p-3 rounded-lg border focus:ring-2 focus:ring-blue-500 outline-none"
+          className="w-full p-3 rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           style={{
             borderColor: 'var(--border)',
             backgroundColor: 'var(--card)',
@@ -675,14 +675,14 @@ export default function NewProjectPage() {
       <div className="flex gap-4 pt-4">
         <button
           onClick={() => setStep(2)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
           style={{ borderColor: 'var(--border)' }}
         >
           上一步
         </button>
         <button
           onClick={() => setStep(4)}
-          className="flex-1 py-3 rounded-lg bg-blue-500 text-white font-medium hover:bg-blue-600"
+          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90"
         >
           下一步
         </button>
@@ -702,7 +702,7 @@ export default function NewProjectPage() {
         <p className="opacity-60">设置主角名字，将贯穿整部小说</p>
       </div>
       
-      <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
+      <div className="p-4 rounded-lg bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] border border-[var(--ring)]">
         <p className="text-sm">
           💡 您可以自定义主角名字，或使用默认名字。这些名字将贯穿整部小说。
         </p>
@@ -716,7 +716,7 @@ export default function NewProjectPage() {
           onChange={(e) => setFormData({ ...formData, protagonist_name: e.target.value })}
           placeholder="主角名字"
           autoComplete="name"
-          className="w-full p-3 rounded-lg border focus:ring-2 focus:ring-blue-500 outline-none"
+          className="w-full p-3 rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           style={{
             borderColor: 'var(--border)',
             backgroundColor: 'var(--card)',
@@ -733,7 +733,7 @@ export default function NewProjectPage() {
           onChange={(e) => setFormData({ ...formData, heroine_name: e.target.value })}
           placeholder="女主名字"
           autoComplete="name"
-          className="w-full p-3 rounded-lg border focus:ring-2 focus:ring-blue-500 outline-none"
+          className="w-full p-3 rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           style={{
             borderColor: 'var(--border)',
             backgroundColor: 'var(--card)',
@@ -745,14 +745,14 @@ export default function NewProjectPage() {
       <div className="flex gap-4 pt-4">
         <button
           onClick={() => setStep(3)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
           style={{ borderColor: 'var(--border)' }}
         >
           上一步
         </button>
         <button
           onClick={() => setStep(5)}
-          className="flex-1 py-3 rounded-lg bg-blue-500 text-white font-medium hover:bg-blue-600"
+          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90"
         >
           下一步
         </button>
@@ -817,14 +817,14 @@ export default function NewProjectPage() {
       <div className="flex gap-4 pt-4">
         <button
           onClick={() => setStep(4)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
           style={{ borderColor: 'var(--border)' }}
         >
           上一步
         </button>
         <button
           onClick={() => setStep(6)}
-          className="flex-1 py-3 rounded-lg bg-blue-500 text-white font-medium hover:bg-blue-600"
+          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90"
         >
           下一步
         </button>
@@ -867,8 +867,8 @@ export default function NewProjectPage() {
                 }}
                 className={`w-full p-4 rounded-lg border text-left transition-all ${
                   selectedBookName === suggestion.name && !customBookName
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                    : 'hover:border-blue-300'
+                    ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                    : 'hover:border-[var(--ring)]'
                 }`}
                 style={{ borderColor: selectedBookName === suggestion.name && !customBookName ? 'var(--accent, #3b82f6)' : 'var(--border)' }}
               >
@@ -897,7 +897,7 @@ export default function NewProjectPage() {
             value={customBookName}
             onChange={(e) => setCustomBookName(e.target.value)}
             placeholder="输入自定义书名..."
-            className="w-full p-3 rounded-lg border focus:ring-2 focus:ring-blue-500 outline-none"
+            className="w-full p-3 rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
             style={{
               borderColor: customBookName ? 'var(--accent, #3b82f6)' : 'var(--border)',
               backgroundColor: 'var(--card)',
@@ -911,7 +911,7 @@ export default function NewProjectPage() {
               <div className="flex items-center gap-2 mb-2">
                 {checkingBookName ? (
                   <div className="flex items-center gap-2 w-full">
-                    <Loader2 size={16} className="animate-spin text-blue-500" />
+                    <Loader2 size={16} className="animate-spin text-[var(--primary)]" />
                     <span className="text-sm">检查书名唯一性...</span>
                     <span className="text-xs opacity-50 ml-auto">预计 5-10 秒</span>
                   </div>
@@ -947,7 +947,7 @@ export default function NewProjectPage() {
       <div className="flex gap-4 pt-4">
         <button
           onClick={() => setStep(5)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
           style={{ borderColor: 'var(--border)' }}
         >
           上一步
@@ -955,7 +955,7 @@ export default function NewProjectPage() {
         <button
           onClick={() => setStep(7)}
           disabled={!selectedBookName && !customBookName}
-          className="flex-1 py-3 rounded-lg bg-blue-500 text-white font-medium disabled:opacity-50 hover:bg-blue-600"
+          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90"
         >
           下一步
         </button>
@@ -1021,7 +1021,7 @@ export default function NewProjectPage() {
       <div className="flex gap-4 pt-4">
         <button
           onClick={() => setStep(6)}
-          className="flex-1 py-3 rounded-lg border font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex-1 py-3 rounded-lg border font-medium hover:bg-[var(--muted)]"
           style={{ borderColor: 'var(--border)' }}
         >
           上一步
@@ -1029,7 +1029,7 @@ export default function NewProjectPage() {
         <button
           onClick={handleCreateProject}
           disabled={isLoading}
-          className="flex-1 py-3 rounded-lg bg-blue-500 text-white font-medium disabled:opacity-50 hover:bg-blue-600 flex items-center justify-center gap-2"
+          className="flex-1 py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 hover:opacity-90 flex items-center justify-center gap-2"
         >
           {isLoading ? (
             <>
@@ -1068,7 +1068,7 @@ export default function NewProjectPage() {
             <span>返回</span>
           </Link>
           <Link href="/" className="flex items-center gap-2 hover:opacity-80">
-            <span className="text-xl font-bold">📚 OpenNovel</span>
+            <span className="text-lg font-semibold" style={{ fontFamily: "var(--font-serif)" }}>OpenNovel</span>
           </Link>
           <ThemeToggle />
         </div>

@@ -131,7 +131,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
   if (loading) {
     return (
       <div className="flex items-center justify-center h-32">
-        <div className="flex items-center gap-2 text-gray-500">
+        <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
           <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
           加载中...
         </div>
@@ -141,11 +141,11 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <History size={16} />
           <span className="font-medium">版本历史</span>
-          <span className="text-xs text-gray-500">({versions.length})</span>
+          <span className="text-xs text-[var(--muted-foreground)]">({versions.length})</span>
         </div>
         <div className="flex gap-1">
           <button
@@ -172,7 +172,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
       </div>
 
       {versions.length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-32 text-gray-500">
+        <div className="flex flex-col items-center justify-center h-32 text-[var(--muted-foreground)]">
           <History size={32} className="mb-2 opacity-30" />
           <p className="text-sm">暂无版本记录</p>
         </div>
@@ -188,22 +188,22 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
               <div
                 key={version.version_id}
                 className={`border-b border-gray-100 dark:border-gray-800 ${
-                  isCurrent ? "bg-blue-50 dark:bg-blue-900/20" : ""
+                  isCurrent ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]" : ""
                 }`}
               >
-                <div className="flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                <div className="flex items-center justify-between p-3 hover:bg-[var(--muted)]/50">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium truncate">
                         {version.version_id}
                       </span>
                       {isCurrent && (
-                        <span className="px-1.5 py-0.5 text-xs bg-blue-500 text-white rounded">
+                        <span className="px-1.5 py-0.5 text-xs bg-[var(--primary)] text-[var(--primary-foreground)] rounded">
                           当前
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                    <div className="flex items-center gap-3 mt-1 text-xs text-[var(--muted-foreground)]">
                       <span>{formatDate(version.created_at)}</span>
                       <span>{formatWordCount(version.word_count)}</span>
                       {change !== null && (
@@ -246,7 +246,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                 </div>
 
                 {isExpanded && (
-                  <div className="px-3 pb-3 text-xs text-gray-600 dark:text-gray-400">
+                  <div className="px-3 pb-3 text-xs text-[var(--muted-foreground)]">
                     <p>文件: {version.filename}</p>
                     <p>标题: {version.title}</p>
                   </div>
@@ -273,26 +273,26 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
       )}
 
       {logs.length > 0 && (
-        <div className="border-t border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-2 bg-gray-50 dark:bg-gray-800">
+        <div className="border-t border-[var(--border)]">
+          <div className="px-4 py-2 bg-[var(--muted)] dark:bg-gray-800">
             <span className="text-sm font-medium">修改记录</span>
           </div>
           <div className="max-h-48 overflow-y-auto">
             {logs.map((log, idx) => (
               <div
                 key={idx}
-                className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer"
+                className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 hover:bg-[var(--muted)]/50 cursor-pointer"
                 onClick={() => onViewLog?.(log)}
               >
                 <div className="flex items-center justify-between">
                   <span className={`px-1.5 py-0.5 text-xs rounded ${getActionColor(log.action)}`}>
                     {getActionLabel(log.action)}
                   </span>
-                  <span className="text-xs text-gray-500">
+                  <span className="text-xs text-[var(--muted-foreground)]">
                     {formatDate(log.timestamp)}
                   </span>
                 </div>
-                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 truncate">
+                <p className="text-xs text-[var(--muted-foreground)] mt-1 truncate">
                   {log.user}
                 </p>
               </div>
@@ -322,8 +322,8 @@ const CompareView: React.FC<CompareViewProps> = ({
 
   return (
     <div className="flex-1 overflow-hidden">
-      <div className="flex h-10 border-b border-gray-200 dark:border-gray-700">
-        <div className="flex-1 p-2 text-center text-sm font-medium border-r border-gray-200 dark:border-gray-700">
+      <div className="flex h-10 border-b border-[var(--border)]">
+        <div className="flex-1 p-2 text-center text-sm font-medium border-r border-[var(--border)]">
           {leftVersion ? leftVersion.version_id : "选择版本A"}
         </div>
         <div className="flex-1 p-2 text-center text-sm font-medium">
@@ -332,7 +332,7 @@ const CompareView: React.FC<CompareViewProps> = ({
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-2 border-r border-gray-200 dark:border-gray-700">
+        <div className="flex-1 overflow-y-auto p-2 border-r border-[var(--border)]">
           <div className="space-y-1">
             {versions.slice(0, 10).map((version) => (
               <button
@@ -340,7 +340,7 @@ const CompareView: React.FC<CompareViewProps> = ({
                 onClick={() => onSelectVersion(version)}
                 className={`w-full p-2 text-left text-sm rounded ${
                   selectedVersions[0] === version.version_id
-                    ? "bg-blue-100 dark:bg-blue-900/30"
+                    ? "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]"
                     : "hover:bg-gray-100 dark:hover:bg-gray-700"
                 }`}
               >
@@ -359,7 +359,7 @@ const CompareView: React.FC<CompareViewProps> = ({
                   onClick={() => onSelectVersion(version)}
                   className={`w-full p-2 text-left text-sm rounded ${
                     selectedVersions[1] === version.version_id
-                      ? "bg-blue-100 dark:bg-blue-900/30"
+                      ? "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]"
                       : "hover:bg-gray-100 dark:hover:bg-gray-700"
                   }`}
                 >
@@ -368,7 +368,7 @@ const CompareView: React.FC<CompareViewProps> = ({
               ))}
             </div>
           ) : (
-            <div className="flex items-center justify-center h-full text-gray-400 text-sm">
+            <div className="flex items-center justify-center h-full text-[var(--muted-foreground)] text-sm">
               从左侧选择一个版本
             </div>
           )}
@@ -376,10 +376,10 @@ const CompareView: React.FC<CompareViewProps> = ({
       </div>
 
       {leftVersion && rightVersion && onViewVersion && (
-        <div className="p-2 border-t border-gray-200 dark:border-gray-700">
+        <div className="p-2 border-t border-[var(--border)]">
           <button
             onClick={() => onViewVersion(leftVersion)}
-            className="w-full p-2 text-sm bg-blue-500 text-white rounded hover:bg-blue-600"
+            className="w-full p-2 text-sm bg-[var(--primary)] text-[var(--primary-foreground)] rounded hover:bg-blue-600"
           >
             查看对比
           </button>

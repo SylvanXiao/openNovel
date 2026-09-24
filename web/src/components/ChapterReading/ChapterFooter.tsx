@@ -29,7 +29,7 @@ export function ChapterFooter({
       <button
         onClick={onAIReview}
         disabled={isReviewing}
-        className="flex items-center gap-1 px-4 py-2 text-sm bg-blue-500 text-white hover:bg-blue-600 disabled:bg-blue-300 rounded-lg transition-colors"
+        className="flex items-center gap-1 px-4 py-2 text-sm bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:bg-blue-300 rounded-lg transition-colors"
       >
         {isReviewing ? (
           <>
@@ -59,7 +59,7 @@ export function ChapterFooter({
         <button
           onClick={onPrev}
           disabled={!hasPrev}
-          className="p-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
+          className="p-2 text-[var(--muted-foreground)] hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
           title="上一章"
         >
           <ChevronLeft size={18} />
@@ -67,7 +67,7 @@ export function ChapterFooter({
         <button
           onClick={onNext}
           disabled={!hasNext}
-          className="p-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
+          className="p-2 text-[var(--muted-foreground)] hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg transition-colors"
           title="下一章"
         >
           <ChevronRight size={18} />

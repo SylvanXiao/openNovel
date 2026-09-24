@@ -504,7 +504,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
               </div>
               <button
                 onClick={onClose}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                className="p-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
               >
                 <X size={20} style={{ color: 'var(--muted-foreground)' }} />
               </button>
@@ -530,7 +530,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                         key={agent.id}
                         onClick={() => setSelectedAgentId(agent.id)}
                         className={`w-full flex items-center gap-2 p-2 rounded-lg mb-1 transition-colors text-left ${
-                          isSelected ? 'bg-blue-50 dark:bg-blue-900/30' : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                          isSelected ? 'bg-blue-50 dark:bg-blue-900/30' : 'hover:bg-[var(--muted)]'
                         }`}
                         style={{ 
                           borderLeft: isSelected ? `3px solid ${agent.color}` : '3px solid transparent',
@@ -642,9 +642,9 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                         {getProviderIcon(currentProvider)}
                         <span style={{ color: 'var(--foreground)' }}>{currentProvider.name}</span>
                         {currentProvider.region === 'china' ? (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">国内</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)] dark:text-blue-400">国内</span>
                         ) : (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">国外</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--muted)] text-[var(--muted-foreground)]">国外</span>
                         )}
                       </div>
                       <ChevronRight size={16} style={{ color: 'var(--muted-foreground)' }} className={`transition-transform ${showProviderList ? 'rotate-90' : ''}`} />
@@ -662,7 +662,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                           <div className="mt-2 p-2 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}>
                             {/* 国内供应商 */}
                             <div>
-                              <div className="text-xs text-gray-500 mb-1 px-1 flex items-center gap-1">
+                              <div className="text-xs text-[var(--muted-foreground)] mb-1 px-1 flex items-center gap-1">
                                 <span>🇨🇳</span> 国内供应商
                               </div>
                               <div className="grid grid-cols-2 gap-1">
@@ -672,8 +672,8 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                                     onClick={() => handleProviderSelect(provider.id)}
                                     className={`flex items-center gap-1.5 p-2 rounded text-sm transition-colors ${
                                       tempConfig.provider === provider.id 
-                                        ? 'bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-500' 
-                                        : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                                        ? 'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] ring-1 ring-blue-500' 
+                                        : 'hover:bg-[var(--muted)]'
                                     }`}
                                   >
                                     {getProviderIcon(provider)}
@@ -685,7 +685,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                             
                             {/* 国外供应商 */}
                             <div>
-                              <div className="text-xs text-gray-500 mb-1 px-1 flex items-center gap-1">
+                              <div className="text-xs text-[var(--muted-foreground)] mb-1 px-1 flex items-center gap-1">
                                 <span>🌍</span> 国外供应商
                               </div>
                               <div className="grid grid-cols-2 gap-1">
@@ -695,8 +695,8 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                                     onClick={() => handleProviderSelect(provider.id)}
                                     className={`flex items-center gap-1.5 p-2 rounded text-sm transition-colors ${
                                       tempConfig.provider === provider.id 
-                                        ? 'bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-500' 
-                                        : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                                        ? 'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] ring-1 ring-blue-500' 
+                                        : 'hover:bg-[var(--muted)]'
                                     }`}
                                   >
                                     {getProviderIcon(provider)}
@@ -719,7 +719,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                     <select
                       value={tempConfig.model}
                       onChange={(e) => setTempConfig({ ...tempConfig, model: e.target.value })}
-                      className="w-full p-3 rounded-lg border outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full p-3 rounded-lg border outline-none focus:ring-2 focus:ring-[var(--ring)]"
                       style={{ 
                         backgroundColor: 'var(--background)', 
                         borderColor: 'var(--border)',
@@ -749,7 +749,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                           value={tempConfig.apiKey}
                           onChange={(e) => setTempConfig({ ...tempConfig, apiKey: e.target.value })}
                           placeholder="请输入您的 API Key"
-                          className="w-full p-3 pr-10 rounded-lg border outline-none focus:ring-2 focus:ring-blue-500"
+                          className="w-full p-3 pr-10 rounded-lg border outline-none focus:ring-2 focus:ring-[var(--ring)]"
                           style={{ 
                             backgroundColor: 'var(--background)', 
                             borderColor: 'var(--border)',
@@ -779,7 +779,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                       value={tempConfig.baseUrl || ''}
                       onChange={(e) => setTempConfig({ ...tempConfig, baseUrl: e.target.value })}
                       placeholder={currentProvider.defaultBaseUrl || '输入自定义 API 地址'}
-                      className="w-full p-3 rounded-lg border outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full p-3 rounded-lg border outline-none focus:ring-2 focus:ring-[var(--ring)]"
                       style={{ 
                         backgroundColor: 'var(--background)', 
                         borderColor: 'var(--border)',
@@ -797,12 +797,12 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                       className={`flex items-center gap-2 p-3 rounded-lg ${
                         testStatus === 'success' ? 'bg-green-50 dark:bg-green-900/20' :
                         testStatus === 'error' ? 'bg-red-50 dark:bg-red-900/20' :
-                        'bg-blue-50 dark:bg-blue-900/20'
+                        'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
                       }`}
                     >
                       {testStatus === 'testing' && (
                         <>
-                          <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                          <div className="w-4 h-4 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
                           <span style={{ color: 'var(--foreground)' }}>正在测试连接...</span>
                         </>
                       )}
@@ -826,12 +826,12 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                     <div 
                       className={`flex items-center gap-2 p-3 rounded-lg ${
                         saveStatus === 'success' ? 'bg-green-50 dark:bg-green-900/20' :
-                        'bg-blue-50 dark:bg-blue-900/20'
+                        'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
                       }`}
                     >
                       {saveStatus === 'saving' && (
                         <>
-                          <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                          <div className="w-4 h-4 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
                           <span style={{ color: 'var(--foreground)' }}>正在保存...</span>
                         </>
                       )}
@@ -856,14 +856,14 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                 <button
                   onClick={handleTest}
                   disabled={testStatus === 'testing'}
-                  className="px-4 py-2 rounded-lg border transition-colors hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg border transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
                   style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
                 >
                   测试连接
                 </button>
                 <button
                   onClick={handleApplyToAll}
-                  className="px-4 py-2 rounded-lg border transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
+                  className="px-4 py-2 rounded-lg border transition-colors hover:bg-[var(--muted)]"
                   style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
                 >
                   应用到全部
@@ -872,7 +872,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
               <div className="flex gap-2">
                 <button
                   onClick={onClose}
-                  className="px-4 py-2 rounded-lg border transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
+                  className="px-4 py-2 rounded-lg border transition-colors hover:bg-[var(--muted)]"
                   style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
                 >
                   取消

@@ -40,9 +40,9 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
 
   const renderSideBySide = () => (
     <div className="flex h-full">
-      <div className="flex-1 border-r border-gray-200 dark:border-gray-700 overflow-auto">
-        <div className="sticky top-0 bg-gray-100 dark:bg-gray-800 px-4 py-2 text-sm font-medium border-b border-gray-200 dark:border-gray-700">
-          <span className="text-gray-500">旧版本:</span> {oldVersion.title || oldVersion.id}
+      <div className="flex-1 border-r border-[var(--border)] overflow-auto">
+        <div className="sticky top-0 bg-[var(--muted)] px-4 py-2 text-sm font-medium border-b border-[var(--border)]">
+          <span className="text-[var(--muted-foreground)]">旧版本:</span> {oldVersion.title || oldVersion.id}
         </div>
         <div className="font-mono text-sm">
           {diffLines
@@ -56,7 +56,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
                     : ""
                 }`}
               >
-                <span className="w-12 flex-shrink-0 text-right pr-2 text-gray-400 select-none border-r border-gray-200 dark:border-gray-700">
+                <span className="w-12 flex-shrink-0 text-right pr-2 text-[var(--muted-foreground)] select-none border-r border-[var(--border)]">
                   {line.oldLineNumber || ""}
                 </span>
                 <pre className="flex-1 px-2 whitespace-pre-wrap break-all">
@@ -69,8 +69,8 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
       </div>
 
       <div className="flex-1 overflow-auto">
-        <div className="sticky top-0 bg-gray-100 dark:bg-gray-800 px-4 py-2 text-sm font-medium border-b border-gray-200 dark:border-gray-700">
-          <span className="text-gray-500">新版本:</span> {newVersion.title || newVersion.id}
+        <div className="sticky top-0 bg-[var(--muted)] px-4 py-2 text-sm font-medium border-b border-[var(--border)]">
+          <span className="text-[var(--muted-foreground)]">新版本:</span> {newVersion.title || newVersion.id}
         </div>
         <div className="font-mono text-sm">
           {diffLines
@@ -84,7 +84,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
                     : ""
                 }`}
               >
-                <span className="w-12 flex-shrink-0 text-right pr-2 text-gray-400 select-none border-r border-gray-200 dark:border-gray-700">
+                <span className="w-12 flex-shrink-0 text-right pr-2 text-[var(--muted-foreground)] select-none border-r border-[var(--border)]">
                   {line.newLineNumber || ""}
                 </span>
                 <pre className="flex-1 px-2 whitespace-pre-wrap break-all">
@@ -100,7 +100,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
 
   const renderInline = () => (
     <div className="h-full overflow-auto font-mono text-sm">
-      <div className="sticky top-0 bg-gray-100 dark:bg-gray-800 px-4 py-2 text-sm font-medium border-b border-gray-200 dark:border-gray-700">
+      <div className="sticky top-0 bg-[var(--muted)] px-4 py-2 text-sm font-medium border-b border-[var(--border)]">
         行内对比 - {oldVersion.title || oldVersion.id} → {newVersion.title || newVersion.id}
       </div>
       {diffLines.map((line, idx) => (
@@ -114,7 +114,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
               : ""
           }`}
         >
-          <span className="w-12 flex-shrink-0 text-right pr-2 text-gray-400 select-none border-r border-gray-200 dark:border-gray-700">
+          <span className="w-12 flex-shrink-0 text-right pr-2 text-[var(--muted-foreground)] select-none border-r border-[var(--border)]">
             {line.lineNumber || ""}
           </span>
           <span
@@ -123,7 +123,7 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
                 ? "text-green-600"
                 : line.type === "removed"
                 ? "text-red-600"
-                : "text-gray-400"
+                : "text-[var(--muted-foreground)]"
             }`}
           >
             {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
@@ -138,18 +138,18 @@ export const VersionComparePanel: React.FC<VersionComparePanelProps> = ({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
         <div className="flex items-center gap-4">
           <span className="font-medium">版本对比</span>
           <div className="flex items-center gap-2 text-xs">
             <span className="text-green-600">+{stats.added}行</span>
             <span className="text-red-600">-{stats.removed}行</span>
-            <span className="text-gray-500">{stats.unchanged}行未变</span>
+            <span className="text-[var(--muted-foreground)]">{stats.unchanged}行未变</span>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex bg-gray-100 dark:bg-gray-800 rounded p-0.5">
+          <div className="flex bg-[var(--muted)] rounded p-0.5">
             <button
               onClick={() => onModeChange?.("side-by-side")}
               className={`px-2 py-1 text-xs rounded flex items-center gap-1 ${

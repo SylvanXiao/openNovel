@@ -72,12 +72,12 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
       batch_fix: {
         label: "批量修复",
         icon: <CheckCircle size={14} />,
-        color: "text-blue-600 bg-blue-50 dark:bg-blue-900/20",
+        color: "text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]",
       },
       manual_edit: {
         label: "手动编辑",
         icon: <FileText size={14} />,
-        color: "text-gray-600 bg-gray-50 dark:bg-gray-800",
+        color: "text-gray-600 bg-[var(--muted)] dark:bg-gray-800",
       },
       ignore_suggestion: {
         label: "忽略建议",
@@ -88,7 +88,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
     return infoMap[action] || {
       label: action,
       icon: <FileText size={14} />,
-      color: "text-gray-600 bg-gray-50",
+      color: "text-gray-600 bg-[var(--muted)]",
     };
   };
 
@@ -112,7 +112,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
   if (loading) {
     return (
       <div className="flex items-center justify-center h-32">
-        <div className="flex items-center gap-2 text-gray-500">
+        <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
           <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
           加载中...
         </div>
@@ -122,23 +122,23 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <FileText size={16} />
           <span className="font-medium">修改记录</span>
-          <span className="text-xs text-gray-500">({filteredLogs.length})</span>
+          <span className="text-xs text-[var(--muted-foreground)]">({filteredLogs.length})</span>
         </div>
         <button
           onClick={() => setFilter({})}
-          className="text-xs text-blue-600 hover:underline"
+          className="text-xs text-[var(--primary)] hover:underline"
         >
           清除筛选
         </button>
       </div>
 
-      <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
+      <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 bg-[var(--muted)] dark:bg-gray-800/50">
         <div className="flex items-center gap-2 text-xs">
-          <Filter size={12} className="text-gray-400" />
+          <Filter size={12} className="text-[var(--muted-foreground)]" />
           <select
             value={filter.action || ""}
             onChange={(e) => handleFilterChange("action", e.target.value)}
@@ -168,7 +168,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
 
       <div className="flex-1 overflow-y-auto">
         {filteredLogs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-32 text-gray-500">
+          <div className="flex flex-col items-center justify-center h-32 text-[var(--muted-foreground)]">
             <FileText size={32} className="mb-2 opacity-30" />
             <p className="text-sm">暂无修改记录</p>
           </div>
@@ -181,7 +181,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
               return (
                 <div
                   key={idx}
-                  className="hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                  className="hover:bg-[var(--muted)]/50"
                 >
                   <div
                     className="flex items-center justify-between p-3 cursor-pointer"
@@ -195,11 +195,11 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
                           {actionInfo.icon}
                           {actionInfo.label}
                         </span>
-                        <span className="text-xs text-gray-500">
+                        <span className="text-xs text-[var(--muted-foreground)]">
                           第{log.volume}卷第{log.chapter}章
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                      <div className="flex items-center gap-3 mt-1 text-xs text-[var(--muted-foreground)]">
                         <span className="flex items-center gap-1">
                           <User size={10} />
                           {log.user}
@@ -212,7 +212,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
                     </div>
                     <ChevronRight
                       size={16}
-                      className={`text-gray-400 transition-transform ${
+                      className={`text-[var(--muted-foreground)] transition-transform ${
                         isExpanded ? "rotate-90" : ""
                       }`}
                     />
@@ -225,19 +225,19 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
                     >
                       <div className="space-y-2">
                         <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
-                            <div className="text-gray-500 mb-1">时间</div>
+                          <div className="p-2 bg-[var(--muted)] dark:bg-gray-800 rounded">
+                            <div className="text-[var(--muted-foreground)] mb-1">时间</div>
                             <div>{formatDate(log.timestamp)}</div>
                           </div>
-                          <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
-                            <div className="text-gray-500 mb-1">操作者</div>
+                          <div className="p-2 bg-[var(--muted)] dark:bg-gray-800 rounded">
+                            <div className="text-[var(--muted-foreground)] mb-1">操作者</div>
                             <div>{log.user}</div>
                           </div>
                         </div>
 
                         {log.original && (
                           <div>
-                            <div className="text-xs text-gray-500 mb-1">原文:</div>
+                            <div className="text-xs text-[var(--muted-foreground)] mb-1">原文:</div>
                             <div className="p-2 bg-red-50 dark:bg-red-900/20 rounded text-xs text-red-700 dark:text-red-300 whitespace-pre-wrap max-h-24 overflow-y-auto">
                               {log.original}
                             </div>
@@ -246,7 +246,7 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
 
                         {log.suggested && (
                           <div>
-                            <div className="text-xs text-gray-500 mb-1">修改为:</div>
+                            <div className="text-xs text-[var(--muted-foreground)] mb-1">修改为:</div>
                             <div className="p-2 bg-green-50 dark:bg-green-900/20 rounded text-xs text-green-700 dark:text-green-300 whitespace-pre-wrap max-h-24 overflow-y-auto">
                               {log.suggested}
                             </div>
@@ -255,13 +255,13 @@ export const ChapterLogsPanel: React.FC<ChapterLogsPanelProps> = ({
 
                         {log.reason && (
                           <div>
-                            <div className="text-xs text-gray-500 mb-1">原因:</div>
+                            <div className="text-xs text-[var(--muted-foreground)] mb-1">原因:</div>
                             <div className="text-xs">{log.reason}</div>
                           </div>
                         )}
 
                         {log.version_id && (
-                          <div className="text-xs text-gray-500">
+                          <div className="text-xs text-[var(--muted-foreground)]">
                             版本ID: {log.version_id}
                           </div>
                         )}

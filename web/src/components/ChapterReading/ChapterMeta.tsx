@@ -22,10 +22,10 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
   };
 
   return (
-    <div className="px-6 py-3 border-b dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/30">
+    <div className="px-6 py-3 border-b dark:border-gray-700 bg-[var(--muted)]/50 dark:bg-gray-800/30">
       {/* AI摘要 */}
       {chapter.ai_summary && (
-        <div className="mb-3 text-sm text-gray-600 dark:text-gray-400">
+        <div className="mb-3 text-sm text-[var(--muted-foreground)]">
           <span className="font-medium text-gray-800 dark:text-gray-200">AI摘要：</span>
           {chapter.ai_summary}
         </div>
@@ -37,8 +37,8 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
         <div className="flex items-start gap-2">
           <Anchor size={14} className="mt-0.5 text-purple-500" />
           <div>
-            <div className="text-gray-500 dark:text-gray-400 text-xs">伏笔</div>
-            <div className="text-gray-700 dark:text-gray-300">
+            <div className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)] text-xs">伏笔</div>
+            <div className="text-[var(--foreground)]">
               {chapter.foreshadows?.planted && chapter.foreshadows.planted.length > 0 && (
                 <span className="text-orange-500">
                   埋设{chapter.foreshadows.planted.length}个
@@ -50,7 +50,7 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
                 </span>
               )}
               {!chapter.foreshadows?.planted?.length && !chapter.foreshadows?.resolved?.length && (
-                <span className="text-gray-400">无</span>
+                <span className="text-[var(--muted-foreground)]">无</span>
               )}
             </div>
           </div>
@@ -58,17 +58,17 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
 
         {/* 角色 */}
         <div className="flex items-start gap-2">
-          <Users size={14} className="mt-0.5 text-blue-500" />
+          <Users size={14} className="mt-0.5 text-[var(--primary)]" />
           <div>
-            <div className="text-gray-500 dark:text-gray-400 text-xs">角色</div>
-            <div className="text-gray-700 dark:text-gray-300 truncate">
+            <div className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)] text-xs">角色</div>
+            <div className="text-[var(--foreground)] truncate">
               {chapter.characters && chapter.characters.length > 0 ? (
                 chapter.characters.slice(0, 3).join('、')
               ) : (
-                <span className="text-gray-400">无</span>
+                <span className="text-[var(--muted-foreground)]">无</span>
               )}
               {chapter.characters && chapter.characters.length > 3 && (
-                <span className="text-gray-400">等{chapter.characters.length}人</span>
+                <span className="text-[var(--muted-foreground)]">等{chapter.characters.length}人</span>
               )}
             </div>
           </div>
@@ -76,10 +76,10 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
 
         {/* 修改时间 */}
         <div className="flex items-start gap-2">
-          <Clock size={14} className="mt-0.5 text-gray-400" />
+          <Clock size={14} className="mt-0.5 text-[var(--muted-foreground)]" />
           <div>
-            <div className="text-gray-500 dark:text-gray-400 text-xs">修改</div>
-            <div className="text-gray-700 dark:text-gray-300">
+            <div className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)] text-xs">修改</div>
+            <div className="text-[var(--foreground)]">
               {formatDate(chapter.last_modified)}
             </div>
           </div>
@@ -89,10 +89,10 @@ export function ChapterMeta({ chapter, onOpenVersionHistory, onOpenChapterLogs }
         <div className="flex items-start gap-2">
           <History size={14} className="mt-0.5 text-green-500" />
           <div>
-            <div className="text-gray-500 dark:text-gray-400 text-xs">历史</div>
+            <div className="text-[var(--muted-foreground)] dark:text-[var(--muted-foreground)] text-xs">历史</div>
             <button
               onClick={onOpenVersionHistory}
-              className="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+              className="text-[var(--primary)] hover:text-[var(--primary)] dark:text-blue-400 dark:hover:text-blue-300"
             >
               查看版本
             </button>

@@ -404,23 +404,23 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
             def is_valid_title(t):
                 if not t or t == "无标题":
                     return False
-                # 纯章节号无效
-                if re.match(r'^第\d+章$', t):
+                # 纯章节号无效（支持中文数字，如"第一章"）
+                if re.match(r'^第[0-9一二三四五六七八九十百千零]+章$', t):
                     return False
                 # 只有卷和章节号也无效
-                if re.match(r'^第\d+卷\s*第\d+章$', t):
+                if re.match(r'^第[0-9一二三四五六七八九十百千零]+卷\s*第[0-9一二三四五六七八九十百千零]+章$', t):
                     return False
                 # 去掉前缀后还有内容才算有效
-                clean = re.sub(r'^第\d+卷[\s]*', '', t)
-                clean = re.sub(r'^第\d+章[：:\s]*', '', clean).strip()
+                clean = re.sub(r'^第[0-9一二三四五六七八九十百千零]+卷[\s]*', '', t)
+                clean = re.sub(r'^第[0-9一二三四五六七八九十百千零]+章[：:\s]*', '', clean).strip()
                 return len(clean) > 0
             
             # 辅助函数：清理标题前缀
             def clean_title_prefix(t):
-                # 去除"第X卷"前缀
-                t = re.sub(r'^第\d+卷[\s]*', '', t)
-                # 去除"第X章"前缀（可能带冒号）
-                t = re.sub(r'^第\d+章[：:\s]*', '', t).strip()
+                # 去除"第X卷"前缀（支持中文数字）
+                t = re.sub(r'^第[0-9一二三四五六七八九十百千零]+卷[\s]*', '', t)
+                # 去除"第X章"前缀（可能带冒号，支持中文数字）
+                t = re.sub(r'^第[0-9一二三四五六七八九十百千零]+章[：:\s]*', '', t).strip()
                 return t
             
             # 优先级1：查找粗体标题格式（**第X卷 第X章：标题** 或 **第X章：标题**）
@@ -448,7 +448,7 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
                             after_正文 = after_正文[4 + meta_end.end():]
                     
                     # 查找所有 # 标题，找到第一个有效的
-                    for header_match in re.finditer(r'^#\s+(.+)$', after_正文, re.MULTILINE):
+                    for header_match in re.finditer(r'^#{1,6}\s+(.+)$', after_正文, re.MULTILINE):
                         potential_title = header_match.group(1).strip()
                         if is_valid_title(potential_title):
                             title = clean_title_prefix(potential_title)
@@ -465,7 +465,7 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
                 if meta_match:
                     content_without_meta = content[meta_match.end():]
                 
-                for header_match in re.finditer(r'^#\s+(.+)$', content_without_meta, re.MULTILINE):
+                for header_match in re.finditer(r'^#{1,6}\s+(.+)$', content_without_meta, re.MULTILINE):
                     potential_title = header_match.group(1).strip()
                     if is_valid_title(potential_title):
                         title = clean_title_prefix(potential_title)
@@ -624,18 +624,18 @@ async def fix_chapter_titles(project_id: str, request: FixTitlesRequest = FixTit
     def is_valid_title(t):
         if not t or t == "无标题":
             return False
-        if re.match(r'^第\d+章$', t):
+        if re.match(r'^第[0-9一二三四五六七八九十百千零]+章$', t):
             return False
-        if re.match(r'^第\d+卷\s*第\d+章$', t):
+        if re.match(r'^第[0-9一二三四五六七八九十百千零]+卷\s*第[0-9一二三四五六七八九十百千零]+章$', t):
             return False
-        clean = re.sub(r'^第\d+卷[\s]*', '', t)
-        clean = re.sub(r'^第\d+章[：:\s]*', '', clean).strip()
+        clean = re.sub(r'^第[0-9一二三四五六七八九十百千零]+卷[\s]*', '', t)
+        clean = re.sub(r'^第[0-9一二三四五六七八九十百千零]+章[：:\s]*', '', clean).strip()
         return len(clean) > 0
     
     # 辅助函数：清理标题前缀
     def clean_title_prefix(t):
-        t = re.sub(r'^第\d+卷[\s]*', '', t)
-        t = re.sub(r'^第\d+章[：:\s]*', '', t).strip()
+        t = re.sub(r'^第[0-9一二三四五六七八九十百千零]+卷[\s]*', '', t)
+        t = re.sub(r'^第[0-9一二三四五六七八九十百千零]+章[：:\s]*', '', t).strip()
         return t
     
     # 遍历所有卷目录
@@ -701,7 +701,7 @@ async def fix_chapter_titles(project_id: str, request: FixTitlesRequest = FixTit
                         if meta_end:
                             after_正文 = after_正文[4 + meta_end.end():]
                     
-                    for header_match in re.finditer(r'^#\s+(.+)$', after_正文, re.MULTILINE):
+                    for header_match in re.finditer(r'^#{1,6}\s+(.+)$', after_正文, re.MULTILINE):
                         potential_title = header_match.group(1).strip()
                         if is_valid_title(potential_title):
                             title = clean_title_prefix(potential_title)
@@ -718,7 +718,7 @@ async def fix_chapter_titles(project_id: str, request: FixTitlesRequest = FixTit
                 if meta_match:
                     content_without_meta = content[meta_match.end():]
                 
-                for header_match in re.finditer(r'^#\s+(.+)$', content_without_meta, re.MULTILINE):
+                for header_match in re.finditer(r'^#{1,6}\s+(.+)$', content_without_meta, re.MULTILINE):
                     potential_title = header_match.group(1).strip()
                     if is_valid_title(potential_title):
                         title = clean_title_prefix(potential_title)
@@ -844,20 +844,26 @@ async def fix_chapter_titles(project_id: str, request: FixTitlesRequest = FixTit
                         if vol_match:
                             new_content = new_content[:vol_match.end()] + f'**标题**：{new_title}\n' + new_content[vol_match.end():]
                 
-                # 2. 更新 ## 正文 后面的 # 标题
+                # 2. 更新正文标题（优先 ## 正文 标记后；否则文件开头标题，支持 ## 等多级标题）
+                anchor_end = 0
                 正文_pattern = re.search(r'##\s*正文\s*\n', new_content)
                 if 正文_pattern:
-                    after_正文 = new_content[正文_pattern.end():]
-                    # 查找第一个 # 标题
-                    header_match = re.search(r'^(#\s+)(.+)$', after_正文, re.MULTILINE)
-                    if header_match:
-                        # 替换已有标题（包括无效标题如"第14章"）
-                        old_header = header_match.group(0)
-                        new_header = f"# {new_title}"
-                        new_content = new_content[:正文_pattern.end()] + after_正文.replace(old_header, new_header, 1)
-                    else:
-                        # 正文开头没有标题，需要添加
-                        new_content = new_content[:正文_pattern.end()] + f"# {new_title}\n\n" + after_正文
+                    anchor_end = 正文_pattern.end()
+                else:
+                    # 跳过文件开头的元数据块
+                    meta_match = re.search(r'^---\s*\n.*?\n---\s*\n', new_content, re.DOTALL)
+                    if meta_match:
+                        anchor_end = meta_match.end()
+                body_part = new_content[anchor_end:]
+                header_match = re.search(r'^(#{1,6}\s+)(.+)$', body_part, re.MULTILINE)
+                if header_match:
+                    # 替换已有标题（包括无效标题如"第14章"）
+                    old_header = header_match.group(0)
+                    new_header = f"{header_match.group(1)}{new_title}"
+                    new_content = new_content[:anchor_end] + body_part.replace(old_header, new_header, 1)
+                else:
+                    # 正文开头没有标题，需要添加
+                    new_content = new_content[:anchor_end] + f"# {new_title}\n\n" + body_part
                 
                 # 写入文件
                 with open(chapter_path, "w", encoding="utf-8") as f:

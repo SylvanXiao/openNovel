@@ -16,13 +16,13 @@ interface ResourceState {
 interface ResourceSidebarPanelProps {
   panel: WorkbenchPanel;
   projectName?: string;
-  onOpenResourcePanel?: (type: string) => void;
+  onOpenResourcePanel?: (type: 'characters' | 'worldview' | 'outline') => void;
   onOpenModelSettings?: () => void;
 }
 
 const RESOURCE_META: Record<
   'characters' | 'worldview' | 'outline',
-  { icon: typeof Users; title: string; desc: string; resource: string }
+  { icon: typeof Users; title: string; desc: string; resource: 'characters' | 'worldview' | 'outline' }
 > = {
   characters: {
     icon: Users,
@@ -80,10 +80,10 @@ export function ResourceSidebarPanel({
         if (res.ok && !cancelled) {
           const data = await res.json();
           setResources({
-            hasCharacters: !!data.has_characters ?? !!data.hasCharacters,
+            hasCharacters: !!(data.has_characters ?? data.hasCharacters),
             characterCount: data.character_count ?? data.characterCount ?? 0,
-            hasWorldview: !!data.has_worldview ?? !!data.hasWorldview,
-            hasOutline: !!data.has_outline ?? !!data.hasOutline,
+            hasWorldview: !!(data.has_worldview ?? data.hasWorldview),
+            hasOutline: !!(data.has_outline ?? data.hasOutline),
             outlineChapters: data.outline_chapters ?? data.outlineChapters ?? 0,
           });
         }
@@ -165,7 +165,7 @@ export function ResourceSidebarPanel({
     );
   }
 
-  const meta = RESOURCE_META[panel];
+  const meta = RESOURCE_META[panel as 'characters' | 'worldview' | 'outline'];
   const Icon = meta.icon;
   const state =
     panel === 'characters'

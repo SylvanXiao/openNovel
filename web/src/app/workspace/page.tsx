@@ -3793,7 +3793,7 @@ export default function WorkspacePage() {
       <StatusBar
         phaseLabel={currentPhase ? WORKFLOW_PHASES[currentPhase as WorkflowPhase]?.label : undefined}
         totalWords={totalWords}
-        targetWords={Number(currentProject?.target_word_count) || 0}
+        targetWords={Number(currentProject?.target_words) || 0}
         modelName={modelName}
       />
     </div>

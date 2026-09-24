@@ -928,6 +928,18 @@ class ApiClient {
     });
   }
 
+  // ============== 写作辅助（续写 / 润色） ==============
+
+  async chapterAssist(
+    projectId: string,
+    data: { volume: number; chapter: number; mode: 'continue' | 'polish'; target_text?: string; anchor?: string; instruction?: string }
+  ): Promise<{ success: boolean; mode?: string; text?: string; word_count?: number; error?: string }> {
+    return this.request(`/projects/${projectId}/chapters/${data.volume}/${data.chapter}/assist`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   // ============== 版本管理 ==============
 
   async listVersions(

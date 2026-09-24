@@ -2184,3 +2184,107 @@ async def update_chapter_content(
         "version": os.path.basename(version_file),
         "message": "章节已保存",
     }
+
+
+class ChapterAssistRequest(BaseModel):
+    """写作辅助：续写 / 润色"""
+    mode: str = "continue"  # continue | polish
+    target_text: Optional[str] = ""  # polish: 待润色段落（必填）
+    anchor: Optional[str] = ""       # continue: 续写锚点段落（空 = 文末续写）
+    instruction: Optional[str] = ""  # 可选补充指令
+
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/assist")
+async def chapter_assist(
+    project_id: str, volume: int, chapter: int,
+    request: ChapterAssistRequest, user: dict = Depends(require_auth),
+):
+    """段落级写作辅助：续写 / 润色（复用笔墨 Agent，DeepSeek 链路）"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
+    if not os.path.exists(chapter_file):
+        for alt in (os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter}章.md"),
+                    os.path.join(project_dir, "章节", f"第{volume}卷", f"第{chapter:03d}章.md")):
+            if os.path.exists(alt):
+                chapter_file = alt
+                break
+        else:
+            raise HTTPException(status_code=404, detail=f"Chapter {volume}-{chapter} not found")
+
+    with open(chapter_file, "r", encoding="utf-8") as f:
+        original_content = f.read()
+
+    names_file = os.path.join(project_dir, "names.json")
+    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    if os.path.exists(names_file):
+        with open(names_file, "r", encoding="utf-8") as f:
+            default_names = json.load(f)
+
+    agent = agents.get("笔墨")
+    if agent is None:
+        raise HTTPException(status_code=503, detail="笔墨 Agent 未就绪")
+
+    instruction = (request.instruction or "").strip()
+    mode = request.mode if request.mode in ("continue", "polish") else "continue"
+
+    if mode == "polish":
+        target = (request.target_text or "").strip()
+        if not target:
+            raise HTTPException(status_code=400, detail="润色需要提供目标段落（target_text）")
+        prompt = f"""请润色下面这段小说段落，保持原意、人物口吻与叙事风格，使表达更生动流畅。
+
+## 待润色段落
+{target}
+
+## 补充要求
+{instruction if instruction else "无，按上述要求润色即可"}
+
+请只输出润色后的段落本身，不要解释、不要加标题。"""
+    else:
+        anchor_text = (request.anchor or "").strip()
+        if anchor_text:
+            marker = anchor_text[-30:]
+            idx = original_content.find(marker)
+            prefix = original_content[:idx + len(marker)] if idx >= 0 else original_content
+            hint = "\n请从上方内容（锚点段落之后）继续续写，与锚点段落自然衔接。"
+        else:
+            prefix = original_content
+            hint = "\n请直接从文末继续续写。"
+        prompt = f"""请续写下面这部小说章节，保持原有风格、人物与节奏，情节自然推进。
+
+## 已有内容
+{prefix}
+
+## 续写要求
+{hint}
+{instruction if instruction else "续写约 300-500 字，与上文无缝衔接。"}
+
+请只输出续写的新内容（不要重复已有内容、不要输出标题和解释）。"""
+
+    try:
+        result = await agent.process({
+            "project_name": project_manager.current_project.name if project_manager.current_project else "未命名",
+            "volume": volume,
+            "chapter": chapter,
+            "outline": prompt,
+            "style": project_manager.current_project.style if project_manager.current_project else "硬核科幻",
+            "protagonist_name": default_names.get("protagonist", "萧远行"),
+            "heroine_name": default_names.get("heroine", "苏晚晴"),
+            "skip_missing_check": True,
+        })
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI 服务调用失败: {e}")
+
+    if not result.success:
+        raise HTTPException(status_code=502, detail=result.error or "AI 生成失败")
+
+    return {
+        "success": True,
+        "mode": mode,
+        "text": result.content,
+        "word_count": len(result.content),
+    }

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare } from "lucide-react";
+import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare, PenLine, Wand2 } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
+import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
 
 interface NewWorkspaceLayoutProps {
@@ -45,11 +46,16 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [currentReview, setCurrentReview] = useState<ReviewData | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
+  const [assistResult, setAssistResult] = useState<{ mode: "continue" | "polish"; text: string } | null>(null);
+  const [assistLoading, setAssistLoading] = useState(false);
+  const [assistError, setAssistError] = useState<string | null>(null);
+  const [assistSelection, setAssistSelection] = useState<string>("");
 
   const {
     chapterContent,
     isLoading: contentLoading,
     loadChapterContent,
+    saveChapterContent,
   } = useChapterContext({ projectId });
 
   const handleChapterClick = useCallback((chapter: WorkspaceChapter) => {
@@ -108,6 +114,78 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       setReviewLoading(false);
     }
   }, [selectedChapter, onChapterReview]);
+
+  const handleContinue = useCallback(async () => {
+    if (!selectedChapter) return;
+    setAssistLoading(true);
+    setAssistError(null);
+    try {
+      const res = await api.chapterAssist(projectId, {
+        volume: selectedChapter.volume,
+        chapter: selectedChapter.chapter,
+        mode: "continue",
+      });
+      if (res.success && res.text) {
+        setAssistResult({ mode: "continue", text: res.text });
+      } else {
+        setAssistError(res.error || "续写失败，请重试");
+      }
+    } catch {
+      setAssistError("AI 服务调用失败，请稍后重试");
+    } finally {
+      setAssistLoading(false);
+    }
+  }, [projectId, selectedChapter]);
+
+  const handlePolish = useCallback(async () => {
+    if (!selectedChapter) return;
+    const sel = (window.getSelection()?.toString() || "").trim();
+    if (!sel) {
+      setAssistError("请先在正文中选中要润色的段落");
+      return;
+    }
+    setAssistSelection(sel);
+    setAssistLoading(true);
+    setAssistError(null);
+    try {
+      const res = await api.chapterAssist(projectId, {
+        volume: selectedChapter.volume,
+        chapter: selectedChapter.chapter,
+        mode: "polish",
+        target_text: sel,
+      });
+      if (res.success && res.text) {
+        setAssistResult({ mode: "polish", text: res.text });
+      } else {
+        setAssistError(res.error || "润色失败，请重试");
+      }
+    } catch {
+      setAssistError("AI 服务调用失败，请稍后重试");
+    } finally {
+      setAssistLoading(false);
+    }
+  }, [projectId, selectedChapter]);
+
+  const handleApplyAssist = useCallback(async () => {
+    if (!selectedChapter || !assistResult) return;
+    try {
+      let newContent = chapterContent || "";
+      if (assistResult.mode === "continue") {
+        newContent = newContent.replace(/\s+$/, "") + "\n\n" + assistResult.text;
+      } else {
+        const sel = assistSelection.trim();
+        if (sel) {
+          newContent = newContent.replace(sel, assistResult.text);
+        }
+      }
+      await saveChapterContent(selectedChapter.volume, selectedChapter.chapter, newContent);
+      setAssistResult(null);
+      setAssistSelection("");
+      await loadChapterContent(selectedChapter.volume, selectedChapter.chapter);
+    } catch {
+      setAssistError("保存失败，请重试");
+    }
+  }, [projectId, selectedChapter, assistResult, chapterContent, assistSelection, saveChapterContent, loadChapterContent]);
 
   const handleApplySuggestion = useCallback(async (issue: ReviewIssue) => {
     if (!selectedChapter || !onApplySuggestion) return;
@@ -249,6 +327,22 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
           <div className="flex items-center gap-2">
             <button
+              onClick={handleContinue}
+              disabled={!selectedChapter || assistLoading || contentLoading}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+            >
+              <PenLine size={14} />
+              {assistLoading ? "生成中..." : "续写"}
+            </button>
+            <button
+              onClick={handlePolish}
+              disabled={!selectedChapter || assistLoading || contentLoading}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+            >
+              <Wand2 size={14} />
+              润色
+            </button>
+            <button
               onClick={handleStartReview}
               disabled={!selectedChapter || reviewLoading}
               className="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1"
@@ -273,6 +367,42 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               onApply={(issue) => handleApplySuggestion(issue)}
               onDismiss={() => setCurrentReview(null)}
             />
+          ) : assistError ? (
+            <div className="flex items-start gap-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3">
+              <span className="text-sm text-red-700 dark:text-red-300">{assistError}</span>
+              <button
+                onClick={() => setAssistError(null)}
+                className="ml-auto text-xs text-red-500 hover:underline"
+              >
+                关闭
+              </button>
+            </div>
+          ) : assistResult ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">
+                  {assistResult.mode === "continue" ? "续写结果" : "润色结果"}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleApplyAssist}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                  >
+                    {assistResult.mode === "continue" ? "插入文末" : "替换选中"}
+                  </button>
+                  <button
+                    onClick={() => { setAssistResult(null); setAssistSelection(""); }}
+                    className="px-3 py-1.5 text-xs rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800"
+                  >
+                    放弃
+                  </button>
+                </div>
+              </div>
+              <div className="whitespace-pre-wrap text-sm leading-relaxed bg-gray-50 dark:bg-gray-900/50 p-4 rounded-lg">
+                {assistResult.text}
+              </div>
+              <p className="text-xs text-gray-500">共 {assistResult.text.length} 字，应用后将保存为新版本</p>
+            </div>
           ) : contentLoading ? (
             <div className="flex items-center justify-center h-full">
               <div className="animate-spin w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full" />

@@ -1,6 +1,7 @@
 'use client';
 
 import { useAppStore, ModelProvider, AgentModelConfig, DEFAULT_AGENT_CONFIG } from '@/store';
+import { api } from '@/lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Key, Globe, Cpu, Eye, EyeOff, Check, AlertCircle, ChevronRight } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -94,6 +95,59 @@ const AGENTS: {
     recommend: { provider: 'iflow', model: 'glm-5', reason: '历史知识、文化背景' }
   },
 ];
+
+// Agent 英文 id -> 后端中文角色名（用于 role_model_mapping）
+const ROLE_NAMES: Record<string, string> = {
+  coordinator: '流光',
+  shijian: '世建',
+  qingce: '情策',
+  renshe: '人设',
+  bimo: '笔墨',
+  jiaoshen: '校审',
+  keyuan: '科渊',
+  shiliao: '史料',
+};
+
+// 从前端配置构建 role_model_mapping（{中文角色: 模型名}）
+const buildRoleMapping = (modelConfig: Record<string, AgentModelConfig>) => {
+  const mapping: Record<string, string> = {};
+  Object.entries(modelConfig).forEach(([id, cfg]) => {
+    if (ROLE_NAMES[id] && cfg.model) mapping[ROLE_NAMES[id]] = cfg.model;
+  });
+  return mapping;
+};
+
+// 从前端配置构建 model_credentials（仅含已填 API Key 的模型）
+const buildCredentials = (modelConfig: Record<string, AgentModelConfig>) => {
+  const creds: any[] = [];
+  Object.entries(modelConfig).forEach(([id, cfg]) => {
+    if (cfg.model && cfg.apiKey) {
+      creds.push({
+        provider: cfg.provider,
+        model_name: cfg.model,
+        api_key: cfg.apiKey,
+        base_url: cfg.baseUrl || '',
+        status: 'active',
+      });
+    }
+  });
+  return creds;
+};
+
+// 同步到后端 /config/models：以现有映射为基底，用前端修改覆盖对应角色
+const syncToBackend = async (modelConfig: Record<string, AgentModelConfig>) => {
+  try {
+    const current = await api.getModelConfig();
+    const baseMapping = current.success && current.role_mapping ? current.role_mapping : {};
+    const merged = { ...baseMapping, ...buildRoleMapping(modelConfig) };
+    const res = await api.updateModelConfig(buildCredentials(modelConfig), merged);
+    if (!res.success) throw new Error(res.error || '同步失败');
+    return true;
+  } catch (e) {
+    console.error('后端模型配置同步失败', e);
+    return false;
+  }
+};
 
 // 模型提供商配置
 const PROVIDERS: {
@@ -362,19 +416,22 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
     }
   };
 
-  // 保存当前Agent的配置
-  const handleSave = () => {
+  // 保存当前Agent的配置（同步到后端 /config/models）
+  const handleSave = async () => {
     setSaveStatus('saving');
     setModelConfig(selectedAgentId, tempConfig);
-    setTimeout(() => {
-      setSaveStatus('success');
-      // 3秒后重置状态
-      setTimeout(() => setSaveStatus('idle'), 3000);
-    }, 300);
+    const allConfig = {
+      ...modelConfig,
+      [selectedAgentId]: { ...modelConfig[selectedAgentId], ...tempConfig },
+    };
+    await syncToBackend(allConfig);
+    setSaveStatus('success');
+    // 3秒后重置状态
+    setTimeout(() => setSaveStatus('idle'), 3000);
   };
 
-  // 批量应用配置到所有Agent
-  const handleApplyToAll = () => {
+  // 批量应用配置到所有Agent（同步到后端 /config/models）
+  const handleApplyToAll = async () => {
     setSaveStatus('saving');
     // 一次性构建所有Agent的配置
     const allConfigs: Record<string, AgentModelConfig> = {};
@@ -385,10 +442,9 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
     Object.entries(allConfigs).forEach(([agentId, config]) => {
       setModelConfig(agentId, config);
     });
-    setTimeout(() => {
-      setSaveStatus('success');
-      setTimeout(() => setSaveStatus('idle'), 3000);
-    }, 300);
+    await syncToBackend(allConfigs);
+    setSaveStatus('success');
+    setTimeout(() => setSaveStatus('idle'), 3000);
   };
 
   // 测试连接

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare, PenLine, Wand2 } from "lucide-react";
+import { PanelLeftClose, PanelLeft, Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2 } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -50,6 +50,16 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [assistLoading, setAssistLoading] = useState(false);
   const [assistError, setAssistError] = useState<string | null>(null);
   const [assistSelection, setAssistSelection] = useState<string>("");
+  const [ideasOpen, setIdeasOpen] = useState(false);
+  const [ideasLoading, setIdeasLoading] = useState(false);
+  const [ideas, setIdeas] = useState<string[]>([]);
+  const [marketTrends, setMarketTrends] = useState<string[]>([]);
+  const [ideasSource, setIdeasSource] = useState<string>("");
+  const [ideasError, setIdeasError] = useState<string | null>(null);
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [quotes, setQuotes] = useState<any[]>([]);
+  const [quotesLoading, setQuotesLoading] = useState(false);
+  const [quoteMsg, setQuoteMsg] = useState<string | null>(null);
 
   const {
     chapterContent,
@@ -186,6 +196,92 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       setAssistError("保存失败，请重试");
     }
   }, [projectId, selectedChapter, assistResult, chapterContent, assistSelection, saveChapterContent, loadChapterContent]);
+
+  const handleGenerateIdeas = useCallback(async () => {
+    setIdeasLoading(true);
+    setIdeasError(null);
+    try {
+      const res = await api.generateIdeas(5, "");
+      if (res.ideas && res.ideas.length > 0) {
+        setIdeas(res.ideas);
+        setMarketTrends(res.market_trends || []);
+        setIdeasSource(res.source || "");
+      } else {
+        setIdeasError(res.error || "生成灵感失败，请重试");
+      }
+    } catch {
+      setIdeasError("AI 服务调用失败，请稍后重试");
+    } finally {
+      setIdeasLoading(false);
+    }
+  }, []);
+
+  const loadQuotes = useCallback(async () => {
+    setQuotesLoading(true);
+    try {
+      const res = await api.listQuotes(projectId);
+      if (res.success) setQuotes(res.quotes || []);
+    } catch {
+      /* 忽略 */
+    } finally {
+      setQuotesLoading(false);
+    }
+  }, [projectId]);
+
+  const handleOpenQuotes = useCallback(() => {
+    setQuoteOpen(true);
+    loadQuotes();
+  }, [loadQuotes]);
+
+  const handleCollectSelection = useCallback(async () => {
+    if (!selectedChapter) return;
+    const sel = (window.getSelection()?.toString() || "").trim();
+    if (!sel) {
+      setQuoteMsg("请先在正文中选中要收藏的句子");
+      setTimeout(() => setQuoteMsg(null), 2500);
+      return;
+    }
+    try {
+      await api.addQuote(projectId, sel, `第${selectedChapter.volume}卷 第${selectedChapter.chapter}章 ${selectedChapter.title || ""}`);
+      setQuoteMsg("已收藏金句");
+      setTimeout(() => setQuoteMsg(null), 2500);
+      if (quoteOpen) loadQuotes();
+    } catch {
+      setQuoteMsg("收藏失败，请重试");
+      setTimeout(() => setQuoteMsg(null), 2500);
+    }
+  }, [projectId, selectedChapter, quoteOpen, loadQuotes]);
+
+  const handleDeleteQuote = useCallback(async (id: string) => {
+    try {
+      await api.deleteQuote(projectId, id);
+      loadQuotes();
+    } catch {
+      /* 忽略 */
+    }
+  }, [projectId, loadQuotes]);
+
+  const handleCollectIdea = useCallback(async (idea: string) => {
+    try {
+      await api.addQuote(projectId, idea, "AI灵感卡片");
+      setQuoteMsg("灵感已收藏到金句库");
+      setTimeout(() => setQuoteMsg(null), 2500);
+    } catch {
+      setQuoteMsg("收藏失败，请重试");
+      setTimeout(() => setQuoteMsg(null), 2500);
+    }
+  }, [projectId]);
+
+  const handleInsertIdea = useCallback(async (idea: string) => {
+    if (!selectedChapter) return;
+    try {
+      const newContent = (chapterContent || "").replace(/\s+$/, "") + "\n\n" + idea;
+      await saveChapterContent(selectedChapter.volume, selectedChapter.chapter, newContent);
+      await loadChapterContent(selectedChapter.volume, selectedChapter.chapter);
+    } catch {
+      setIdeasError("插入失败，请重试");
+    }
+  }, [selectedChapter, chapterContent, saveChapterContent, loadChapterContent]);
 
   const handleApplySuggestion = useCallback(async (issue: ReviewIssue) => {
     if (!selectedChapter || !onApplySuggestion) return;
@@ -343,6 +439,29 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               润色
             </button>
             <button
+              onClick={() => { setIdeasOpen(true); setIdeasError(null); }}
+              disabled={!selectedChapter || ideasLoading}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+            >
+              <Lightbulb size={14} />
+              灵感
+            </button>
+            <button
+              onClick={handleOpenQuotes}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center gap-1"
+            >
+              <Bookmark size={14} />
+              金句
+            </button>
+            <button
+              onClick={handleCollectSelection}
+              disabled={!selectedChapter}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 flex items-center gap-1"
+            >
+              <Bookmark size={13} />
+              收藏选中
+            </button>
+            <button
               onClick={handleStartReview}
               disabled={!selectedChapter || reviewLoading}
               className="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1"
@@ -421,6 +540,113 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             </div>
           )}
         </div>
+        {ideasOpen && (
+          <div className="fixed inset-0 bg-black/50 z-40 flex items-center justify-center" onClick={() => setIdeasOpen(false)}>
+            <div
+              className="w-[560px] max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-xl shadow-2xl p-5 border"
+              style={{ backgroundColor: "var(--card)", borderColor: "var(--border)" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Lightbulb size={18} style={{ color: "var(--primary)" }} />
+                  <span className="font-semibold" style={{ color: "var(--foreground)" }}>AI 灵感卡片</span>
+                  {ideasSource === "fallback" && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400">预设灵感</span>
+                  )}
+                </div>
+                <button onClick={() => setIdeasOpen(false)} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: "var(--muted-foreground)" }}>✕</button>
+              </div>
+              <div className="flex items-center gap-2 mb-3">
+                <button
+                  onClick={handleGenerateIdeas}
+                  disabled={ideasLoading}
+                  className="px-3 py-1.5 text-sm rounded-lg text-white font-medium transition-colors hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
+                  style={{ backgroundColor: "var(--primary)" }}
+                >
+                  {ideasLoading ? "生成中..." : "生成灵感"}
+                </button>
+                <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
+                  基于实时热门题材，由「世建」Agent 生成
+                </span>
+              </div>
+              {ideasError && (
+                <div className="text-sm mb-2 p-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800" style={{ color: "var(--foreground)" }}>{ideasError}</div>
+              )}
+              {marketTrends.length > 0 && (
+                <div className="mb-3 p-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs">
+                  <div className="font-medium mb-1 text-amber-700 dark:text-amber-300">当前热门题材</div>
+                  {marketTrends.map((t, i) => (
+                    <div key={i} className="text-amber-700 dark:text-amber-300">· {t}</div>
+                  ))}
+                </div>
+              )}
+              <div className="space-y-2">
+                {ideas.map((idea, i) => (
+                  <div key={i} className="p-3 rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                    <div className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: "var(--foreground)" }}>{idea}</div>
+                    <div className="flex gap-2 mt-2">
+                      <button
+                        onClick={() => handleInsertIdea(idea)}
+                        className="text-xs px-2 py-1 rounded-lg text-white hover:opacity-90"
+                        style={{ backgroundColor: "var(--primary)" }}
+                      >插入文末</button>
+                      <button
+                        onClick={() => handleCollectIdea(idea)}
+                        className="text-xs px-2 py-1 rounded-lg border hover:bg-gray-100 dark:hover:bg-gray-800"
+                        style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
+                      >收藏</button>
+                    </div>
+                  </div>
+                ))}
+                {!ideasLoading && ideas.length === 0 && !ideasError && (
+                  <p className="text-sm text-center py-4" style={{ color: "var(--muted-foreground)" }}>点击「生成灵感」获取创作点子</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {quoteOpen && (
+          <div className="fixed inset-0 bg-black/50 z-40 flex items-center justify-center" onClick={() => setQuoteOpen(false)}>
+            <div
+              className="w-[560px] max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-xl shadow-2xl p-5 border"
+              style={{ backgroundColor: "var(--card)", borderColor: "var(--border)" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Bookmark size={18} style={{ color: "var(--primary)" }} />
+                  <span className="font-semibold" style={{ color: "var(--foreground)" }}>金句收藏（{quotes.length}）</span>
+                </div>
+                <button onClick={() => setQuoteOpen(false)} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: "var(--muted-foreground)" }}>✕</button>
+              </div>
+              {quoteMsg && (
+                <div className="text-sm mb-2 p-2 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800" style={{ color: "var(--foreground)" }}>{quoteMsg}</div>
+              )}
+              {quotesLoading ? (
+                <p className="text-sm text-center py-4" style={{ color: "var(--muted-foreground)" }}>加载中...</p>
+              ) : quotes.length === 0 ? (
+                <p className="text-sm text-center py-4" style={{ color: "var(--muted-foreground)" }}>暂无收藏。在正文中选中句子后点击「收藏选中」。</p>
+              ) : (
+                <div className="space-y-2">
+                  {quotes.map((q) => (
+                    <div key={q.id} className="p-3 rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                      <div className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: "var(--foreground)" }}>{q.text}</div>
+                      <div className="flex items-center justify-between mt-2">
+                        <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
+                          {q.source}{q.created_at ? ` · ${q.created_at.slice(0, 10)}` : ""}
+                        </span>
+                        <button onClick={() => handleDeleteQuote(q.id)} className="text-xs flex items-center gap-1 hover:underline" style={{ color: "#ef4444" }}>
+                          <Trash2 size={12} /> 删除
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </main>
 
       <div

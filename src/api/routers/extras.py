@@ -1036,4 +1036,69 @@ async def video_status(
         result = await media_generator.get_video_status(video_id)
     except MediaError as e:
         raise HTTPException(status_code=502, detail=str(e))
-    return {"success": True, **result}
+class QuoteAddRequest(BaseModel):
+    """金句收藏请求"""
+    text: str
+    source: Optional[str] = ""
+    note: Optional[str] = ""
+
+
+def _quotes_path(project_id: str) -> str:
+    return os.path.join(project_manager.projects_root, project_id, "金句收藏", "quotes.json")
+
+
+def _load_quotes(path: str) -> list:
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, list) else []
+        except (json.JSONDecodeError, TypeError):
+            return []
+    return []
+
+
+@router.get("/projects/{project_id}/quotes")
+async def list_quotes(project_id: str, user: dict = Depends(require_auth)):
+    """获取项目金句收藏列表"""
+    project_id = _validate_project_id(project_id)
+    path = _quotes_path(project_id)
+    return {"success": True, "quotes": _load_quotes(path)}
+
+
+@router.post("/projects/{project_id}/quotes")
+async def add_quote(project_id: str, request: QuoteAddRequest, user: dict = Depends(require_auth)):
+    """收藏一条金句"""
+    project_id = _validate_project_id(project_id)
+    text = (request.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="金句内容不能为空")
+    path = _quotes_path(project_id)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    quotes = _load_quotes(path)
+    quote = {
+        "id": "q_" + datetime.now().strftime("%Y%m%d%H%M%S") + "_" + str(len(quotes)),
+        "text": text,
+        "source": (request.source or "").strip(),
+        "note": (request.note or "").strip(),
+        "created_at": datetime.now().isoformat(),
+    }
+    quotes.append(quote)
+    from src.utils.atomic_io import atomic_write_json
+    atomic_write_json(path, quotes)
+    return {"success": True, "quote": quote, "count": len(quotes)}
+
+
+@router.delete("/projects/{project_id}/quotes/{quote_id}")
+async def delete_quote(project_id: str, quote_id: str, user: dict = Depends(require_auth)):
+    """删除一条金句"""
+    project_id = _validate_project_id(project_id)
+    path = _quotes_path(project_id)
+    quotes = _load_quotes(path)
+    remain = [q for q in quotes if q.get("id") != quote_id]
+    if len(remain) == len(quotes):
+        raise HTTPException(status_code=404, detail="金句不存在")
+    from src.utils.atomic_io import atomic_write_json
+    atomic_write_json(path, remain)
+    return {"success": True, "count": len(remain)}
+

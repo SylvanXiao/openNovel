@@ -940,6 +940,43 @@ class ApiClient {
     });
   }
 
+  // ============== 灵感与金句 ==============
+
+  async generateIdeas(count: number = 5, genre?: string): Promise<{ success: boolean; ideas?: string[]; market_trends?: string[]; source?: string; error?: string }> {
+    return this.request('/generate-ideas', {
+      method: 'POST',
+      body: JSON.stringify({ count, genre: genre || '' }),
+    });
+  }
+
+  async listQuotes(projectId: string): Promise<{ success: boolean; quotes?: any[]; error?: string }> {
+    return this.request(`/projects/${projectId}/quotes`);
+  }
+
+  async addQuote(projectId: string, text: string, source?: string, note?: string): Promise<{ success: boolean; quote?: any; count?: number; error?: string }> {
+    return this.request(`/projects/${projectId}/quotes`, {
+      method: 'POST',
+      body: JSON.stringify({ text, source: source || '', note: note || '' }),
+    });
+  }
+
+  async deleteQuote(projectId: string, quoteId: string): Promise<{ success: boolean; count?: number; error?: string }> {
+    return this.request(`/projects/${projectId}/quotes/${quoteId}`, { method: 'DELETE' });
+  }
+
+  // ============== 模型配置 ==============
+
+  async getModelConfig(): Promise<{ success: boolean; credentials?: any[]; role_mapping?: Record<string, string>; available_models?: string[]; error?: string }> {
+    return this.request('/config/models');
+  }
+
+  async updateModelConfig(credentials: any[], roleMapping: Record<string, string>): Promise<{ success: boolean; message?: string; error?: string }> {
+    return this.request('/config/models', {
+      method: 'POST',
+      body: JSON.stringify({ credentials, role_mapping: roleMapping }),
+    });
+  }
+
   // ============== 版本管理 ==============
 
   async listVersions(

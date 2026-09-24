@@ -282,7 +282,7 @@ export default function WorkspacePage() {
           res.messages.slice(-20).forEach((m: any) => {
             addMessage({
               id: m.id || generateMessageId(),
-              type: m.type === 'system' ? 'notification' as const : (m.type === 'user' ? 'user' as const : 'assistant' as const),
+              type: m.type === 'system' ? 'notification' as const : 'chat' as const,
               fromAgent: m.role || (m.type === 'user' ? '用户' : 'AI助手'),
               content: m.content || '',
               timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),

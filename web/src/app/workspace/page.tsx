@@ -15,6 +15,9 @@ import {
   Clapperboard,
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
+import { ActivityBar, type WorkbenchPanel } from '@/components/layout/ActivityBar';
+import { ResourceSidebarPanel } from '@/components/layout/ResourceSidebarPanel';
+import { StatusBar } from '@/components/layout/StatusBar';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ChapterReadingModal } from '@/components/ChapterReading/ChapterReadingModal';
 import { motion } from 'framer-motion';
@@ -136,6 +139,10 @@ export default function WorkspacePage() {
   
   // 模型设置弹窗
   const [showModelSettings, setShowModelSettings] = useState(false);
+  const [workbenchPanel, setWorkbenchPanel] = useState<WorkbenchPanel>('chapters');
+  // 状态栏数据：总字数 / 当前模型
+  const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
+  const modelName = useAppStore(s => s.modelConfig)?.['笔墨']?.model || 'glm-5';
   const [showMediaStudio, setShowMediaStudio] = useState(false);
   
   // 资源面板状态
@@ -3479,7 +3486,10 @@ export default function WorkspacePage() {
 
   return (
     <>
-    <div className="h-screen flex overflow-hidden" style={{ backgroundColor: 'var(--background)' }}>
+    <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: 'var(--background)' }}>
+      <div className="flex-1 flex overflow-hidden">
+      <ActivityBar panel={workbenchPanel} onPanelChange={setWorkbenchPanel} />
+      {workbenchPanel === 'chapters' ? (
       <Sidebar 
         onOpenResourcePanel={fetchResource} 
         onOpenChapter={loadChapterContent}
@@ -3488,6 +3498,14 @@ export default function WorkspacePage() {
           setNewTitle(currentTitle);
         }}
       />
+      ) : (
+      <ResourceSidebarPanel
+        panel={workbenchPanel}
+        projectName={currentProject?.name}
+        onOpenResourcePanel={fetchResource}
+        onOpenModelSettings={() => setShowModelSettings(true)}
+      />
+      )}
       
       <div className="flex-1 flex flex-col">
         <header 
@@ -3632,6 +3650,7 @@ export default function WorkspacePage() {
           <div className="flex-1 flex overflow-hidden">
             <NewWorkspaceLayout
               projectId={currentProject.project_id}
+              projectName={currentProject.name}
               chapters={chaptersList as unknown as WorkspaceChapter[]}
               onChapterChat={async (chapterId, message) => {
                 addMessage({
@@ -3770,6 +3789,14 @@ export default function WorkspacePage() {
         )}
           </div>
         </div>
+
+      <StatusBar
+        phaseLabel={currentPhase ? WORKFLOW_PHASES[currentPhase as WorkflowPhase]?.label : undefined}
+        totalWords={totalWords}
+        targetWords={Number(currentProject?.target_word_count) || 0}
+        modelName={modelName}
+      />
+    </div>
 
         {readingChapter && currentProject && (() => {
           const sorted = [...chaptersList].sort(

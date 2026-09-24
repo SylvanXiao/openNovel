@@ -8,6 +8,7 @@ import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/t
 
 interface NewWorkspaceLayoutProps {
   projectId: string;
+  projectName?: string;
   chapters: WorkspaceChapter[];
   onChapterSelect?: (volume: number, chapter: number) => void;
   chatMessages?: ChatMessage[];
@@ -23,6 +24,7 @@ type RightTab = "chapter" | "team";
 
 export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   projectId,
+  projectName,
   chapters,
   onChapterSelect,
   chatMessages: externalChatMessages,
@@ -448,14 +450,24 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
       <main className="flex-1 flex flex-col overflow-hidden" style={{ minWidth: 400 }}>
         <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
-          <div className="flex items-center gap-2">
-            <span className="font-medium" style={{ fontFamily: "var(--font-serif)" }}>
+          <div className="flex items-center gap-2 min-w-0">
+            {/* 面包屑：项目 › 卷 › 章（AI 工作台结构） */}
+            {projectName && (
+              <span
+                className="text-sm opacity-60 truncate max-w-40"
+                style={{ fontFamily: "var(--font-serif)" }}
+              >
+                {projectName}
+              </span>
+            )}
+            {projectName && <span className="text-xs opacity-40">›</span>}
+            <span className="font-medium shrink-0" style={{ fontFamily: "var(--font-serif)" }}>
               {selectedChapter
                 ? `第${selectedChapter.volume}卷 第${selectedChapter.chapter}章`
                 : "选择章节"}
             </span>
             {selectedChapter && (
-              <span className="text-sm opacity-60">{selectedChapter.title}</span>
+              <span className="text-sm opacity-60 truncate">{selectedChapter.title}</span>
             )}
           </div>
 

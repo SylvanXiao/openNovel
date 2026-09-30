@@ -1,0 +1,30 @@
+{
+  "query": "根据PRD 设计产品界面",
+  "signature": {
+    "ground": null,
+    "typeVoice": null,
+    "imageWorld": "render3d",
+    "layoutLogic": null,
+    "colorStrategy": null,
+    "motionVoice": "parallax"
+  },
+  "why": {
+    "ground": "query 没给这一维的信号 —— 由你按内容定",
+    "typeVoice": "query 没给这一维的信号 —— 由你按内容定",
+    "imageWorld": "语义命中 1 个线索",
+    "layoutLogic": "query 没给这一维的信号 —— 由你按内容定",
+    "colorStrategy": "query 没给这一维的信号 —— 由你按内容定",
+    "motionVoice": "语义命中 1 个线索"
+  },
+  "open": [
+    "ground",
+    "typeVoice",
+    "layoutLogic",
+    "colorStrategy"
+  ],
+  "divergence": {
+    "vsRecent": [],
+    "min": null,
+    "require": 3
+  }
+}

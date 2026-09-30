@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="use-iframe" content="true">
+<meta name="html-box-height-mode" content="auto">
+<meta name="description" content="任务系统闭环与状态机：创建、指派、执行、验收四个环节，以及驳回、取消、依赖失败等异常去向">
+<title>任务系统闭环与状态机</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;background:#fff;color:#2b2b2b;padding:20px}
+  .wrap{width:100%;max-width:820px;margin:0 auto}
+  h1{font-size:17px;font-weight:700;margin-bottom:4px}
+  .sub{font-size:13px;color:#8a8a8a;margin-bottom:16px}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;margin-bottom:18px}
+  .node{flex:1 1 150px;min-width:140px;border:1.5px solid #d8d3c8;border-radius:10px;padding:10px 12px;background:#faf8f4;position:relative}
+  .node .st{font-size:12px;color:#8a8a8a;display:block;margin-bottom:2px}
+  .node .nm{font-size:14px;font-weight:600;color:#2b2b2b}
+  .node .ds{font-size:12px;color:#6b6b6b;margin-top:4px;line-height:1.5}
+  .node.hot{border-color:#a67c52;background:#fdf6ec}
+  .node.hot .nm{color:#8a5a2b}
+  .arrow{display:flex;align-items:center;justify-content:center;font-size:18px;color:#a67c52;font-weight:700;padding:0 2px}
+  .arrow .lbl{position:absolute;font-size:11px;color:#8a8a8a;font-weight:400;white-space:nowrap}
+  .lbl{position:absolute;font-size:11px;color:#8a8a8a;font-weight:400;white-space:nowrap}
+  .wrapflow{position:relative}
+  .wrapflow .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px}
+  .wrapflow .tag{font-size:11px;color:#8a8a8a}
+  .ex{margin-top:14px}
+  .ex h2{font-size:14px;font-weight:700;margin-bottom:8px}
+  .ex table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+  .ex th{background:#f2efe9;text-align:left;padding:6px 8px;border:1px solid #e3dfd6;font-weight:600}
+  .ex td{padding:6px 8px;border:1px solid #e3dfd6;vertical-align:top;line-height:1.5}
+  .ex .c1{width:22%}.ex .c2{width:20%}.ex .c3{width:34%}.ex .c4{width:24%}
+  .note{font-size:12px;color:#8a8a8a;margin-top:10px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>任务系统闭环与状态机</h1>
+  <p class="sub">P0 核心能力：一个创作动作从创建到验收的完整生命周期</p>
+
+  <div class="flow">
+    <div class="node hot">
+      <span class="st">创建任务</span>
+      <span class="nm">待执行</span>
+      <p class="ds">目标 + 指派伙伴 + 所属阶段；未指派不可进入执行</p>
+    </div>
+    <div class="arrow"><span class="lbl">确认步骤</span>→</div>
+    <div class="node hot">
+      <span class="st">Agent 拆解步骤</span>
+      <span class="nm">执行中</span>
+      <p class="ds">步骤逐个执行打勾；可随时打断改方向</p>
+    </div>
+    <div class="arrow"><span class="lbl">产出产物</span>→</div>
+    <div class="node hot">
+      <span class="st">人工验收</span>
+      <span class="nm">待验收</span>
+      <p class="ds">产物入库；验收通过才进入完成</p>
+    </div>
+    <div class="arrow"><span class="lbl">通过</span>→</div>
+    <div class="node">
+      <span class="st">定稿归档</span>
+      <span class="nm">完成</span>
+      <p class="ds">更新阶段看板；可被再次调用</p>
+    </div>
+  </div>
+
+  <div class="ex">
+    <h2>异常与恢复去向</h2>
+    <table>
+      <tr><th class="c1">触发条件</th><th class="c2">动作</th><th class="c3">去向</th><th class="c4">恢复方式</th></tr>
+      <tr><td>验收驳回</td><td>打回</td><td>回「执行中」，保留修改意见</td><td>按意见修订后重新提交验收</td></tr>
+      <tr><td>用户取消</td><td>取消</td><td>进入「已取消」，记录原因</td><td>产物保留可复用；可重新创建</td></tr>
+      <tr><td>步骤依赖失败 / 超时</td><td>重试或跳过</td><td>回「待执行」重排，或标记该步骤失败继续</td><td>重试有上限，超限转人工介入</td></tr>
+      <tr><td>创建时未指派</td><td>拦截</td><td>停留「待执行」并提示</td><td>补选伙伴后继续</td></tr>
+    </table>
+    <p class="note">验收默认人工（写章节/审核类）；「润色」等低风险任务可配置自动验收。驳回、取消、失败均留痕，可回溯。</p>
+  </div>
+</div>
+</body>
+</html>

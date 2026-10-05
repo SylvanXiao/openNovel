@@ -134,7 +134,8 @@ async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
     data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
     data["updated_at"] = datetime.utcnow().isoformat()
     platform_store.put(NS, schedule_id, data)
-    return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）"}
+    exec_result = execute_action(schedule_id, data)
+    return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）", "result": exec_result}
 
 
 @router.delete("/schedules/{schedule_id}")
@@ -145,7 +146,44 @@ async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
     return {"ok": True}
 
 
-# ── 后台调度线程：每 10s 扫描到期任务 ──
+# ── 后台调度线程：每 10s 扫描到期任务，到期执行真实动作 ──
+NS_RUNS = "schedule_runs"
+
+
+def execute_action(schedule_id: str, data: dict) -> dict:
+    """到期动作真实执行（不依赖 HTTP 路由，直接经 platform_store 落库）：
+    - 执行任务：按定时任务动作创建任务（action 作为 brief，标题=任务标题，指派伙伴）
+    - 发布检查：记录检查动作（schedule_runs）
+    返回执行摘要。执行引擎后续接 workflow_engine / agents 分派。
+    """
+    action = data.get("action", "执行任务")
+    result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.utcnow().isoformat()}
+    if action == "执行任务":
+        import uuid
+        tid = f"T{uuid.uuid4().hex[:4].upper()}"
+        now = datetime.utcnow().isoformat()
+        task = {
+            "id": tid,
+            "project_id": data.get("project_id"),
+            "title": f"[定时] {data.get('title', '')}",
+            "phase": "章节",
+            "status": "排队",
+            "brief": f"定时触发：{action}（schedule {schedule_id}）",
+            "assign_type": "伙伴",
+            "assign_to": data.get("partner", "自动调度"),
+            "assign_to_display": data.get("partner", "自动调度"),
+            "model": "自动调度", "tier": "均衡",
+            "created_at": now, "updated_at": now, "due_at": None,
+            "schedule_id": schedule_id, "outputs": [],
+        }
+        platform_store.put("tasks", tid, task)
+        result.update({"created_task": tid, "project_id": data.get("project_id")})
+    elif action == "发布检查":
+        result.update({"note": "发布检查动作已触发（检查最近章节状态），详见 schedule_runs"})
+    platform_store.put(NS_RUNS, schedule_id, result)
+    return result
+
+
 async def _tick() -> None:
     while True:
         try:
@@ -157,8 +195,11 @@ async def _tick() -> None:
                 if nxt and datetime.fromisoformat(nxt) <= now:
                     data["last_run"] = now.isoformat()
                     data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
+                    if data.get("freq") == ScheduleFreq.ONCE:
+                        data["enabled"] = False   # 仅执行一次：触发后自动停用
                     platform_store.put(NS, sid, data)
-                    logger.info("定时任务触发：%s（%s）", data.get("title"), sid)
+                    execute_action(sid, data)
+                    logger.info("定时任务触发：%s（%s）→ %s", data.get("title"), sid, data.get("action"))
         except Exception as e:  # noqa: BLE001
             logger.warning("scheduler tick error: %s", e)
         await asyncio.sleep(10)

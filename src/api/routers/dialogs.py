@@ -14,8 +14,10 @@ from fastapi import APIRouter, HTTPException, Depends, Body, Query
 from pydantic import BaseModel, Field
 
 from src.api.deps import require_auth
+from src.core import platform_store
 
 router = APIRouter(tags=["对话控制"])
+NS = "dialogs"
 
 
 class RegenInput(BaseModel):
@@ -35,16 +37,20 @@ class DialogState(BaseModel):
     updated_at: datetime
 
 
-# ── 内存态会话 ──
-_DIALOGS: Dict[str, DialogState] = {}
+# ── 会话存储：platform_store（namespace=dialogs） ──
 
 
 def _get_or_create(dialog_id: str, project_id: str) -> DialogState:
-    d = _DIALOGS.get(dialog_id)
-    if not d:
+    data = platform_store.get(NS, dialog_id)
+    if not data:
         d = DialogState(id=dialog_id, project_id=project_id, updated_at=datetime.utcnow())
-        _DIALOGS[dialog_id] = d
-    return d
+        platform_store.put(NS, dialog_id, d.model_dump(mode="json"))
+        return d
+    return DialogState(**data)
+
+
+def _put(d: DialogState) -> None:
+    platform_store.put(NS, d.id, d.model_dump(mode="json"))
 
 
 @router.post("/dialogs/{dialog_id}/stop")
@@ -55,6 +61,7 @@ async def stop_stream(dialog_id: str, project_id: str = Query(...),
     d.stop_requested = True
     d.streaming = False
     d.updated_at = datetime.utcnow()
+    _put(d)
     return {"ok": True, "dialog_id": dialog_id, "message": "已停止生成"}
 
 
@@ -69,6 +76,7 @@ async def regen(dialog_id: str, project_id: str = Query(...), payload: RegenInpu
     d.streaming = True
     d.model = payload.model or d.model
     d.updated_at = datetime.utcnow()
+    _put(d)
     return {"ok": True, "dialog_id": dialog_id,
             "stream": f"/projects/{project_id}/chapter-chat/stream",
             "context_ids": payload.context_ids,
@@ -78,10 +86,10 @@ async def regen(dialog_id: str, project_id: str = Query(...), payload: RegenInpu
 @router.get("/dialogs/{dialog_id}/status")
 async def dialog_status(dialog_id: str, user: dict = Depends(require_auth)):
     """会话状态（流式中 / 停止标记 / 最近消息）。"""
-    d = _DIALOGS.get(dialog_id)
-    if not d:
+    data = platform_store.get(NS, dialog_id)
+    if not data:
         raise HTTPException(404, "会话不存在")
-    return d
+    return data
 
 
 @router.post("/dialogs")
@@ -94,5 +102,5 @@ async def open_dialog(project_id: str = Body(...),
     dialog_id = f"d-{uuid.uuid4().hex[:8]}"
     d = DialogState(id=dialog_id, project_id=project_id, chapter_ref=chapter_ref,
                     updated_at=datetime.utcnow())
-    _DIALOGS[dialog_id] = d
+    platform_store.put(NS, dialog_id, d.model_dump(mode="json"))
     return d

@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from src.api.deps import require_auth
+from src.core import platform_store
 
 router = APIRouter(tags=["任务中心"])
 
@@ -83,9 +84,8 @@ class TaskOut(BaseModel):
     outputs: List[str] = []             # 产物引用（章节/设定/灵感卡 id）
 
 
-# ── 内存态存储（研发骨架：待迁移 SQLite） ──
-_TASKS: Dict[str, TaskOut] = {}
-_SEQ = 0
+# ── 存储：platform_store（namespace=tasks） ──
+NS_TASKS = "tasks"
 # 平台级伙伴库（PRD 22：partner 归属平台级）
 PARTNERS = {
     "青鸾": {"role": "主笔", "model": "DeepSeek-R1", "tier": "极致"},
@@ -109,9 +109,8 @@ def _now():
 @router.post("/tasks", response_model=TaskOut)
 async def create_task(payload: TaskCreate, user: dict = Depends(require_auth)):
     """创建任务：指定阶段 + 指派方式（伙伴·单点 / 小队·整队）。"""
-    global _SEQ
-    _SEQ += 1
-    tid = f"T{_SEQ:04d}"
+    import uuid
+    tid = f"T{uuid.uuid4().hex[:4].upper()}"
     display = None
     if payload.assign_type == AssignType.PARTNER:
         if payload.assign_to and payload.assign_to not in PARTNERS:
@@ -130,72 +129,77 @@ async def create_task(payload: TaskCreate, user: dict = Depends(require_auth)):
         created_at=_now(), updated_at=_now(), due_at=payload.due_at,
         schedule_id=payload.schedule_id,
     )
-    _TASKS[tid] = t
+    platform_store.put(NS_TASKS, tid, t.model_dump(mode="json"))
     return t
 
 
 @router.get("/projects/{project_id}/tasks", response_model=List[TaskOut])
 async def list_tasks(project_id: str, user: dict = Depends(require_auth)):
     """项目内任务列表（项目内上下文感知，不含其他项目）。"""
-    return [t for t in _TASKS.values() if t.project_id == project_id]
+    return [TaskOut(**v) for v in platform_store.list_all(NS_TASKS).values()
+            if v.get("project_id") == project_id]
 
 
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 async def get_task(task_id: str, user: dict = Depends(require_auth)):
-    if task_id not in _TASKS:
+    data = platform_store.get(NS_TASKS, task_id)
+    if not data:
         raise HTTPException(404, "任务不存在")
-    return _TASKS[task_id]
+    return TaskOut(**data)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskOut)
 async def update_task(task_id: str, patch: TaskUpdate, user: dict = Depends(require_auth)):
-    t = _TASKS.get(task_id)
-    if not t:
+    data = platform_store.get(NS_TASKS, task_id)
+    if not data:
         raise HTTPException(404, "任务不存在")
-    data = patch.model_dump(exclude_unset=True)
-    if "assign_type" in data or "assign_to" in data:
-        at = data.get("assign_type", t.assign_type)
-        to = data.get("assign_to", t.assign_to)
+    p = patch.model_dump(exclude_unset=True)
+    if "assign_type" in p or "assign_to" in p:
+        at = p.get("assign_type", data["assign_type"])
+        to = p.get("assign_to", data["assign_to"])
         if at == AssignType.SQUAD:
             nm = to or "创作小队"
             if nm not in SQUADS:
                 raise HTTPException(404, f"小队不存在：{nm}")
-            t.assign_to_display = f"{nm} · 全体成员"
+            data["assign_to_display"] = f"{nm} · 全体成员"
         else:
             if to and to not in PARTNERS:
                 raise HTTPException(404, f"伙伴不存在：{to}")
-            t.assign_to_display = to
-    for k, v in data.items():
-        setattr(t, k, v)
-    t.updated_at = _now()
-    return t
+            data["assign_to_display"] = to
+    data.update(p)
+    data["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS_TASKS, task_id, data)
+    return TaskOut(**data)
 
 
 @router.post("/tasks/{task_id}/assign")
 async def reassign(task_id: str, assign_type: AssignType, assign_to: Optional[str] = None,
                    user: dict = Depends(require_auth)):
     """重新指派（任务执行中切换伙伴/小队：不重建任务，保留产物链）。"""
-    t = _TASKS.get(task_id)
-    if not t:
+    data = platform_store.get(NS_TASKS, task_id)
+    if not data:
         raise HTTPException(404, "任务不存在")
     if assign_type == AssignType.SQUAD:
         nm = assign_to or "创作小队"
         if nm not in SQUADS:
             raise HTTPException(404, f"小队不存在：{nm}")
-        t.assign_to_display = f"{nm} · 全体成员"
+        data["assign_to_display"] = f"{nm} · 全体成员"
     else:
         if assign_to and assign_to not in PARTNERS:
             raise HTTPException(404, f"伙伴不存在：{assign_to}")
-        t.assign_to_display = assign_to
-    t.assign_type, t.assign_to, t.updated_at = assign_type, assign_to, _now()
-    return t
+        data["assign_to_display"] = assign_to
+    data["assign_type"] = assign_type.value
+    data["assign_to"] = assign_to
+    data["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS_TASKS, task_id, data)
+    return TaskOut(**data)
 
 
 @router.delete("/tasks/{task_id}")
 async def delete_task(task_id: str, user: dict = Depends(require_auth)):
-    if task_id not in _TASKS:
+    if not platform_store.get(NS_TASKS, task_id):
         raise HTTPException(404, "任务不存在")
-    del _TASKS[task_id]
+    platform_store.delete(NS_TASKS, task_id)
     return {"ok": True}
 
 
@@ -203,10 +207,10 @@ async def delete_task(task_id: str, user: dict = Depends(require_auth)):
 @router.get("/tasks/schedules")
 async def list_schedules(project_id: Optional[str] = None, user: dict = Depends(require_auth)):
     """定时任务列表：传 project_id 时仅返回该项目相关（上下文感知，不跳平台页）。"""
-    return {
-        "scope": "project" if project_id else "platform",
-        "items": [],  # 待接 schedules 存储（PRD 21.4）
-    }
+    items = list(platform_store.list_all("schedules").values())
+    if project_id:
+        items = [s for s in items if s.get("project_id") == project_id or s.get("scope") == "platform"]
+    return {"scope": "project" if project_id else "platform", "items": items}
 
 
 @router.get("/partners")

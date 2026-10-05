@@ -250,6 +250,7 @@ from src.api.routers.tasks import router as tasks_router
 from src.api.routers.abilities import router as abilities_router
 from src.api.routers.publish import router as publish_router
 from src.api.routers.dialogs import router as dialogs_router
+from src.api.routers.schedules import router as schedules_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -265,8 +266,12 @@ app.include_router(tasks_router)
 app.include_router(abilities_router)
 app.include_router(publish_router)
 app.include_router(dialogs_router)
+app.include_router(schedules_router)
 
 # ============== 启动配置 ==============
+
+from src.api.routers.schedules import start_scheduler
+start_scheduler()
 
 _maybe_backup_on_start()
 

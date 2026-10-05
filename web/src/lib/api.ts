@@ -1180,6 +1180,208 @@ class ApiClient {
       body: JSON.stringify({ chapter, volume }),
     });
   }
+
+  // ============== 任务中心（PRD 21.3 / v1.9-v1.11） ==============
+
+  async createTask(data: {
+    project_id: string;
+    title: string;
+    phase: string;
+    brief?: string;
+    assign_type?: '伙伴' | '小队';
+    assign_to?: string;
+    model?: string;
+    tier?: string;
+    due_at?: string;
+    schedule_id?: string;
+  }): Promise<any> {
+    return this.request('/tasks', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async listTasks(projectId: string): Promise<any[]> {
+    return this.request(`/projects/${projectId}/tasks`);
+  }
+
+  async updateTask(taskId: string, data: Record<string, unknown>): Promise<any> {
+    return this.request(`/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async reassignTask(taskId: string, assignType: '伙伴' | '小队', assignTo?: string): Promise<any> {
+    return this.request(`/tasks/${taskId}/assign?assign_type=${encodeURIComponent(assignType)}&assign_to=${encodeURIComponent(assignTo || '')}`);
+  }
+
+  async deleteTask(taskId: string): Promise<{ ok: boolean }> {
+    return this.request(`/tasks/${taskId}`, { method: 'DELETE' });
+  }
+
+  async listPartners(): Promise<Record<string, unknown>> {
+    return this.request('/partners');
+  }
+
+  async listSquads(): Promise<Record<string, unknown>> {
+    return this.request('/squads');
+  }
+
+  async createSquad(name: string, captain: string, members: string[]): Promise<any> {
+    return this.request(`/squads?name=${encodeURIComponent(name)}&captain=${encodeURIComponent(captain)}&members=${encodeURIComponent(members.join(','))}`, {
+      method: 'POST',
+    });
+  }
+
+  // ============== 平台能力注册（PRD 21.4 / v1.10） ==============
+
+  async marketAbilities(type?: string, q?: string): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (type) params.set('type', type);
+    if (q) params.set('q', q);
+    return this.request(`/abilities/market?${params.toString()}`);
+  }
+
+  async listInstalledAbilities(): Promise<{ skill: any[]; plugin: any[]; mcp: any[] }> {
+    return this.request('/abilities');
+  }
+
+  async installAbility(abilityId: string): Promise<any> {
+    return this.request(`/abilities/${abilityId}/install`, { method: 'POST' });
+  }
+
+  async enableAbility(abilityId: string, enabled: boolean): Promise<any> {
+    return this.request(`/abilities/${abilityId}/enable?enabled=${enabled}`, { method: 'POST' });
+  }
+
+  async configureAbility(abilityId: string, data: Record<string, unknown>): Promise<any> {
+    return this.request(`/abilities/${abilityId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async uninstallAbility(abilityId: string): Promise<{ ok: boolean }> {
+    return this.request(`/abilities/${abilityId}`, { method: 'DELETE' });
+  }
+
+  // ============== 发布与市场（PRD 21.5 / v1.10） ==============
+
+  async publishBook(data: { project_id: string; title: string; author: string; genre?: string; tags?: string[]; intro?: string; cover?: string }): Promise<any> {
+    return this.request('/publish/books', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async takeDownBook(bookId: string): Promise<any> {
+    return this.request(`/publish/books/${bookId}/down`, { method: 'POST' });
+  }
+
+  async relistBook(bookId: string): Promise<any> {
+    return this.request(`/publish/books/${bookId}/relist`, { method: 'POST' });
+  }
+
+  async withdrawChapter(bookId: string, vol: number, ch: number): Promise<any> {
+    return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/withdraw`, { method: 'POST' });
+  }
+
+  async reissueChapter(bookId: string, vol: number, ch: number): Promise<any> {
+    return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/reissue`, { method: 'POST' });
+  }
+
+  async discoverBooks(view?: 'follow' | 'star', q?: string): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (view) params.set('view', view);
+    if (q) params.set('q', q);
+    return this.request(`/market/books?${params.toString()}`);
+  }
+
+  async bookDetail(bookId: string): Promise<any> {
+    return this.request(`/market/books/${bookId}`);
+  }
+
+  async readChapter(bookId: string, vol: number, ch: number): Promise<any> {
+    return this.request(`/market/books/${bookId}/chapters/${vol}/${ch}`);
+  }
+
+  async followBook(bookId: string, on: boolean): Promise<{ follow: boolean }> {
+    return this.request(`/market/books/${bookId}/follow?on=${on}`, { method: 'POST' });
+  }
+
+  async starBook(bookId: string, on: boolean): Promise<{ star: boolean }> {
+    return this.request(`/market/books/${bookId}/star?on=${on}`, { method: 'POST' });
+  }
+
+  async addReview(bookId: string, content: string, rating: number): Promise<any> {
+    return this.request(`/market/books/${bookId}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify({ content, rating }),
+    });
+  }
+
+  // ============== 对话控制（PRD 21.2 / v1.10-v1.11） ==============
+
+  async openDialog(data: { project_id: string; chapter_ref?: string; title?: string }): Promise<any> {
+    return this.request('/dialogs', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async stopDialog(dialogId: string, projectId: string): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/dialogs/${dialogId}/stop?project_id=${encodeURIComponent(projectId)}`, { method: 'POST' });
+  }
+
+  async regenDialog(dialogId: string, projectId: string, data: { context_ids?: string[]; model?: string }): Promise<any> {
+    return this.request(`/dialogs/${dialogId}/regen?project_id=${encodeURIComponent(projectId)}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async dialogStatus(dialogId: string): Promise<any> {
+    return this.request(`/dialogs/${dialogId}/status`);
+  }
+
+  // ============== 定时任务（PRD 21.4 / v1.11） ==============
+
+  async listSchedules(projectId?: string): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (projectId) params.set('project_id', projectId);
+    return this.request(`/schedules?${params.toString()}`);
+  }
+
+  async createSchedule(data: {
+    project_id?: string;
+    title: string;
+    freq?: '每日' | '每周' | '仅执行一次' | '自定义周期';
+    cron?: string;
+    partner?: string;
+    action?: string;
+    enabled?: boolean;
+  }): Promise<any> {
+    return this.request('/schedules', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateSchedule(scheduleId: string, data: Record<string, unknown>): Promise<any> {
+    return this.request(`/schedules/${scheduleId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async runScheduleNow(scheduleId: string): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/schedules/${scheduleId}/run`, { method: 'POST' });
+  }
+
+  async deleteSchedule(scheduleId: string): Promise<{ ok: boolean }> {
+    return this.request(`/schedules/${scheduleId}`, { method: 'DELETE' });
+  }
 }
 
 // 导出单例

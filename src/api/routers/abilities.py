@@ -13,8 +13,10 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from src.api.deps import require_auth
+from src.core import platform_store
 
 router = APIRouter(tags=["平台能力"])
+NS = "abilities_installed"
 
 
 class AbilityType(str, Enum):
@@ -68,7 +70,11 @@ MARKET: List[Ability] = [
     Ability(id="mcp-seqthink", name="深度推演", type=AbilityType.MCP, source="MCP 官方 sequential-thinking", description="推理 · 剧情逐步推演"),
 ]
 
-INSTALLED: Dict[str, Ability] = {}
+# ── 已安装能力：platform_store（namespace=abilities_installed） ──
+
+
+def _installed() -> dict:
+    return platform_store.list_all(NS)
 
 
 @router.get("/abilities/market")
@@ -77,23 +83,26 @@ async def market(type: Optional[AbilityType] = None, q: Optional[str] = None,
     """能力市场浏览（可搜索；展示所有可安装能力，含已装状态）。"""
     items = [a for a in MARKET if (type is None or a.type == type)
              and (not q or q.lower() in (a.name + a.description).lower())]
-    return [a.model_dump() | {"installed": a.id in INSTALLED} for a in items]
+    installed = _installed()
+    return [a.model_dump(mode="json") | {"installed": a.id in installed} for a in items]
 
 
 @router.get("/abilities")
 async def list_abilities(user: dict = Depends(require_auth)):
     """已安装能力（按类型分组，含启用状态）。"""
-    return {
-        "skill": [a.model_dump() for a in INSTALLED.values() if a.type == AbilityType.SKILL],
-        "plugin": [a.model_dump() for a in INSTALLED.values() if a.type == AbilityType.PLUGIN],
-        "mcp": [a.model_dump() for a in INSTALLED.values() if a.type == AbilityType.MCP],
-    }
+    installed = _installed()
+    by_type = {"skill": [], "plugin": [], "mcp": []}
+    for v in installed.values():
+        t = v.get("type")
+        if t in by_type:
+            by_type[t].append(v)
+    return by_type
 
 
 @router.post("/abilities/{ability_id}/install")
 async def install(ability_id: str, user: dict = Depends(require_auth)):
     """安装并启用（安装=登记注册表 + 默认启用；权限范围随能力声明）。"""
-    if ability_id in INSTALLED:
+    if platform_store.get(NS, ability_id):
         raise HTTPException(409, "已安装")
     src = next((a for a in MARKET if a.id == ability_id), None)
     if not src:
@@ -101,40 +110,42 @@ async def install(ability_id: str, user: dict = Depends(require_auth)):
     item = src.model_copy(deep=True)
     item.enabled = True
     item.installed_at = datetime.utcnow()
-    INSTALLED[ability_id] = item
+    platform_store.put(NS, ability_id, item.model_dump(mode="json"))
     return item
 
 
 @router.post("/abilities/{ability_id}/enable")
 async def enable(ability_id: str, enabled: bool = True, user: dict = Depends(require_auth)):
     """启用 / 停用（不卸载，保留配置）。"""
-    item = INSTALLED.get(ability_id)
+    item = platform_store.get(NS, ability_id)
     if not item:
         raise HTTPException(404, "未安装")
-    item.enabled = enabled
+    item["enabled"] = enabled
+    platform_store.put(NS, ability_id, item)
     return item
 
 
 @router.patch("/abilities/{ability_id}")
 async def configure(ability_id: str, patch: AbilityPatch, user: dict = Depends(require_auth)):
     """安装后配置：参数 / 权限范围调整。"""
-    item = INSTALLED.get(ability_id)
+    item = platform_store.get(NS, ability_id)
     if not item:
         raise HTTPException(404, "未安装")
     data = patch.model_dump(exclude_unset=True)
     if "enabled" in data:
-        item.enabled = data["enabled"]
+        item["enabled"] = data["enabled"]
     if "config" in data:
-        item.config.update(data["config"])
+        item.setdefault("config", {}).update(data["config"])
     if "permissions" in data:
-        item.permissions = data["permissions"]
+        item["permissions"] = data["permissions"]
+    platform_store.put(NS, ability_id, item)
     return item
 
 
 @router.delete("/abilities/{ability_id}")
 async def uninstall(ability_id: str, user: dict = Depends(require_auth)):
     """卸载（移出注册表；配置不保留，产物保留）。"""
-    if ability_id not in INSTALLED:
+    if not platform_store.get(NS, ability_id):
         raise HTTPException(404, "未安装")
-    del INSTALLED[ability_id]
+    platform_store.delete(NS, ability_id)
     return {"ok": True}

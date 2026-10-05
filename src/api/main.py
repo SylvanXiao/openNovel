@@ -246,6 +246,7 @@ from src.api.routers.tracking import router as tracking_router
 from src.api.routers.truth import router as truth_router
 from src.api.routers.config import router as config_router
 from src.api.routers.extras import router as extras_router
+from src.api.routers.tasks import router as tasks_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -257,6 +258,7 @@ app.include_router(tracking_router)
 app.include_router(truth_router)
 app.include_router(config_router)
 app.include_router(extras_router)
+app.include_router(tasks_router)
 
 # ============== 启动配置 ==============
 

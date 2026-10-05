@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+"""
+对话控制路由（v1.10 研发骨架）
+对照 PRD 21.2「对话中心」：SSE 流式生成（chapter-chat/stream）的 停止 / 重新生成 / 状态。
+与 extras.py 的 /projects/{id}/chapter-chat/stream 集成方式：
+  - stop：向该会话登记 cancel 标记（内存），流式循环每 tick 检查并退出，前端收到 SSE 结束事件；
+  - regen：基于会话最后一条用户消息 + 相同上下文重开一条流（保留引用卡）。
+内存态骨架：待接 SQLite 会话存储 + 真实流任务句柄（asyncio.Task）。
+"""
+from typing import Optional, Dict, Any, List
+from datetime import datetime
+
+from fastapi import APIRouter, HTTPException, Depends, Body, Query
+from pydantic import BaseModel, Field
+
+from src.api.deps import require_auth
+
+router = APIRouter(tags=["对话控制"])
+
+
+class RegenInput(BaseModel):
+    context_ids: List[str] = []      # 上下文引用卡（角色卡 / 设定 / 大纲 / 章节片段 id）
+    model: Optional[str] = "自动调度"
+
+
+class DialogState(BaseModel):
+    id: str
+    project_id: str
+    chapter_ref: Optional[str] = None
+    streaming: bool = False
+    last_user_msg: Optional[str] = None
+    last_short: Optional[str] = None     # 上一条助手消息摘要
+    model: str = "自动调度"
+    stop_requested: bool = False
+    updated_at: datetime
+
+
+# ── 内存态会话 ──
+_DIALOGS: Dict[str, DialogState] = {}
+
+
+def _get_or_create(dialog_id: str, project_id: str) -> DialogState:
+    d = _DIALOGS.get(dialog_id)
+    if not d:
+        d = DialogState(id=dialog_id, project_id=project_id, updated_at=datetime.utcnow())
+        _DIALOGS[dialog_id] = d
+    return d
+
+
+@router.post("/dialogs/{dialog_id}/stop")
+async def stop_stream(dialog_id: str, project_id: str = Query(...),
+                      user: dict = Depends(require_auth)):
+    """停止生成：置取消标记，流式循环将尽快退出；前端渲染「已停止生成」。"""
+    d = _get_or_create(dialog_id, project_id)
+    d.stop_requested = True
+    d.streaming = False
+    d.updated_at = datetime.utcnow()
+    return {"ok": True, "dialog_id": dialog_id, "message": "已停止生成"}
+
+
+@router.post("/dialogs/{dialog_id}/regen")
+async def regen(dialog_id: str, project_id: str = Query(...), payload: RegenInput = Body(...),
+                user: dict = Depends(require_auth)):
+    """重新生成上一条：以最后一条用户消息 + 上下文引用卡重开流（模型可换）。"""
+    d = _get_or_create(dialog_id, project_id)
+    if not d.last_user_msg:
+        raise HTTPException(409, "无可重生成消息")
+    d.stop_requested = False
+    d.streaming = True
+    d.model = payload.model or d.model
+    d.updated_at = datetime.utcnow()
+    return {"ok": True, "dialog_id": dialog_id,
+            "stream": f"/projects/{project_id}/chapter-chat/stream",
+            "context_ids": payload.context_ids,
+            "model": d.model, "message": "重新生成中（接 chapter-chat/stream）"}
+
+
+@router.get("/dialogs/{dialog_id}/status")
+async def dialog_status(dialog_id: str, user: dict = Depends(require_auth)):
+    """会话状态（流式中 / 停止标记 / 最近消息）。"""
+    d = _DIALOGS.get(dialog_id)
+    if not d:
+        raise HTTPException(404, "会话不存在")
+    return d
+
+
+@router.post("/dialogs")
+async def open_dialog(project_id: str = Body(...),
+                      chapter_ref: Optional[str] = Body(None),
+                      title: Optional[str] = Body(None),
+                      user: dict = Depends(require_auth)):
+    """新建会话（关联项目与章节；后续消息走 chapter-chat/stream）。"""
+    import uuid
+    dialog_id = f"d-{uuid.uuid4().hex[:8]}"
+    d = DialogState(id=dialog_id, project_id=project_id, chapter_ref=chapter_ref,
+                    updated_at=datetime.utcnow())
+    _DIALOGS[dialog_id] = d
+    return d

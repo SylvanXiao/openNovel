@@ -408,6 +408,22 @@ td .op:hover{color:var(--accent)}
             .cmt-hd{display:flex;align-items:center;gap:8px;font-size:12.5px}
             .cmt-mid p{margin:4px 0 0;color:var(--ink-2);font-size:13px;line-height:1.65}
             .cmt-more{text-align:center;color:var(--accent);font-size:12.5px;padding:8px 0 2px;cursor:pointer}
+            .skpanel{position:absolute;left:50%;top:56px;transform:translateX(-50%);width:560px;max-height:calc(100vh - 120px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.18);z-index:70;display:none}
+            .skpanel.on{display:block}
+            .skbox{padding:16px 18px}
+            .skbox header{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+            .skbox header h3{font-family:var(--serif);font-size:17px;color:var(--ink-1)}
+            .skf{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13px}
+            .skf>span{color:var(--ink-2);width:86px;flex:none}
+            .skf b{font-weight:600;color:var(--ink-1)}
+            .skf .chip{display:inline-block;padding:1px 8px;border-radius:20px;background:var(--chip-bg,#EEF3F1);border:1px solid var(--line);font-size:12px;color:var(--ink-2);margin-right:5px}
+            .skf .sw{display:inline-flex;align-items:center;gap:6px}
+            .skf .sw .dot{width:7px;height:7px;border-radius:50%;background:#5DA37A;display:inline-block}
+            .skf .sp2{flex:1}
+            .skgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 4px}
+            .skcell{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+            .skcell b{display:block;font-size:12.5px;color:var(--ink-2);margin-bottom:4px}
+            .skcell span{font-size:12.5px;color:var(--ink-1);line-height:1.55}
 .mkcover{height:130px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:700;font-family:var(--serif)}
 .mkinfo{display:flex;flex-direction:column;gap:3px}
 .mkinfo b{font-size:14px;color:var(--ink-1)}
@@ -1675,9 +1691,9 @@ body.plat #tabs{display:none}
               <div class="trow"><span class="mk2 av" style="background:#C4633F">青</span><div class="tinfo"><b>青鸾</b><span>主笔 · 章节写作与结构把控</span></div><span class="trole">主笔</span><span class="tmodel"><i style="background:#3A4A63">R1</i>DeepSeek-R1 · 极致档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：青鸾（演示）">配置</button></div>
               <div class="trow"><span class="mk2 av" style="background:#2E6B63">墨</span><div class="tinfo"><b>墨渊</b><span>设定 · 世界观 / 人物卡 / 大纲</span></div><span class="trole">设定</span><span class="tmodel"><i style="background:#7C7262">G</i>GPT-4o · 均衡档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：墨渊（演示）">配置</button></div>
               <div class="trow"><span class="mk2 av" style="background:#5B4BD1">拾</span><div class="tinfo"><b>拾光</b><span>审校 · 一致性 / 逻辑 / 连贯</span></div><span class="trole">审校</span><span class="tmodel"><i style="background:#176C6B">调</i>自动调度 · 均衡档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：拾光（演示）">配置</button></div>
-              <div class="trow"><span class="mk2 av" style="background:#B77A16">流</span><div class="tinfo"><b>流萤</b><span>文风 · 风格仿写与语感一致</span></div><span class="trole">文风</span><span class="tmodel"><i style="background:#3A4A63">GM</i>Gemini-2.5 Flash · 快速档</span><span class="tag warn">阻塞</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：流萤（演示）">配置</button></div>
+              <div class="trow"><span class="mk2 av" style="background:#B77A16">流</span><div class="tinfo"><b>流萤</b><span>文风 · 风格仿写与语感一致</span></div><span class="trole">文风</span><span class="tmodel"><i style="background:#3A4A63">GM</i>Gemini-2.5 Flash · 快速档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：流萤（演示）">配置</button></div>
               <div class="trow"><span class="mk2 av" style="background:#7C7262">夜</span><div class="tinfo"><b>夜枭</b><span>伏笔 · 埋设 / 回收 / 图谱</span></div><span class="trole">伏笔</span><span class="tmodel"><i style="background:#176C6B">调</i>自动调度 · 快速档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：夜枭（演示）">配置</button></div>
-              <div class="trow"><span class="mk2 av" style="background:#B4485E">白</span><div class="tinfo"><b>白泽</b><span>查重 · 内容去重与雷同检测</span></div><span class="trole">查重</span><span class="tmodel"><i style="background:#3A4A63">V3</i>DeepSeek-V3 · 快速档</span><span class="tag">离线</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：白泽（演示）">配置</button></div>
+              <div class="trow"><span class="mk2 av" style="background:#B4485E">白</span><div class="tinfo"><b>白泽</b><span>查重 · 内容去重与雷同检测</span></div><span class="trole">查重</span><span class="tmodel"><i style="background:#3A4A63">V3</i>DeepSeek-V3 · 快速档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：白泽（演示）">配置</button></div>
               <div class="trow"><span class="mk2 av" style="background:#C4633F">星</span><div class="tinfo"><b>星尘</b><span>灵感 · 卡片生成 / 金句收藏</span></div><span class="trole">灵感</span><span class="tmodel"><i style="background:#5B4BD1">GM</i>Gemini-2.5 · 均衡档</span><span class="tag ok">就绪</span><span class="sp"></span><button class="btn sm" data-toast="配置伙伴：星尘（演示）">配置</button></div>
             </div>
             <div class="grp-h"><b>小队</b><span>成员从伙伴中选择 · 支持组织架构配置 · 优先级较低，后续完善</span><span class="sp"></span><button class="btn sm" data-toast="新增小队：命名并从伙伴中选择成员（演示）">＋ 新增小队</button></div>
@@ -1686,7 +1702,16 @@ body.plat #tabs{display:none}
             </div>
           </div>
         </div>
-
+        <div class="skpanel" id="skPanel"><div class="skbox">
+          <header><span class="mk2" id="skIco" style="background:#2E6B63">技</span><div><h3 id="skName">黄金三章打磨</h3><span class="cnt" id="skMeta">平台自研 · 已启用 · 本周 9 次</span></div><span class="sp"></span><button class="btn sm" id="skClose">关闭</button></header>
+          <div class="skf"><span>触发条件</span><b id="skTrig"></b></div>
+          <div class="skgrid">
+            <div class="skcell"><b>输入参数</b><span id="skIn"></span></div>
+            <div class="skcell"><b>输出与回写</b><span id="skOut"></span></div>
+          </div>
+          <div class="skf"><span>权限范围</span><b id="skPerm"></b></div>
+          <div class="skf"><span>运行方式</span><b id="skMode"></b><span class="sp2"></span><span class="sw"><span class="dot"></span><b>启用中</b></span><button class="btn sm" id="skEdit" data-toast="编辑配置：参数模板 / 触发词 / 回写位置（演示）">编辑配置</button></div>
+        </div></div>
         <!-- ══ 设置 · 外观视图 ══ -->
         <div class="view" id="v-appearance">
           <div class="crumb"><span>设置</span><span>›</span><b>外观</b></div>
@@ -2407,6 +2432,18 @@ document.getElementById('screate').onclick=()=>{
   toast('已创建定时任务「'+nm+'」· '+prj);
 };
 /* ── 能力视图：Tab 切换 / 安装 ── */
+const SKILLCFG={
+'黄金三章打磨':{ico:'#C4633F',meta:'平台自研 · 已启用 · 本周 9 次',trig:'关键词「黄金三章 / 开篇打磨」；上下文=章节阶段',inn:'章节草稿 + 大纲钩子设定',out:'修订后章节正文（回写编辑器，状态栏提示可回滚）',perm:'读写当前章节 · 只读大纲与设定库',mode:'任务内自动匹配 · 随消息确认执行'},
+'爽点节奏':{ico:'#B77A16',meta:'平台自研 · 已启用 · 本周 6 次',trig:'关键词「爽点 / 情绪曲线」；上下文=章节阶段',inn:'章节草稿 + 情感密度要求',out:'节奏标注 + 修订稿（回写编辑器）',perm:'读写当前章节',mode:'任务内自动匹配 · 随消息确认执行'},
+'世界观构建':{ico:'#2E6B63',meta:'平台自研 · 已启用 · 本周 7 次',trig:'关键词「世界观 / 力量体系」；上下文=设定阶段',inn:'题材 + 已有设定条目',out:'设定卡（写入设定库）',perm:'读写设定库 · 只读章节',mode:'任务内自动匹配 · 随消息确认执行'},
+'设定一致性核查':{ico:'#5B4BD1',meta:'平台自研 · 已启用 · 本周 5 次',trig:'关键词「一致性 / 矛盾」；上下文=审校阶段',inn:'章节草稿 + 设定库',out:'矛盾清单（报告到任务产物）',perm:'只读章节与设定库',mode:'任务内自动匹配 · 随消息确认执行'},
+'伏笔管理':{ico:'#2E6B63',meta:'平台自研 · 已启用 · 本周 3 次',trig:'关键词「伏笔」；上下文=章节 / 审校阶段',inn:'章节草稿 + 大纲',out:'伏笔清单（写入伏笔库）',perm:'读写伏笔库 · 只读章节',mode:'任务内自动匹配 · 随消息确认执行'},
+'网文续写':{ico:'#C4633F',meta:'GitHub · AI-Writer（BlinkDL）· 已启用 · 本周 8 次',trig:'关键词「续写」；上下文=章节阶段',inn:'章节开头 + 设定摘要',out:'续写章节（回写编辑器，可回滚）',perm:'读写当前章节',mode:'任务内自动匹配 · 随消息确认执行'}
+};
+function openSk(n){const c=SKILLCFG[n];if(!c)return;const p=document.getElementById('skPanel');document.getElementById('skIco').style.background=c.ico;document.getElementById('skName').textContent=n;document.getElementById('skMeta').textContent=c.meta;document.getElementById('skTrig').textContent=c.trig;document.getElementById('skIn').textContent=c.inn;document.getElementById('skOut').textContent=c.out;document.getElementById('skPerm').textContent=c.perm;document.getElementById('skMode').textContent=c.mode;p.classList.add('on');}
+document.querySelectorAll('#ab-skill .ab-card').forEach(c=>{const nm=c.querySelector('b').textContent;if(!SKILLCFG[nm])return;c.style.cursor='pointer';c.title='点击查看配置';c.onclick=()=>openSk(nm);});
+document.querySelectorAll('#ab-skill .ab-card .btn').forEach(b=>b.onclick=e=>e.stopPropagation());
+const skClose=document.getElementById('skClose');if(skClose)skClose.onclick=()=>document.getElementById('skPanel').classList.remove('on');
 document.querySelectorAll('.ab-tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.ab-tab').forEach(x=>x.classList.remove('on'));
   t.classList.add('on');

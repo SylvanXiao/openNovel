@@ -379,6 +379,71 @@ class ApplySuggestionRequest(BaseModel):
     original_text: str
     reason: Optional[str] = None
 
+
+class RewriteRequest(BaseModel):
+    """整章覆写请求（生成链路写入章节正文）"""
+    content: str
+    reason: Optional[str] = None
+
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/rewrite")
+async def rewrite_chapter(project_id: str, volume: int, chapter: int,
+                          request: RewriteRequest, user: dict = Depends(require_auth)):
+    """
+    整章覆写：版本备份 + 日志后写入新章节正文（对话生成链路「应用为章节正文」）。
+    与 chapter-apply（局部替换）互补：此端点为整章替换。
+    """
+    project_id = _validate_project_id(project_id)
+    if not request.content or not request.content.strip():
+        raise HTTPException(status_code=400, detail="内容不能为空")
+
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
+
+    if not os.path.exists(chapter_file):
+        raise HTTPException(status_code=404, detail="Chapter not found")
+
+    with open(chapter_file, "r", encoding="utf-8") as f:
+        original = f.read()
+
+    # 版本备份
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+    os.makedirs(version_dir, exist_ok=True)
+    version_file = os.path.join(version_dir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+    with open(version_file, "w", encoding="utf-8") as f:
+        f.write(original)
+
+    # 修改日志
+    logs_dir = os.path.join(project_dir, "修改记录")
+    os.makedirs(logs_dir, exist_ok=True)
+    log_file = os.path.join(logs_dir, "modifications.json")
+    logs = []
+    if os.path.exists(log_file):
+        with open(log_file, "r", encoding="utf-8") as f:
+            logs = json.load(f)
+    logs.append({
+        "timestamp": datetime.now().isoformat(),
+        "volume": volume,
+        "chapter": chapter,
+        "action": "rewrite_chapter",
+        "original_len": len(original),
+        "new_len": len(request.content),
+        "reason": request.reason,
+        "user": user.get("username", "unknown")
+    })
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(logs, f, ensure_ascii=False, indent=2)
+
+    with open(chapter_file, "w", encoding="utf-8") as f:
+        f.write(request.content)
+
+    return {
+        "success": True,
+        "message": "章节已整章覆写",
+        "chapter_id": f"{volume}-{chapter}",
+        "word_count": len(request.content)
+    }
+
 @router.post("/projects/{project_id}/chapter-apply")
 async def apply_suggestion(project_id: str, request: ApplySuggestionRequest, user: dict = Depends(require_auth)):
     """

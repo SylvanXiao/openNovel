@@ -58,10 +58,14 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    title: Optional[str] = None
+    phase: Optional[TaskPhase] = None
     status: Optional[TaskStatus] = None
     assign_to: Optional[str] = None
     assign_type: Optional[AssignType] = None
     brief: Optional[str] = None
+    model: Optional[str] = None
+    tier: Optional[str] = None
     due_at: Optional[datetime] = None
 
 

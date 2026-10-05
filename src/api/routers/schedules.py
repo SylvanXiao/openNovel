@@ -85,6 +85,17 @@ async def list_schedules(project_id: Optional[str] = None,
     return items
 
 
+@router.get("/schedules/runs")
+async def list_schedule_runs(schedule_id: Optional[str] = None,
+                              user: dict = Depends(require_auth)):
+    """定时任务执行记录（execute_action 落库的 schedule_runs）：传 schedule_id 只看单个；否则全部（倒序）。"""
+    runs = list(platform_store.list_all(NS_RUNS).values())
+    if schedule_id:
+        runs = [r for r in runs if r.get("schedule_id") == schedule_id]
+    runs.sort(key=lambda r: r.get("at", ""), reverse=True)
+    return runs
+
+
 @router.post("/schedules", response_model=ScheduleOut)
 async def create_schedule(payload: ScheduleCreate, user: dict = Depends(require_auth)):
     sid = f"S{uuid.uuid4().hex[:8]}"

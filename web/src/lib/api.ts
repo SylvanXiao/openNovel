@@ -825,6 +825,19 @@ class ApiClient {
     });
   }
 
+  async rewriteChapter(
+    projectId: string,
+    volume: number,
+    chapter: number,
+    content: string,
+    reason?: string
+  ): Promise<{ success: boolean; message: string; chapter_id: string; word_count: number }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/rewrite`, {
+      method: 'POST',
+      body: JSON.stringify({ content, reason }),
+    });
+  }
+
   // ============== 媒体生成（Agnes 图像 / 视频） ==============
 
   /** Agnes 图像生成（同步）。多图合成(≥2 输入图)后端会自动切 2.1-flash。 */
@@ -1377,6 +1390,12 @@ class ApiClient {
 
   async runScheduleNow(scheduleId: string): Promise<{ ok: boolean; message: string }> {
     return this.request(`/schedules/${scheduleId}/run`, { method: 'POST' });
+  }
+
+  async listScheduleRuns(scheduleId?: string): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (scheduleId) params.set('schedule_id', scheduleId);
+    return this.request(`/schedules/runs?${params.toString()}`);
   }
 
   async deleteSchedule(scheduleId: string): Promise<{ ok: boolean }> {

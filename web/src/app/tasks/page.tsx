@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { ListTodo, Plus, RefreshCw, UserCog, Trash2, CheckCircle2, RotateCcw } from 'lucide-react';
+import { ListTodo, Plus, RefreshCw, UserCog, Trash2, CheckCircle2, Pencil } from 'lucide-react';
 
 type Task = {
   id: string;
@@ -30,6 +30,8 @@ const STATUS_COLOR: Record<string, string> = {
   待验收: '#7c3aed', 进行中: '#2563eb', 排队: '#6b7280', 暂停: '#d97706', 已完成: '#059669', 阻塞: '#dc2626',
 };
 
+const EMPTY_FORM = { title: '', phase: '章节', brief: '', assign_type: '伙伴' as '伙伴' | '小队', assign_to: '青鸾', model: '自动调度', tier: '均衡' };
+
 export default function TasksPage() {
   const [projectId, setProjectId] = useState('');
   const [statusFilter, setStatusFilter] = useState('全部');
@@ -40,10 +42,9 @@ export default function TasksPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({
-    title: '', phase: '章节', brief: '', assign_type: '伙伴' as '伙伴' | '小队',
-    assign_to: '青鸾', model: '自动调度', tier: '均衡',
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [editing, setEditing] = useState<Task | null>(null);
+  const [editForm, setEditForm] = useState({ title: '', brief: '', phase: '章节', model: '自动调度', tier: '均衡' });
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -68,13 +69,38 @@ export default function TasksPage() {
   const filtered = list.filter((t) => statusFilter === '全部' || t.status === statusFilter);
 
   const create = async () => {
+    if (!form.title.trim()) { setError('请填写任务标题'); return; }
+    if (form.assign_type === '伙伴' && !form.assign_to) { setError('请选择指派伙伴'); return; }
     try {
-      await api.createTask({ ...form, project_id: projectId });
+      await api.createTask({ ...form, title: form.title.trim(), project_id: projectId });
       setShowNew(false);
-      setForm({ title: '', phase: '章节', brief: '', assign_type: '伙伴', assign_to: '青鸾', model: '自动调度', tier: '均衡' });
+      setForm(EMPTY_FORM);
       await load();
     } catch (e: any) {
       setError(e.message || '创建失败');
+    }
+  };
+
+  const openEdit = (t: Task) => {
+    setEditing(t);
+    setEditForm({ title: t.title, brief: t.brief, phase: t.phase, model: t.model, tier: t.tier });
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    if (!editForm.title.trim()) { setError('任务标题不能为空'); return; }
+    try {
+      await api.updateTask(editing.id, {
+        title: editForm.title.trim(),
+        brief: editForm.brief,
+        phase: editForm.phase,
+        model: editForm.model,
+        tier: editForm.tier,
+      });
+      setEditing(null);
+      await load();
+    } catch (e: any) {
+      setError(e.message || '保存失败');
     }
   };
 
@@ -115,7 +141,7 @@ export default function TasksPage() {
         <ListTodo size={26} color="#6366f1" />
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>任务中心 · 项目级</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>状态流转（排队→进行中→待验收→已完成）· 伙伴单点 / 小队整队指派 · 定时任务关联</p>
+          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>状态流转 · 伙伴单点 / 小队整队指派 · 编辑与校验 · 定时任务关联</p>
         </div>
         <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
       </header>
@@ -148,7 +174,7 @@ export default function TasksPage() {
           <select value={form.phase} onChange={(e) => setForm({ ...form, phase: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
             {PHASES.map((p) => <option key={p}>{p}</option>)}
           </select>
-          <select value={form.assign_type} onChange={(e) => setForm({ ...form, assign_type: e.target.value as '伙伴' | '小队' })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
+          <select value={form.assign_type} onChange={(e) => setForm({ ...form, assign_type: e.target.value as '伙伴' | '小队', assign_to: e.target.value === '小队' && squads[0] ? squads[0] : '青鸾' })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
             <option value="伙伴">伙伴 · 单点指派</option>
             <option value="小队">小队 · 整队协作</option>
           </select>
@@ -158,6 +184,24 @@ export default function TasksPage() {
           <input placeholder="任务说明" value={form.brief} onChange={(e) => setForm({ ...form, brief: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <input placeholder="模型（默认自动调度）" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
+        </div>
+      )}
+
+      {editing && (
+        <div style={{ border: '1px solid #6366f1', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
+          <input placeholder="任务标题 *" value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
+          <select value={editForm.phase} onChange={(e) => setEditForm({ ...editForm, phase: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
+            {PHASES.map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <input placeholder="任务说明" value={editForm.brief} onChange={(e) => setEditForm({ ...editForm, brief: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
+          <input placeholder="模型（默认自动调度）" value={editForm.model} onChange={(e) => setEditForm({ ...editForm, model: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
+          <select value={editForm.tier} onChange={(e) => setEditForm({ ...editForm, tier: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
+            {['均衡', '质量', '速度', '成本'].map((t) => <option key={t}>{t}</option>)}
+          </select>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={saveEdit} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>保存</button>
+            <button onClick={() => setEditing(null)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#555', cursor: 'pointer', fontSize: 13 }}>取消</button>
+          </div>
         </div>
       )}
 
@@ -194,6 +238,9 @@ export default function TasksPage() {
             </button>
             <button onClick={() => setStatus(t.id, t.status === '阻塞' ? '进行中' : '阻塞')} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#b91c1c', fontSize: 12, cursor: 'pointer' }}>
               {t.status === '阻塞' ? '解除阻塞' : '标记阻塞'}
+            </button>
+            <button onClick={() => openEdit(t)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Pencil size={12} /> 编辑
             </button>
             <button onClick={() => reassign(t.id)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
               <UserCog size={12} /> 改派

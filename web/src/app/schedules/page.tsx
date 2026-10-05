@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { Clock, Plus, Play, Trash2, RefreshCw } from 'lucide-react';
+import { Clock, Plus, Play, Trash2, RefreshCw, Package } from 'lucide-react';
 
 type Schedule = {
   id: string;
@@ -13,9 +13,21 @@ type Schedule = {
   freq: string;
   partner: string;
   action: string;
+  phase?: string;
   enabled: boolean;
   last_run?: string | null;
   next_run?: string | null;
+};
+
+type Run = {
+  schedule_id: string;
+  action: string;
+  at: string;
+  created_task?: string;
+  project_id?: string | null;
+  phase?: string;
+  leader?: string;
+  note?: string;
 };
 
 const FREQS = ['每日', '每周', '仅执行一次', '自定义周期'];
@@ -24,11 +36,13 @@ const ACTIONS = ['执行任务', '发布检查', '生成灵感'];
 export default function SchedulesPage() {
   const [projectId, setProjectId] = useState('');
   const [list, setList] = useState<Schedule[]>([]);
+  const [runs, setRuns] = useState<Record<string, Run[]>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<{ title: string; detail: string } | null>(null);
 
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ project_id: '', title: '', freq: '每日' as string, action: '执行任务', partner: '自动调度' });
+  const [form, setForm] = useState({ project_id: '', title: '', freq: '每日' as string, action: '执行任务', partner: '自动调度', phase: '章节' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -36,6 +50,12 @@ export default function SchedulesPage() {
     try {
       const data = await api.listSchedules(projectId || undefined);
       setList(data);
+      const all = await api.listScheduleRuns();
+      const bySid: Record<string, Run[]> = {};
+      for (const r of all) {
+        (bySid[r.schedule_id] = bySid[r.schedule_id] || []).push(r);
+      }
+      setRuns(bySid);
     } catch (e: any) {
       setError(e.message || '加载失败（请确认后端 8003 已启动并已登录）');
     } finally {
@@ -46,26 +66,35 @@ export default function SchedulesPage() {
   useEffect(() => { load(); }, [load]);
 
   const create = async () => {
+    if (!form.title.trim()) { setError('请填写定时任务标题'); return; }
     try {
       await api.createSchedule({
         project_id: form.project_id || undefined,
-        title: form.title,
+        title: form.title.trim(),
         freq: form.freq as any,
         action: form.action,
         partner: form.partner,
+        phase: form.phase,
       });
       setShowNew(false);
-      setForm({ project_id: '', title: '', freq: '每日', action: '执行任务', partner: '自动调度' });
+      setForm({ project_id: '', title: '', freq: '每日', action: '执行任务', partner: '自动调度', phase: '章节' });
       await load();
     } catch (e: any) {
       setError(e.message || '创建失败');
     }
   };
 
-  const runNow = async (id: string) => {
+  const runNow = async (s: Schedule) => {
     try {
-      const r = await api.runScheduleNow(id);
-      setError(r.message || null);
+      const r: any = await api.runScheduleNow(s.id);
+      const res = r?.result || {};
+      if (res.created_task) {
+        setLastResult({ title: `「${s.title}」已执行`, detail: `创建任务 ${res.created_task}（阶段 ${res.phase || '—'} · 主导 ${res.leader || '—'}）` });
+      } else if (res.note) {
+        setLastResult({ title: `「${s.title}」已执行`, detail: res.note });
+      } else {
+        setLastResult({ title: `「${s.title}」已触发`, detail: r.message || '动作已执行' });
+      }
       await load();
     } catch (e: any) {
       setError(e.message || '触发失败');
@@ -82,13 +111,18 @@ export default function SchedulesPage() {
     }
   };
 
+  const groups: { label: string; items: Schedule[] }[] = [
+    { label: '平台级（全部项目生效）', items: list.filter((s) => s.scope === 'platform') },
+    { label: '项目级', items: list.filter((s) => s.scope === 'project') },
+  ].filter((g) => g.items.length > 0);
+
   return (
     <main style={{ maxWidth: 1000, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
         <Clock size={26} color="#6366f1" />
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>定时任务 · 平台级</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>平台级（全部项目生效）与项目级（归属项目）；项目内只显示「本项目 + 平台级」</p>
+          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>平台级与项目级分组展示；执行记录（execute_action 产物）随卡回显；项目内只显示「本项目 + 平台级」</p>
         </div>
         <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
       </header>
@@ -105,7 +139,7 @@ export default function SchedulesPage() {
       </div>
 
       {showNew && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))' }}>
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
           <input placeholder="任务标题 *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <input placeholder="项目 ID（留空=平台级）" value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <select value={form.freq} onChange={(e) => setForm({ ...form, freq: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
@@ -113,6 +147,9 @@ export default function SchedulesPage() {
           </select>
           <select value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
             {ACTIONS.map((a) => <option key={a}>{a}</option>)}
+          </select>
+          <select value={form.phase} onChange={(e) => setForm({ ...form, phase: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
+            {['章节', '大纲', '设定', '人物', '审校', '复盘'].map((p) => <option key={p}>{p}</option>)}
           </select>
           <input placeholder="指派伙伴（默认自动调度）" value={form.partner} onChange={(e) => setForm({ ...form, partner: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
@@ -122,31 +159,59 @@ export default function SchedulesPage() {
       {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
       {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
-        {list.map((s) => (
-          <div key={s.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: '#fff' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <strong style={{ fontSize: 15 }}>{s.title}</strong>
-              <span style={{ fontSize: 11, background: s.scope === 'platform' ? '#eef2ff' : '#fef3c7', color: s.scope === 'platform' ? '#3730a3' : '#92400e', padding: '2px 8px', borderRadius: 999 }}>{s.scope === 'platform' ? '平台级' : '项目级'}</span>
-            </div>
-            <p style={{ fontSize: 12, color: '#555', margin: '8px 0' }}>
-              {s.freq} · {s.action} · 指派 {s.partner} · {s.enabled ? '已启用' : '已停用'}
-            </p>
-            <p style={{ fontSize: 11, color: '#999', margin: '0 0 12px' }}>
-              上次：{s.last_run ? new Date(s.last_run).toLocaleString('zh-CN') : '—'} ｜ 下次：{s.next_run ? new Date(s.next_run).toLocaleString('zh-CN') : '—'}
-            </p>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => runNow(s.id)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-                <Play size={12} /> 立即执行
-              </button>
-              <button onClick={() => remove(s.id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-                <Trash2 size={12} /> 删除
-              </button>
-            </div>
+      {lastResult && (
+        <p style={{ color: '#065f46', background: '#ecfdf5', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
+          <b>{lastResult.title}</b>：{lastResult.detail}
+        </p>
+      )}
+
+      {groups.map((g) => (
+        <div key={g.label} style={{ marginBottom: 20 }}>
+          <h2 style={{ fontSize: 14, color: '#666', margin: '0 0 10px' }}>{g.label}（{g.items.length}）</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
+            {g.items.map((s) => {
+              const sRuns = (runs[s.id] || []).slice(0, 2);
+              return (
+                <div key={s.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: '#fff' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <strong style={{ fontSize: 15 }}>{s.title}</strong>
+                    <span style={{ fontSize: 11, background: s.scope === 'platform' ? '#eef2ff' : '#fef3c7', color: s.scope === 'platform' ? '#3730a3' : '#92400e', padding: '2px 8px', borderRadius: 999 }}>{s.scope === 'platform' ? '平台级' : '项目级'}</span>
+                  </div>
+                  <p style={{ fontSize: 12, color: '#555', margin: '8px 0' }}>
+                    {s.freq} · {s.action}{s.phase ? `（${s.phase}）` : ''} · 指派 {s.partner} · {s.enabled ? '已启用' : '已停用'}
+                  </p>
+                  <p style={{ fontSize: 11, color: '#999', margin: '0 0 12px' }}>
+                    上次：{s.last_run ? new Date(s.last_run).toLocaleString('zh-CN') : '—'} ｜ 下次：{s.next_run ? new Date(s.next_run).toLocaleString('zh-CN') : '—'}
+                  </p>
+                  {sRuns.length > 0 && (
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '8px 10px', marginBottom: 12, display: 'grid', gap: 4 }}>
+                      {sRuns.map((r, i) => (
+                        <p key={i} style={{ margin: 0, fontSize: 11, color: '#065f46', display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <Package size={11} style={{ flexShrink: 0 }} />
+                          <span>
+                            {new Date(r.at).toLocaleString('zh-CN')} · {r.action}
+                            {r.created_task ? ` → 任务 ${r.created_task}（阶段 ${r.phase || '—'} · 主导 ${r.leader || '—'}）` : ''}
+                            {r.note ? ` → ${r.note}` : ''}
+                          </span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={() => runNow(s)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <Play size={12} /> 立即执行
+                    </button>
+                    <button onClick={() => remove(s.id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <Trash2 size={12} /> 删除
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        ))}
-        {!loading && list.length === 0 && <p style={{ color: '#999', fontSize: 13 }}>暂无定时任务（后端未启动或该视图无数据）</p>}
-      </div>
+        </div>
+      ))}
+      {!loading && groups.length === 0 && <p style={{ color: '#999', fontSize: 13 }}>暂无定时任务（后端未启动或该视图无数据）</p>}
     </main>
   );
 }

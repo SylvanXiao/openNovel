@@ -53,12 +53,32 @@ export default function MarketPage() {
   };
 
   const toggle = async (kind: 'follow' | 'star', book: Book) => {
+    // 乐观更新：先改本地状态（书卡 + 详情 + 列表），失败再回滚
+    const flip = (b: Book) => {
+      const next = { ...b };
+      const stats = { ...(b.stats || {}) };
+      if (kind === 'follow') {
+        next.my_follow = !b.my_follow;
+        stats.followers = Math.max(0, (stats.followers ?? 0) + (next.my_follow ? 1 : -1));
+      } else {
+        next.my_star = !b.my_star;
+        stats.stars = Math.max(0, (stats.stars ?? 0) + (next.my_star ? 1 : -1));
+      }
+      next.stats = stats;
+      return next;
+    };
+    setDetail((d) => (d ? flip(d) : d));
+    setList((l) => l.map((x) => (x.id === book.id ? flip(x) : x)));
     try {
-      await api.followBook(book.id, kind === 'follow' ? !book.my_follow : book.my_follow);
-      await api.starBook(book.id, kind === 'star' ? !book.my_star : book.my_star);
-      await openDetail(book.id);
-      await load();
+      if (kind === 'follow') {
+        await api.followBook(book.id, !book.my_follow);
+      } else {
+        await api.starBook(book.id, !book.my_star);
+      }
     } catch (e: any) {
+      // 回滚
+      setDetail((d) => (d ? flip(flip(d)) : d));
+      setList((l) => l.map((x) => (x.id === book.id ? flip(flip(x)) : x)));
       setError(e.message || '操作失败');
     }
   };

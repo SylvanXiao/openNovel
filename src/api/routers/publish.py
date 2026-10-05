@@ -12,7 +12,7 @@ from enum import Enum
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
-from src.api.deps import require_auth
+from src.api.deps import require_auth, project_manager
 from src.core import platform_store
 
 router = APIRouter(tags=["发布与市场"])
@@ -217,7 +217,8 @@ async def book_detail(book_id: str, user: dict = Depends(require_auth)):
 
 @router.get("/market/books/{book_id}/chapters/{vol}/{ch}")
 async def chapter_content(book_id: str, vol: int, ch: int, user: dict = Depends(require_auth)):
-    """章节正文（撤回章节对读者不可读）。"""
+    """章节正文：优先读项目内真实章节文件（章节/卷{vol}/第{ch:03d}章.md），无文件回退占位。
+    撤回章节对读者不可读（410）。"""
     b = platform_store.get(NS_BOOKS, book_id)
     if not b or b.get("status") == BookStatus.DOWN.value:
         raise HTTPException(404, "作品不存在或已下架")
@@ -226,8 +227,23 @@ async def chapter_content(book_id: str, vol: int, ch: int, user: dict = Depends(
         raise HTTPException(404, "章节不存在")
     if c["status"] == ChapterStatus.WITHDRAWN.value:
         raise HTTPException(410, "该章节已撤回")
+    # 读项目内真实章节正文
+    import os
+    project_id = b.get("project_id")
+    content = None
+    if project_id:
+        project_dir = os.path.join(project_manager.projects_root, project_id)
+        for cand in (os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch:03d}章.md"),
+                     os.path.join(project_dir, "章节", f"第{vol}卷", f"第{ch:03d}章.md"),
+                     os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch}章.md")):
+            if os.path.exists(cand):
+                with open(cand, "r", encoding="utf-8") as f:
+                    content = f.read()
+                break
+    if content is None:
+        content = f"（第 {vol} 卷 · 第 {ch} 章 · {c['title']} 正文占位：项目内章节文件未找到，待创作该章后自动接入）"
     return {"book_id": book_id, "vol": vol, "ch": ch, "title": c["title"],
-            "content": f"（第 {vol} 卷 · 第 {ch} 章 · {c['title']} 正文占位，待接章节存储）"}
+            "content": content, "word_count": len(content)}
 
 
 @router.post("/market/books/{book_id}/follow")

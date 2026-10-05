@@ -160,24 +160,31 @@ def execute_action(schedule_id: str, data: dict) -> dict:
     result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.utcnow().isoformat()}
     if action == "执行任务":
         import uuid
+        from src.core.workflow_engine import WorkflowEngine, Phase
         tid = f"T{uuid.uuid4().hex[:4].upper()}"
         now = datetime.utcnow().isoformat()
+        # 阶段映射：任务 phase → 工作流阶段（调度触发即进入执行流）
+        _PHASE_MAP = {"章节": Phase.WRITING, "大纲": Phase.OUTLINE, "设定": Phase.CHARACTER_DESIGN,
+                      "审校": Phase.REVIEW, "人物": Phase.CHARACTER_DESIGN, "复盘": Phase.INIT}
+        phase_cfg = WorkflowEngine.PHASE_CONFIGS.get(_PHASE_MAP.get(data.get("phase", "章节"), Phase.WRITING))
         task = {
             "id": tid,
             "project_id": data.get("project_id"),
             "title": f"[定时] {data.get('title', '')}",
-            "phase": "章节",
-            "status": "排队",
-            "brief": f"定时触发：{action}（schedule {schedule_id}）",
+            "phase": data.get("phase", "章节"),
+            "status": "进行中",
+            "brief": f"定时触发：{action}（schedule {schedule_id}）· 执行阶段：{phase_cfg.name}",
             "assign_type": "伙伴",
             "assign_to": data.get("partner", "自动调度"),
             "assign_to_display": data.get("partner", "自动调度"),
             "model": "自动调度", "tier": "均衡",
             "created_at": now, "updated_at": now, "due_at": None,
-            "schedule_id": schedule_id, "outputs": [],
+            "schedule_id": schedule_id,
+            "outputs": [f"执行阶段：{phase_cfg.name}｜主导：{phase_cfg.leader}｜协作：{('、'.join(phase_cfg.collaborators)) or '无'}｜目标产出：{('、'.join(phase_cfg.outputs))}｜调度触发，任务已进入执行流（产出由工作台/生成端点继续）"],
         }
         platform_store.put("tasks", tid, task)
-        result.update({"created_task": tid, "project_id": data.get("project_id")})
+        result.update({"created_task": tid, "project_id": data.get("project_id"),
+                       "phase": phase_cfg.name, "leader": phase_cfg.leader})
     elif action == "发布检查":
         result.update({"note": "发布检查动作已触发（检查最近章节状态），详见 schedule_runs"})
     platform_store.put(NS_RUNS, schedule_id, result)

@@ -653,6 +653,7 @@ body.dark{--page:#171512;--bg:#201D18;--panel-2:#2B2721;--border:rgba(244,237,22
 .notipanel .nt b{font-size:12.5px;display:block}
 .notipanel .nt span{font-size:11.5px;color:var(--ink-2)}
 .notipanel .nt .tag{margin-left:auto;flex:none}
+.notipanel .nt .tag.mute{background:rgba(217,119,6,.12);color:#b45309;margin-left:4px;flex:none}
 .notipanel .nt.unread{background:rgba(22,108,107,.06)}
 .notipanel .nt.unread b::before{content:'·';color:var(--up);font-weight:900;margin-right:2px}
 .recpanel{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;background:rgba(10,12,14,.5)}
@@ -1945,6 +1946,14 @@ body.plat #tabs{display:none}
             <div class="gen-row"><span>默认伙伴</span><b>小队（7 位伙伴 · 全员就绪）</b></div>
           </div>
           <div class="setsec">
+            <h3>通知</h3><div class="desc">渠道开关与免打扰时段（保存即时生效）</div>
+            <div class="gen-row"><span>邮件通知</span><b class="on2">开启</b><button class="btn sm" data-toast="邮件通知：任务完成 / 定时结果推送至绑定邮箱（演示）">切换</button></div>
+            <div class="gen-row"><span>桌面推送</span><b class="on2">开启</b><button class="btn sm" data-toast="桌面推送：浏览器常驻时弹窗提醒（演示）">切换</button></div>
+            <div class="gen-row"><span>站内通知</span><b class="on2">开启</b><button class="btn sm" data-toast="站内通知：关闭后通知中心不再展示新事件（演示）">切换</button></div>
+            <div class="gen-row"><span>免打扰时段</span><b>22:00 - 08:00 <span class="tag warn" style="margin-left:6px">当前生效</span></b><button class="btn sm" data-toast="免打扰时段：新事件仅站内保留，邮件 / 桌面推送自动抑制（演示）">修改</button></div>
+            <div class="gen-row"><span>免打扰内新事件</span><b>通知列表带「免打扰静默」徽章</b></div>
+          </div>
+          <div class="setsec">
             <h3>数据与隐私</h3><div class="desc">本地数据与云同步策略</div>
             <div class="gen-row"><span>本地数据目录</span><b>OpenNovel / data</b></div>
             <div class="gen-row"><span>云同步</span><b class="on2">已开启</b></div>
@@ -2497,12 +2506,12 @@ if(nvText)nvText.addEventListener('input',()=>{
 /* ── v1.5：通知中心 ── */
 const notiPanel=document.getElementById('notiPanel');
 const NOTI_ITEMS=[
-  ['验收提醒','任务「审校第 5 章」已完成待验收，点击前往任务详情',1,'tasks','任务'],
-  ['定时结果','每日 21:00 发布最新章节 · 本次已发布第 4 章',0,'sched','定时'],
-  ['发布预检','第 5 章通过预检（敏感词 0 · 字数达标）',0,'publish','发布'],
-  ['模型健康降权','DeepSeek 成功率 98.7% 低于阈值，已自动降权并提示停用',0,'model','系统'],
-  ['追更更新','《萧远行传奇》第 4 章已上架 · 追更读者 +12',1,'market','发布'],
-  ['任务阻塞','「世界观设定整理」阻塞：科渊模型凭证异常，已暂停等待配置',0,'tasks','任务']];
+  ['验收提醒','任务「审校第 5 章」已完成待验收，点击前往任务详情',1,'tasks','任务',0],
+  ['定时结果','每日 21:00 发布最新章节 · 本次已发布第 4 章',0,'sched','定时',1],
+  ['发布预检','第 5 章通过预检（敏感词 0 · 字数达标）',0,'publish','发布',0],
+  ['模型健康降权','DeepSeek 成功率 98.7% 低于阈值，已自动降权并提示停用',0,'model','系统',0],
+  ['追更更新','《萧远行传奇》第 4 章已上架 · 追更读者 +12',1,'market','发布',0],
+  ['任务阻塞','「世界观设定整理」阻塞：科渊模型凭证异常，已暂停等待配置',0,'tasks','任务',0]];
 function renderNoti(){
   notiPanel.querySelectorAll('.nt').forEach(x=>x.remove());
   const unread=NOTI_ITEMS.filter(n=>n[2]).length;
@@ -2510,7 +2519,7 @@ function renderNoti(){
   const acctNotiBadge=document.querySelector('#acctNoti .badge');if(acctNotiBadge)acctNotiBadge.textContent=unread||'';
   NOTI_ITEMS.forEach(n=>{
     const d=document.createElement('div');d.className='nt'+(n[2]?' unread':'');
-    d.innerHTML='<svg class="ic ic-bell" viewBox="0 0 256 256" fill="currentColor"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg><div><b>'+n[0]+'</b><span>'+n[1]+'</span></div><span class="tag neu">'+n[4]+'</span><span class="tag '+(n[2]?'warn':'neu')+'">'+(n[2]?'未读':'已读')+'</span>';
+    d.innerHTML='<svg class="ic ic-bell" viewBox="0 0 256 256" fill="currentColor"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg><div><b>'+n[0]+'</b><span>'+n[1]+'</span></div>'+(n[5]?'<span class="tag mute">免打扰静默</span>':'')+'<span class="tag neu">'+n[4]+'</span><span class="tag '+(n[2]?'warn':'neu')+'">'+(n[2]?'未读':'已读')+'</span>';
     d.onclick=()=>{n[2]=0;renderNoti();notiPanel.classList.remove('on');const dot=notiBtn.querySelector('.dot');if(dot)dot.style.display='none';if(window.goView)goView(n[3]);toast('已跳转：'+n[0]);};
     notiPanel.appendChild(d);
   });

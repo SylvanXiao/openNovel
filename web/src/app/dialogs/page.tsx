@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { MessageSquare, Plus, RefreshCw, Square, RotateCcw, Sparkles, Trash2, Send, FileDown } from 'lucide-react';
+import { MessageSquare, Plus, RefreshCw, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X } from 'lucide-react';
 
 type Dialog = {
   id: string;
@@ -48,6 +48,13 @@ export default function DialogsPage() {
   const [streaming, setStreaming] = useState(false);
   const [lastReply, setLastReply] = useState('');
   const msgEndRef = useRef<HTMLDivElement | null>(null);
+
+  // 版本历史 / 回滚
+  const [showVersions, setShowVersions] = useState(false);
+  const [versions, setVersions] = useState<Array<Record<string, unknown>>>([]);
+  const [vLoading, setVLoading] = useState(false);
+  const [viewContent, setViewContent] = useState<string | null>(null);
+  const [vMsg, setVMsg] = useState<string | null>(null);
 
   useEffect(() => {
     try { setKnown(JSON.parse(localStorage.getItem(LS_KEY) || '[]')); } catch { /* ignore */ }
@@ -190,6 +197,50 @@ export default function DialogsPage() {
     }
   };
 
+  const openVersions = async () => {
+    if (!current) return;
+    const ref = parseChapterRef(current.chapter_ref);
+    if (!ref) { setError('该会话未绑定章节引用（请新建会话时填 卷N-第N章）'); return; }
+    setVMsg(null); setViewContent(null); setVLoading(true); setShowVersions(true);
+    try {
+      const r = await api.listVersions(current.project_id, ref.vol, ref.ch);
+      setVersions(r.versions || []);
+    } catch (e: any) {
+      setVMsg('版本列表读取失败：' + (e.message || e));
+    } finally {
+      setVLoading(false);
+    }
+  };
+
+  const viewVersion = async (vid: string) => {
+    if (!current) return;
+    const ref = parseChapterRef(current.chapter_ref);
+    if (!ref) return;
+    setVMsg(null);
+    try {
+      const r = await api.getVersionContent(current.project_id, ref.vol, ref.ch, vid);
+      setViewContent(r.content || '（空内容）');
+    } catch (e: any) {
+      setVMsg('版本内容读取失败：' + (e.message || e));
+    }
+  };
+
+  const restoreVer = async (vid: string) => {
+    if (!current) return;
+    const ref = parseChapterRef(current.chapter_ref);
+    if (!ref) return;
+    if (!confirm(`确认恢复到版本 ${vid}？当前正文会先自动备份为 *_backup 版本。`)) return;
+    try {
+      const r = await api.restoreVersion(current.project_id, ref.vol, ref.ch, vid);
+      setVMsg((r as any).message || `已恢复到版本 ${vid}`);
+      setViewContent(null);
+      const list = await api.listVersions(current.project_id, ref.vol, ref.ch);
+      setVersions(list.versions || []);
+    } catch (e: any) {
+      setVMsg('恢复失败：' + (e.message || e));
+    }
+  };
+
   const recognize = async () => {
     if (!intentText.trim()) return;
     try {
@@ -284,6 +335,10 @@ export default function DialogsPage() {
                     <FileDown size={14} /> 写入章节
                   </button>
                 )}
+                <button onClick={openVersions}
+                  style={{ padding: '9px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <History size={14} /> 版本历史
+                </button>
               </div>
 
               <div style={{ display: 'grid', gap: 8, fontSize: 13, marginBottom: 16 }}>
@@ -310,6 +365,57 @@ export default function DialogsPage() {
           )}
         </div>
       </div>
+
+      {showVersions && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          onClick={() => setShowVersions(false)}>
+          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 680, width: '94%', maxHeight: '82vh', overflow: 'auto', padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,.2)' }}
+            onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <History size={16} color="#6366f1" /> 版本历史 · 卷{parseChapterRef(current?.chapter_ref)?.vol} 第{parseChapterRef(current?.chapter_ref)?.ch}章
+              </h3>
+              <button onClick={() => setShowVersions(false)} style={{ border: 'none', background: '#f3f4f6', borderRadius: 8, padding: '6px 10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+                <X size={13} /> 关闭
+              </button>
+            </div>
+            {vMsg && <p style={{ color: '#065f46', background: '#ecfdf5', padding: 8, borderRadius: 8, fontSize: 13, margin: '0 0 10px' }}>{vMsg}</p>}
+            {vLoading ? (
+              <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>
+            ) : versions.length === 0 ? (
+              <p style={{ color: '#999', fontSize: 13 }}>暂无版本记录——每次「写入章节」或「恢复」都会自动生成一份版本备份。</p>
+            ) : (
+              versions.map((v: any) => (
+                <div key={v.version_id} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, background: '#fafafa' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 13, fontFamily: 'monospace' }}>{v.version_id}</strong>
+                    {v.title && <span style={{ marginLeft: 8, fontSize: 12, color: '#555' }}>{v.title}</span>}
+                    <div style={{ fontSize: 12, color: '#999', marginTop: 2 }}>
+                      {typeof v.word_count === 'number' ? `${v.word_count} 字` : ''}
+                      {v.updated_at ? ` · ${new Date(v.updated_at).toLocaleString('zh-CN')}` : ''}
+                      {String(v.version_id).includes('_backup') ? ' · 恢复前自动备份' : ''}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button onClick={() => viewVersion(v.version_id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 12 }}>
+                      查看
+                    </button>
+                    <button onClick={() => restoreVer(v.version_id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                      恢复
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+            {viewContent && (
+              <div style={{ marginTop: 12, background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, maxHeight: 300, overflow: 'auto' }}>
+                <p style={{ margin: '0 0 6px', fontSize: 12, color: '#6b7280', fontWeight: 600 }}>版本内容预览（前 2000 字）</p>
+                <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, margin: 0, lineHeight: 1.7, fontFamily: 'inherit' }}>{viewContent.slice(0, 2000)}</pre>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff', marginTop: 20 }}>
         <h3 style={{ fontSize: 15, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 6 }}>

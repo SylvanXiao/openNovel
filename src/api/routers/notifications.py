@@ -351,6 +351,31 @@ async def put_mail_settings(payload: MailSettingsIn,
     return out
 
 
+@router.post("/settings/mail/test")
+async def test_mail_settings(user: dict = Depends(require_auth)):
+    """发送测试邮件（用当前已保存 SMTP 配置立即投递一封，验证配置可用性）。"""
+    m = _get_mail()
+    if not (m.get("enabled") and m.get("smtp_host") and m.get("to_addr")):
+        return {"ok": False, "error": "未启用或未配置服务器 / 收件人"}
+    ev = {"title": "测试邮件", "body": "这是一封来自 OpenNovel 的 SMTP 配置测试邮件，收到即代表配置可用。"}
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = "[OpenNovel] SMTP 配置测试"
+        msg["From"] = m.get("from_addr") or m.get("smtp_user") or "opennovel@localhost"
+        msg["To"] = m.get("to_addr")
+        msg.set_content(ev["body"])
+        with smtplib.SMTP(str(m["smtp_host"]), int(m.get("smtp_port") or 587), timeout=8) as sm:
+            sm.ehlo()
+            if sm.has_extn("STARTTLS"):
+                sm.starttls()
+            if m.get("smtp_user"):
+                sm.login(m["smtp_user"], m.get("smtp_pass") or "")
+            sm.send_message(msg)
+        return {"ok": True, "to": m.get("to_addr")}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:200]}
+
+
 @router.post("/notifications/read_all")
 async def read_all_notifications(user: dict = Depends(require_auth)):
     for key, v in platform_store.list_all(NS).items():

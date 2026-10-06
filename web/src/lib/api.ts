@@ -1377,6 +1377,10 @@ class ApiClient {
     return this.request('/settings/mail', { method: 'PUT', body: JSON.stringify(payload) });
   }
 
+  async testMailSettings(): Promise<any> {
+    return this.request('/settings/mail/test', { method: 'POST' });
+  }
+
   async bookDetail(bookId: string): Promise<any> {
     return this.request(`/market/books/${bookId}`);
   }

@@ -83,6 +83,20 @@ export default function SettingsPage() {
     }
   };
 
+  const testMail = async () => {
+    if (!mail.enabled || !mail.smtp_host || !mail.to_addr) {
+      setMailTip(['请先启用并填写服务器 / 收件人', 'err']);
+      return;
+    }
+    setMailTip(['正在发送测试邮件…', 'ok']);
+    try {
+      const r = await api.testMailSettings();
+      setMailTip([r.ok ? `测试邮件已发送至 ${r.to}，请查收` : `发送失败：${r.error || '未知错误'}`, r.ok ? 'ok' : 'err']);
+    } catch (e: any) {
+      setMailTip([`发送失败：${e.message || '未知错误'}`, 'err']);
+    }
+  };
+
   const pick = (k: ThemeOption['key']) => {
     setTheme(k);
     try { localStorage.setItem(THEME_STORAGE_KEY, k); } catch { /* ignore */ }
@@ -214,6 +228,9 @@ export default function SettingsPage() {
           <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 12 }}>
             <button onClick={saveMail} style={{ padding: '6px 16px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
               保存 SMTP 配置
+            </button>
+            <button onClick={testMail} style={{ padding: '6px 16px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--foreground)', cursor: 'pointer', fontSize: 12, fontWeight: 500 }}>
+              发送测试邮件
             </button>
             {mailTip && <span style={{ fontSize: 12, color: mailTip[1] === 'ok' ? '#059669' : '#dc2626' }}>{mailTip[0]}</span>}
           </div>

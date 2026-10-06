@@ -16,6 +16,9 @@ type Notice = {
   muted?: boolean;
   email_push?: boolean;
   desktop_push?: boolean;
+  email_delivered?: string;   // sent / pending / failed / off
+  email_error?: string;
+  desktop_state?: string;     // trigger / off
 };
 
 // 通知中心：接后端 /notifications（v1.28 事件源聚合：任务 / 定时 / 发布 / 系统模型健康）
@@ -51,6 +54,7 @@ export default function NotificationsPage() {
     try {
       const list = await api.listNotifications(filter === '全部' ? undefined : filter);
       setItems(list.map((n) => ({ ...n, time: fmtTime(n.time) })));
+      fireDesktop(list);
       setError(null);
     } catch (e: any) {
       setError(e.message || '加载失败');
@@ -60,6 +64,26 @@ export default function NotificationsPage() {
   }, [filter]);
 
   useEffect(() => { load(); }, [load]);
+
+  // 桌面推送真实消费：desktop_state=trigger 且未读的新事件 → 浏览器 Notification API 弹窗（本地记录已弹，防重复）
+  const fireDesktop = (list: Notice[]) => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    let fired: string[] = [];
+    try { fired = JSON.parse(localStorage.getItem('opennovel-desktop-fired') || '[]'); } catch { /* ignore */ }
+    let changed = false;
+    for (const n of list) {
+      if (n.desktop_state === 'trigger' && !n.read && !fired.includes(n.id)) {
+        try {
+          new Notification(`OpenNovel · ${n.title}`, { body: n.body, tag: n.id });
+          fired.push(n.id);
+          changed = true;
+        } catch { /* 单条失败不阻塞 */ }
+      }
+    }
+    if (changed) {
+      try { localStorage.setItem('opennovel-desktop-fired', JSON.stringify(fired)); } catch { /* ignore */ }
+    }
+  };
 
   const unread = items.filter((n) => !n.read).length;
 
@@ -124,10 +148,14 @@ export default function NotificationsPage() {
                   <Icon size={15} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: 14 }}>{n.title}</strong>
                     <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#555' }}>{n.type}</span>
                     {n.muted && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#fef3c7', color: '#d97706' }}>免打扰静默</span>}
+                    {n.email_delivered === 'sent' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#d1fae5', color: '#059669' }}>邮件已发</span>}
+                    {n.email_delivered === 'pending' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#6b7280' }} title="未配置 SMTP">邮件待发</span>}
+                    {n.email_delivered === 'failed' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#fee2e2', color: '#dc2626' }} title={n.email_error || 'SMTP 发送失败'}>邮件失败</span>}
+                    {n.desktop_state === 'trigger' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#dbeafe', color: '#2563eb' }}>桌面推送</span>}
                     {!n.read && <span style={{ width: 7, height: 7, borderRadius: 999, background: '#dc2626' }} />}
                   </div>
                   <p style={{ fontSize: 13, color: '#555', margin: '4px 0 0', lineHeight: 1.5 }}>{n.body}</p>

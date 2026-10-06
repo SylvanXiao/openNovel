@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Settings, User, Palette, Cpu, Bell, Shield, ArrowRight, Check } from 'lucide-react';
+import { Settings, User, Palette, Cpu, Bell, Shield, Mail, ArrowRight, Check } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { THEME_STORAGE_KEY } from '@/store';
 import { api } from '@/lib/api';
@@ -23,6 +23,9 @@ export default function SettingsPage() {
   const [user, setUser] = useState('demo');
   const [channels, setChannels] = useState<any>({ email: false, desktop: false, inapp: true, dnd_enabled: false, dnd_start: '22:00', dnd_end: '08:00', dnd_active_now: false });
   const [saveTip, setSaveTip] = useState<[string, 'ok' | 'err'] | null>(null);
+  const [mail, setMail] = useState<any>({ enabled: false, smtp_host: '', smtp_port: 587, smtp_user: '', smtp_pass: '', from_addr: '', to_addr: '' });
+  const [mailTip, setMailTip] = useState<[string, 'ok' | 'err'] | null>(null);
+  const [notiPerm, setNotiPerm] = useState<string>(() => (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'));
 
   useEffect(() => {
     try {
@@ -32,6 +35,9 @@ export default function SettingsPage() {
     api.getNotificationSettings().then((s) => {
       setChannels((prev: any) => ({ ...prev, ...s }));
     }).catch(() => { /* 设置读取失败不阻塞 */ });
+    api.getMailSettings().then((m) => {
+      setMail((prev: any) => ({ ...prev, ...m }));
+    }).catch(() => { /* 邮件配置读取失败不阻塞 */ });
   }, []);
 
   const saveNoti = async () => {
@@ -48,6 +54,32 @@ export default function SettingsPage() {
       setSaveTip(['已保存，分发规则即时生效', 'ok']);
     } catch (e: any) {
       setSaveTip([e.message || '保存失败', 'err']);
+    }
+  };
+
+  const toggleDesktop = async (on: boolean) => {
+    if (on && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      const p = await Notification.requestPermission();
+      setNotiPerm(p);
+    }
+    setChannels((s: any) => ({ ...s, desktop: on }));
+  };
+
+  const saveMail = async () => {
+    try {
+      const r = await api.saveMailSettings({
+        enabled: !!mail.enabled,
+        smtp_host: mail.smtp_host,
+        smtp_port: Number(mail.smtp_port) || 587,
+        smtp_user: mail.smtp_user,
+        smtp_pass: mail.smtp_pass,
+        from_addr: mail.from_addr,
+        to_addr: mail.to_addr,
+      });
+      setMail((prev: any) => ({ ...prev, ...r }));
+      setMailTip(['已保存 SMTP 配置，新事件将真实发送邮件', 'ok']);
+    } catch (e: any) {
+      setMailTip([e.message || '保存失败', 'err']);
     }
   };
 
@@ -125,7 +157,7 @@ export default function SettingsPage() {
               { k: 'inapp', label: '站内通知', desc: '通知中心展示新事件（关闭后不再生成站内通知）' },
             ] as const).map((c) => (
               <label key={c.k} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-                <input type="checkbox" checked={channels[c.k]} onChange={(e) => setChannels((s) => ({ ...s, [c.k]: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
+                <input type="checkbox" checked={channels[c.k]} onChange={(e) => (c.k === 'desktop' ? toggleDesktop(e.target.checked) : setChannels((s) => ({ ...s, [c.k]: e.target.checked })))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
                 <span style={{ fontSize: 13 }}>
                   <strong>{c.label}</strong>
                   <span style={{ color: '#999', marginLeft: 8 }}>{c.desc}</span>
@@ -149,6 +181,41 @@ export default function SettingsPage() {
               保存通知设置
             </button>
             {saveTip && <span style={{ fontSize: 12, color: saveTip[1] === 'ok' ? '#059669' : '#dc2626' }}>{saveTip[0]}</span>}
+          </div>
+          <div style={{ marginTop: 10, fontSize: 12, color: '#999' }}>
+            桌面推送权限：<strong>{notiPerm === 'granted' ? '已授权（新事件将弹出系统通知）' : notiPerm === 'denied' ? '已拒绝（浏览器屏蔽）' : notiPerm === 'default' ? '未授权（开启桌面推送时请求）' : '当前环境不支持'}</strong>
+          </div>
+        </section>
+
+        {/* 邮件推送（SMTP 真实发送通道） */}
+        <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 16, background: 'var(--card)' }}>
+          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Mail size={15} color="#6366f1" /> 邮件推送（SMTP）<span style={{ fontSize: 11, fontWeight: 400, color: '#999' }}>配置后新事件经邮件真实发送；未配置则标记「待配置」</span></h2>
+          <div style={{ display: 'grid', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
+              <input type="checkbox" checked={mail.enabled} onChange={(e) => setMail((s) => ({ ...s, enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
+              <span style={{ fontSize: 13 }}><strong>启用 SMTP 邮件发送</strong></span>
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              {([
+                { k: 'smtp_host', label: 'SMTP 服务器', ph: 'smtp.example.com' },
+                { k: 'smtp_port', label: '端口', ph: '587' },
+                { k: 'smtp_user', label: '账号', ph: 'user@example.com' },
+                { k: 'smtp_pass', label: '密码 / 授权码', ph: '******' },
+                { k: 'from_addr', label: '发件人', ph: 'user@example.com' },
+                { k: 'to_addr', label: '收件人', ph: 'me@example.com' },
+              ] as const).map((f) => (
+                <label key={f.k} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 11.5, color: '#666' }}>{f.label}</span>
+                  <input value={mail[f.k]} placeholder={f.ph} onChange={(e) => setMail((s) => ({ ...s, [f.k]: e.target.value }))} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12.5, background: 'var(--background)', color: 'var(--foreground)' }} />
+                </label>
+              ))}
+            </div>
+          </div>
+          <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button onClick={saveMail} style={{ padding: '6px 16px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+              保存 SMTP 配置
+            </button>
+            {mailTip && <span style={{ fontSize: 12, color: mailTip[1] === 'ok' ? '#059669' : '#dc2626' }}>{mailTip[0]}</span>}
           </div>
         </section>
 

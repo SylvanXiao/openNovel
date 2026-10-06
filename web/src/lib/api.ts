@@ -1368,6 +1368,15 @@ class ApiClient {
     return this.request('/settings/notifications', { method: 'PUT', body: JSON.stringify(payload) });
   }
 
+  // ── SMTP 邮件推送配置（真实发送通道） ──
+  async getMailSettings(): Promise<any> {
+    return this.request('/settings/mail');
+  }
+
+  async saveMailSettings(payload: Record<string, any>): Promise<any> {
+    return this.request('/settings/mail', { method: 'PUT', body: JSON.stringify(payload) });
+  }
+
   async bookDetail(bookId: string): Promise<any> {
     return this.request(`/market/books/${bookId}`);
   }

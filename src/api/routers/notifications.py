@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-通知中心路由（v1.28）
+通知中心路由（v1.28 → v1.32）
 对照 PRD 20.4：事件源（任务 / 定时 / 发布 / 系统模型健康）聚合为站内通知。
 - 落库：platform_store namespace=notifications（key=event_key，幂等）
 - 事件推导：GET 时从 tasks / schedules / books / 模型状态 实时推导，已存在 key 不重复生成；
   unread 默认 true；已读 / 删除状态存 KV（删除为 tombstone 标记，防止重新生成）。
+- v1.30 分发设置：email / desktop / inapp 渠道 + 免打扰时段（muted / email_push / desktop_push）。
+- v1.32 真实推送：SMTP 邮件真实发送（配置于 /settings/mail，失败降级标记）；
+  桌面推送由前端 Notification API 消费（事件带 desktop_state=trigger，前端弹窗后本地记已弹）。
 - 前端 /notifications 与侧栏未读角标统一消费本端点。
 """
 import uuid
+import smtplib
+from email.message import EmailMessage
 from typing import Optional, List
 from datetime import datetime, time as dtime
 
@@ -21,6 +26,7 @@ router = APIRouter(tags=["通知中心"])
 
 NS = "notifications"
 NS_SETTINGS = "settings"      # 通知设置：email / desktop / inapp 渠道 + 免打扰时段
+MAIL_KEY = "mail"             # SMTP 邮件配置（同 namespace settings 下独立 key）
 
 # 通知类型（对齐前端 Tab）：任务 / 定时 / 发布 / 系统
 TYPE_TASK = "任务"
@@ -38,6 +44,17 @@ DEFAULT_SETTINGS = {
     "dnd_end": "08:00",
 }
 
+# 默认 SMTP 邮件配置：未配置时不真实发送（投递标记 pending）
+DEFAULT_MAIL = {
+    "enabled": False,
+    "smtp_host": "",
+    "smtp_port": 587,
+    "smtp_user": "",
+    "smtp_pass": "",
+    "from_addr": "",
+    "to_addr": "",
+}
+
 
 class NotificationSettingsIn(BaseModel):
     email: Optional[bool] = None
@@ -46,6 +63,16 @@ class NotificationSettingsIn(BaseModel):
     dnd_enabled: Optional[bool] = None
     dnd_start: Optional[str] = None    # "HH:MM"
     dnd_end: Optional[str] = None      # "HH:MM"
+
+
+class MailSettingsIn(BaseModel):
+    enabled: Optional[bool] = None
+    smtp_host: Optional[str] = None
+    smtp_port: Optional[int] = None
+    smtp_user: Optional[str] = None
+    smtp_pass: Optional[str] = None
+    from_addr: Optional[str] = None
+    to_addr: Optional[str] = None
 
 
 class NotificationOut(BaseModel):
@@ -59,6 +86,9 @@ class NotificationOut(BaseModel):
     muted: bool = False          # 免打扰时段内生成（站内保留、推送抑制）
     email_push: bool = False     # 是否已按设置推送邮件
     desktop_push: bool = False   # 是否已按设置推送桌面
+    email_delivered: Optional[str] = None   # sent / pending（未配置 SMTP）/ failed / off
+    email_error: Optional[str] = None       # SMTP 发送失败原因摘要
+    desktop_state: Optional[str] = None     # trigger（前端弹窗）/ off
 
 
 def _get_settings() -> dict:
@@ -68,6 +98,40 @@ def _get_settings() -> dict:
     merged = dict(DEFAULT_SETTINGS)
     merged.update(s or {})
     return merged
+
+
+def _get_mail() -> dict:
+    m = platform_store.get(NS_SETTINGS, MAIL_KEY, DEFAULT_MAIL)
+    merged = dict(DEFAULT_MAIL)
+    merged.update(m or {})
+    return merged
+
+
+def _send_mail(ev: dict) -> str:
+    """SMTP 真实发送；未配置返回 pending，发送失败返回 failed（错误摘要入事件，防重发由 email_sent_at 保证）。"""
+    m = _get_mail()
+    if not (m.get("enabled") and m.get("smtp_host") and m.get("to_addr")):
+        return "pending"
+    if ev.get("email_sent_at"):
+        return "sent"
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = f"[OpenNovel] {ev.get('title','通知')}"
+        msg["From"] = m.get("from_addr") or m.get("smtp_user") or "opennovel@localhost"
+        msg["To"] = m.get("to_addr")
+        msg.set_content(ev.get("body", ""))
+        with smtplib.SMTP(str(m["smtp_host"]), int(m.get("smtp_port") or 587), timeout=8) as sm:
+            sm.ehlo()
+            if sm.has_extn("STARTTLS"):
+                sm.starttls()
+            if m.get("smtp_user"):
+                sm.login(m["smtp_user"], m.get("smtp_pass") or "")
+            sm.send_message(msg)
+        ev["email_sent_at"] = _now()
+        return "sent"
+    except Exception as e:  # 凭证错误 / 连接失败等：降级标记，不阻断站内通知
+        ev["email_error"] = str(e)[:120]
+        return "failed"
 
 
 def _dnd_active(start: str, end: str) -> bool:
@@ -104,11 +168,12 @@ def _now() -> str:
 
 
 def _seed_events() -> None:
-    """从真实数据源推导事件（幂等：event_key 已存在则跳过；按通知设置标记分发）。"""
+    """从真实数据源推导事件（幂等：event_key 已存在则跳过；按通知设置标记分发，并对新事件做真实投递）。"""
     now = _now()
     s = _get_settings()
     muted = bool(s.get("dnd_enabled")) and _dnd_active(str(s.get("dnd_start", "22:00")), str(s.get("dnd_end", "08:00")))
     dm = _deliver_mark(muted)
+    created: List[str] = []
 
     # ── 任务：待验收 / 阻塞 ──
     for tid, t in platform_store.list_all("tasks").items():
@@ -123,6 +188,7 @@ def _seed_events() -> None:
                     "target": f"/tasks?project={t.get('project_id','')}",
                     **dm,
                 })
+                created.append(key)
         elif st == "阻塞":
             key = f"task_{tid}_block"
             if not platform_store.get(NS, key):
@@ -133,6 +199,7 @@ def _seed_events() -> None:
                     "target": f"/tasks?project={t.get('project_id','')}",
                     **dm,
                 })
+                created.append(key)
 
     # ── 定时任务：最近一次执行 ──
     for sid, s in platform_store.list_all("schedules").items():
@@ -147,6 +214,7 @@ def _seed_events() -> None:
                     "target": "/schedules" + (f"?project={s.get('project_id','')}" if s.get("project_id") else ""),
                     **dm,
                 })
+                created.append(key)
 
     # ── 发布：章节发布 / 预检 ──
     for bid, b in platform_store.list_all("books").items():
@@ -161,6 +229,7 @@ def _seed_events() -> None:
                 "target": "/market",
                 **dm,
             })
+            created.append(f"book_{bid}_publish")
         if chapters and any(c.get("status") == "已撤回" for c in chapters):
             key = f"book_{bid}_withdraw"
             if not platform_store.get(NS, key):
@@ -171,6 +240,7 @@ def _seed_events() -> None:
                     "target": "/market",
                     **dm,
                 })
+                created.append(f"book_{bid}_withdraw")
 
     # ── 系统：模型健康（凭证 / 降权） ──
     key = "system_model_health"
@@ -182,6 +252,19 @@ def _seed_events() -> None:
             "target": "/models",
             **dm,
         })
+        created.append(key)
+
+    # ── 新事件真实投递：邮件 SMTP 发送（失败降级标记）；桌面推送标记 trigger 供前端 Notification API 消费 ──
+    for k in created:
+        ev = platform_store.get(NS, k)
+        if not ev:
+            continue
+        if ev.get("email_push"):
+            ev["email_delivered"] = _send_mail(ev)
+        else:
+            ev["email_delivered"] = "off"
+        ev["desktop_state"] = "trigger" if ev.get("desktop_push") else "off"
+        platform_store.put(NS, k, ev)
 
 
 def _to_out(key: str, v: dict) -> NotificationOut:
@@ -192,6 +275,9 @@ def _to_out(key: str, v: dict) -> NotificationOut:
         muted=bool(v.get("muted", False)),
         email_push=bool(v.get("email_push", False)),
         desktop_push=bool(v.get("desktop_push", False)),
+        email_delivered=v.get("email_delivered"),
+        email_error=v.get("email_error"),
+        desktop_state=v.get("desktop_state"),
     )
 
 
@@ -236,6 +322,33 @@ async def put_notification_settings(payload: NotificationSettingsIn,
     platform_store.put(NS_SETTINGS, "notifications", cur)
     cur["dnd_active_now"] = bool(cur.get("dnd_enabled")) and _dnd_active(str(cur.get("dnd_start", "22:00")), str(cur.get("dnd_end", "08:00")))
     return cur
+
+
+@router.get("/settings/mail")
+async def get_mail_settings(user: dict = Depends(require_auth)):
+    """读取 SMTP 邮件配置（密码打码返回，用于前端回显）。"""
+    m = dict(_get_mail())
+    if m.get("smtp_pass"):
+        m["smtp_pass"] = "******"
+    return m
+
+
+@router.put("/settings/mail")
+async def put_mail_settings(payload: MailSettingsIn,
+                            user: dict = Depends(require_auth)):
+    """保存 SMTP 邮件配置；密码字段传 ****** 表示保留原值。"""
+    cur = _get_mail()
+    upd = payload.model_dump(exclude_none=True)
+    if upd.get("smtp_pass") == "******":
+        upd.pop("smtp_pass")
+    for k in ("enabled", "smtp_host", "smtp_port", "smtp_user", "smtp_pass", "from_addr", "to_addr"):
+        if k in upd:
+            cur[k] = upd[k]
+    platform_store.put(NS_SETTINGS, MAIL_KEY, cur)
+    out = dict(cur)
+    if out.get("smtp_pass"):
+        out["smtp_pass"] = "******"
+    return out
 
 
 @router.post("/notifications/read_all")

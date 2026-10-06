@@ -31,7 +31,12 @@ function parseChapterRef(ref?: string | null): { vol: number; ch: number } | nul
 }
 
 export default function DialogsPage() {
+  // 支持 ?project= 参数（平台侧栏「新对话」全局入口选项目后跳转）
   const [projectId, setProjectId] = useState('34c603d4');
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get('project');
+    if (p) setProjectId(p);
+  }, []);
   const [known, setKnown] = useState<Dialog[]>([]);
   const [current, setCurrent] = useState<Dialog | null>(null);
   const [loading, setLoading] = useState(false);

@@ -19,6 +19,9 @@ export function PlatformSidebar() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projOpen, setProjOpen] = useState(true);
   const [user, setUser] = useState<string>('demo');
+  // 全局新建弹窗：新工作任务 / 新对话 → 选择归属项目
+  const [createKind, setCreateKind] = useState<null | 'task' | 'dialog'>(null);
+  const [createProj, setCreateProj] = useState<string>('');
 
   useEffect(() => {
     try {
@@ -78,8 +81,14 @@ export function PlatformSidebar() {
         {/* 创作工具 */}
         <p className="px-3 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>创作工具</p>
         <div className="space-y-0.5">
-          {item('tasks', <PlusCircle size={16} />, '新工作任务', '/tasks')}
-          {item('dialogs', <MessageSquare size={16} />, '新对话', '/dialogs')}
+          <button onClick={() => { setCreateKind('task'); setCreateProj(projects[0]?.project_id || ''); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
+            <PlusCircle size={16} style={{ color: 'var(--muted-foreground)' }} />
+            <span>新工作任务</span>
+          </button>
+          <button onClick={() => { setCreateKind('dialog'); setCreateProj(projects[0]?.project_id || ''); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
+            <MessageSquare size={16} style={{ color: 'var(--muted-foreground)' }} />
+            <span>新对话</span>
+          </button>
           {item('schedules', <Clock size={16} />, '定时任务', '/schedules')}
           {item('abilities', <Puzzle size={16} />, '能力', '/abilities')}
         </div>
@@ -144,6 +153,67 @@ export function PlatformSidebar() {
           <Settings size={15} style={{ color: 'var(--muted-foreground)' }} />
         </button>
       </div>
+
+      {/* 全局新建弹窗：选择归属项目（PRD：新工作任务/新对话全局入口=弹窗选项目） */}
+      {createKind && (
+        <div
+          onClick={() => setCreateKind(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="rounded-xl shadow-2xl border p-5 w-[360px]"
+            style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
+              {createKind === 'task' ? '新建工作任务' : '新建对话'}
+            </h3>
+            <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
+              选择归属项目：{createKind === 'task' ? '任务将挂在该项目下执行' : '对话将绑定该项目章节'}
+            </p>
+            <div className="max-h-64 overflow-y-auto space-y-1 mb-4">
+              {projects.map((p) => (
+                <button
+                  key={p.project_id}
+                  onClick={() => setCreateProj(p.project_id)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors"
+                  style={{
+                    color: 'var(--foreground)',
+                    background: createProj === p.project_id ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',
+                    border: '1px solid', borderColor: createProj === p.project_id ? 'var(--primary)' : 'var(--border)',
+                  }}
+                >
+                  <BookOpen size={14} style={{ color: 'var(--muted-foreground)' }} />
+                  <span className="flex-1 text-left truncate">{p.book_name || p.name || '未命名项目'}</span>
+                  {createProj === p.project_id && <span style={{ color: 'var(--primary)', fontSize: 12 }}>✓</span>}
+                </button>
+              ))}
+              {projects.length === 0 && (
+                <button onClick={() => { setCreateKind(null); router.push('/projects'); }} className="w-full text-sm py-2 text-[var(--primary)]" style={{ color: 'var(--primary)' }}>
+                  + 还没有项目，去创建
+                </button>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setCreateKind(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+              <button
+                onClick={() => {
+                  const pid = createProj || projects[0]?.project_id;
+                  if (!pid) return;
+                  setCreateKind(null);
+                  router.push(createKind === 'task' ? `/tasks?project=${encodeURIComponent(pid)}` : `/dialogs?project=${encodeURIComponent(pid)}`);
+                }}
+                disabled={!projects.length}
+                className="px-4 py-2 rounded-lg text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
+                style={{ backgroundColor: 'var(--primary)' }}
+              >
+                创建并进入
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

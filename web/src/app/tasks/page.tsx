@@ -33,7 +33,12 @@ const STATUS_COLOR: Record<string, string> = {
 const EMPTY_FORM = { title: '', phase: '章节', brief: '', assign_type: '伙伴' as '伙伴' | '小队', assign_to: '青鸾', model: '自动调度', tier: '均衡' };
 
 export default function TasksPage() {
+  // 支持 ?project= 参数（平台侧栏「新工作任务」全局入口选项目后跳转）
   const [projectId, setProjectId] = useState('');
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get('project');
+    if (p) setProjectId(p);
+  }, []);
   const [statusFilter, setStatusFilter] = useState('全部');
   const [list, setList] = useState<Task[]>([]);
   const [partners, setPartners] = useState<string[]>([]);

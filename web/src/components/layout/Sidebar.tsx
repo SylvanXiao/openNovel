@@ -253,6 +253,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
           style={{ borderColor: 'var(--border)' }}
           onClick={() => setShowProjectList(!showProjectList)}
         >
+          <p className="text-[11px] font-medium uppercase tracking-wide mb-1" style={{ color: 'var(--muted-foreground)' }}>项目资源</p>
           <h2 className="font-bold text-lg truncate" style={{ color: 'var(--foreground)' }}>
             {currentProject?.name || '选择项目'}
           </h2>

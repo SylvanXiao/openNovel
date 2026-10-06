@@ -258,7 +258,10 @@ export default function DialogsPage() {
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>对话控制 · 章节会话</h1>
           <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>发送消息 → 流式生成章节正文 → 可整章写入 · 停止 / 重新生成 · 意图识别（半自动）</p>
         </div>
-        <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4 }}>
+          <History size={13} /> 项目版本
+        </Link>
+        <Link href="/workspace" style={{ fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
       </header>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center' }}>

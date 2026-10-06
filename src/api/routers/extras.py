@@ -12,7 +12,7 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header, Query
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -565,6 +565,71 @@ async def list_chapter_versions(project_id: str, volume: int, chapter: int, user
     
     return {"versions": versions}
 
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions/compare")
+async def compare_chapter_versions(
+    project_id: str,
+    volume: int,
+    chapter: int,
+    from_version: str = Query(..., alias="from"),
+    to_version: str = Query(..., alias="to"),
+    user: dict = Depends(require_auth),
+):
+    """对比章节的两个版本（行级 diff）"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+    if not os.path.exists(version_dir):
+        raise HTTPException(status_code=404, detail="无版本记录")
+
+    def _read_version(vid: str) -> str:
+        vp = os.path.join(version_dir, f"{vid}.md")
+        if not os.path.exists(vp):
+            raise HTTPException(status_code=404, detail=f"Version not found: {vid}")
+        with open(vp, "r", encoding="utf-8") as f:
+            return f.read()
+
+    a = _read_version(from_version)
+    b = _read_version(to_version)
+
+    import difflib
+    la, lb = a.split("\n"), b.split("\n")
+    sm = difflib.SequenceMatcher(None, la, lb)
+    diff: List[dict] = []
+    stats = {"added": 0, "removed": 0, "same": 0}
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            for i in range(i1, i2):
+                diff.append({"type": "same", "line": la[i]})
+                stats["same"] += 1
+        elif tag == "delete":
+            for i in range(i1, i2):
+                diff.append({"type": "removed", "line": la[i]})
+                stats["removed"] += 1
+        elif tag == "insert":
+            for j in range(j1, j2):
+                diff.append({"type": "added", "line": lb[j]})
+                stats["added"] += 1
+        elif tag == "replace":
+            for i in range(i1, i2):
+                diff.append({"type": "removed", "line": la[i]})
+                stats["removed"] += 1
+            for j in range(j1, j2):
+                diff.append({"type": "added", "line": lb[j]})
+                stats["added"] += 1
+
+    return {
+        "success": True,
+        "from": from_version,
+        "to": to_version,
+        "from_word_count": len(a),
+        "to_word_count": len(b),
+        "stats": stats,
+        "diff": diff,
+    }
+
 @router.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions/{version_id}")
 async def get_chapter_version(project_id: str, volume: int, chapter: int, version_id: str, user: dict = Depends(require_auth)):
     """获取指定版本内容"""
@@ -764,6 +829,80 @@ async def cleanup_chapter_versions(
         "deleted": deleted_count,
         "kept": len(files_to_keep),
         "total_before": len(files)
+    }
+
+@router.get("/projects/{project_id}/versions")
+async def list_project_versions(project_id: str, user: dict = Depends(require_auth)):
+    """项目级版本概览：聚合所有章节的当前字数与版本列表"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    chapters_dir = os.path.join(project_dir, "章节")
+    chapters: List[dict] = []
+    if os.path.exists(chapters_dir):
+        for vol_name in sorted(os.listdir(chapters_dir)):
+            vm = re.match(r"^卷(\d+)$", vol_name)
+            if not vm:
+                continue
+            volume = int(vm.group(1))
+            vol_path = os.path.join(chapters_dir, vol_name)
+            if not os.path.isdir(vol_path):
+                continue
+            for fn in sorted(os.listdir(vol_path)):
+                cm = re.match(r"^第(\d+)章\.md$", fn)
+                if not cm:
+                    continue
+                chapter = int(cm.group(1))
+                cur_content = ""
+                cur_file = os.path.join(vol_path, fn)
+                if os.path.exists(cur_file):
+                    with open(cur_file, "r", encoding="utf-8") as f:
+                        cur_content = f.read()
+
+                version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+                versions: List[dict] = []
+                if os.path.exists(version_dir):
+                    for vf in sorted(os.listdir(version_dir), reverse=True):
+                        if not vf.endswith(".md"):
+                            continue
+                        vpath = os.path.join(version_dir, vf)
+                        with open(vpath, "r", encoding="utf-8") as f:
+                            vcontent = f.read()
+                        versions.append({
+                            "version_id": vf.replace(".md", ""),
+                            "created_at": datetime.fromtimestamp(os.stat(vpath).st_mtime).isoformat(),
+                            "word_count": len(vcontent),
+                            "is_backup": "_backup" in vf,
+                        })
+
+                # 提取章节标题（正文首个一级标题，回退 第N章）
+                title = f"第{chapter}章"
+                tm = re.search(r"^#\s+(.+)$", cur_content, re.MULTILINE)
+                if tm:
+                    title = tm.group(1).strip()
+
+                chapters.append({
+                    "volume": volume,
+                    "chapter": chapter,
+                    "title": title,
+                    "current_word_count": len(cur_content),
+                    "total_versions": len(versions),
+                    "versions": versions,
+                })
+
+    # 按 卷->章 排序
+    chapters.sort(key=lambda c: (c["volume"], c["chapter"]))
+    total_versions = sum(c["total_versions"] for c in chapters)
+    total_words = sum(c["current_word_count"] for c in chapters)
+    return {
+        "success": True,
+        "project_id": project_id,
+        "total_chapters": len(chapters),
+        "total_versions": total_versions,
+        "total_words": total_words,
+        "chapters": chapters,
     }
 
 class UserPreferences(BaseModel):

@@ -1075,6 +1075,31 @@ class ApiClient {
     return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/versions/compare?from=${fromVersion}&to=${toVersion}`);
   }
 
+  async listProjectVersions(
+    projectId: string
+  ): Promise<{
+    success: boolean;
+    project_id: string;
+    total_chapters: number;
+    total_versions: number;
+    total_words: number;
+    chapters: Array<{
+      volume: number;
+      chapter: number;
+      title: string;
+      current_word_count: number;
+      total_versions: number;
+      versions: Array<{
+        version_id: string;
+        created_at: string;
+        word_count: number;
+        is_backup?: boolean;
+      }>;
+    }>;
+  }> {
+    return this.request(`/projects/${projectId}/versions`);
+  }
+
   // ============== 章节日志 ==============
 
   async listChapterLogs(

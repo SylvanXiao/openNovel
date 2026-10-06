@@ -9,7 +9,7 @@
 """
 import uuid
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, time as dtime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -20,12 +20,32 @@ from src.core import platform_store
 router = APIRouter(tags=["通知中心"])
 
 NS = "notifications"
+NS_SETTINGS = "settings"      # 通知设置：email / desktop / inapp 渠道 + 免打扰时段
 
 # 通知类型（对齐前端 Tab）：任务 / 定时 / 发布 / 系统
 TYPE_TASK = "任务"
 TYPE_SCHED = "定时"
 TYPE_PUBLISH = "发布"
 TYPE_SYSTEM = "系统"
+
+# 默认通知设置：站内通知默认开启，邮件 / 桌面推送默认关闭，免打扰关闭（22:00-08:00）
+DEFAULT_SETTINGS = {
+    "email": False,
+    "desktop": False,
+    "inapp": True,
+    "dnd_enabled": False,
+    "dnd_start": "22:00",
+    "dnd_end": "08:00",
+}
+
+
+class NotificationSettingsIn(BaseModel):
+    email: Optional[bool] = None
+    desktop: Optional[bool] = None
+    inapp: Optional[bool] = None
+    dnd_enabled: Optional[bool] = None
+    dnd_start: Optional[str] = None    # "HH:MM"
+    dnd_end: Optional[str] = None      # "HH:MM"
 
 
 class NotificationOut(BaseModel):
@@ -36,6 +56,47 @@ class NotificationOut(BaseModel):
     time: str          # ISO datetime
     read: bool
     target: Optional[str] = None
+    muted: bool = False          # 免打扰时段内生成（站内保留、推送抑制）
+    email_push: bool = False     # 是否已按设置推送邮件
+    desktop_push: bool = False   # 是否已按设置推送桌面
+
+
+def _get_settings() -> dict:
+    s = platform_store.get(NS_SETTINGS, "notifications", DEFAULT_SETTINGS)
+    if not s:
+        s = dict(DEFAULT_SETTINGS)
+    merged = dict(DEFAULT_SETTINGS)
+    merged.update(s or {})
+    return merged
+
+
+def _dnd_active(start: str, end: str) -> bool:
+    """免打扰时段判定（支持跨天，如 22:00-08:00）。"""
+    try:
+        sh, sm = (int(x) for x in start.split(":"))
+        eh, em = (int(x) for x in end.split(":"))
+    except Exception:
+        return False
+    now = datetime.now()
+    cur = now.hour * 60 + now.minute
+    s = sh * 60 + sm
+    e = eh * 60 + em
+    if s == e:
+        return False
+    if s < e:                    # 同天区间
+        return s <= cur < e
+    return cur >= s or cur < e   # 跨天区间
+
+
+def _deliver_mark(muted: bool) -> dict:
+    """真实分发标记：email / desktop 按设置推送；免打扰时段内抑制推送、站内保留。"""
+    s = _get_settings()
+    return {
+        "email_push": bool(s.get("email")) and not muted,
+        "desktop_push": bool(s.get("desktop")) and not muted,
+        "inapp_show": bool(s.get("inapp", True)),
+        "muted": muted,
+    }
 
 
 def _now() -> str:
@@ -43,8 +104,11 @@ def _now() -> str:
 
 
 def _seed_events() -> None:
-    """从真实数据源推导事件（幂等：event_key 已存在则跳过）。"""
+    """从真实数据源推导事件（幂等：event_key 已存在则跳过；按通知设置标记分发）。"""
     now = _now()
+    s = _get_settings()
+    muted = bool(s.get("dnd_enabled")) and _dnd_active(str(s.get("dnd_start", "22:00")), str(s.get("dnd_end", "08:00")))
+    dm = _deliver_mark(muted)
 
     # ── 任务：待验收 / 阻塞 ──
     for tid, t in platform_store.list_all("tasks").items():
@@ -57,6 +121,7 @@ def _seed_events() -> None:
                     "body": f"「{t.get('title','')}」已完成，请验收产物并决定是否写入章节",
                     "time": now, "read": False,
                     "target": f"/tasks?project={t.get('project_id','')}",
+                    **dm,
                 })
         elif st == "阻塞":
             key = f"task_{tid}_block"
@@ -66,6 +131,7 @@ def _seed_events() -> None:
                     "body": f"「{t.get('title','')}」阻塞：伙伴模型凭证异常或依赖缺失，已暂停等待配置",
                     "time": now, "read": False,
                     "target": f"/tasks?project={t.get('project_id','')}",
+                    **dm,
                 })
 
     # ── 定时任务：最近一次执行 ──
@@ -79,6 +145,7 @@ def _seed_events() -> None:
                     "body": f"「{s.get('title','')}」已执行（{s.get('action','')}），结果已回写",
                     "time": last_run, "read": False,
                     "target": "/schedules" + (f"?project={s.get('project_id','')}" if s.get("project_id") else ""),
+                    **dm,
                 })
 
     # ── 发布：章节发布 / 预检 ──
@@ -92,6 +159,7 @@ def _seed_events() -> None:
                 "body": f"《{b.get('title','')}》{last.get('vol','1')}-{last.get('ch','1')} 章节预检通过（完成度 100% · 无敏感词），可发布",
                 "time": last.get("published_at") or now, "read": False,
                 "target": "/market",
+                **dm,
             })
         if chapters and any(c.get("status") == "已撤回" for c in chapters):
             key = f"book_{bid}_withdraw"
@@ -101,6 +169,7 @@ def _seed_events() -> None:
                     "body": f"《{b.get('title','')}》有章节已撤回，市场阅读页将显示「章节已撤回」",
                     "time": now, "read": False,
                     "target": "/market",
+                    **dm,
                 })
 
     # ── 系统：模型健康（凭证 / 降权） ──
@@ -111,6 +180,7 @@ def _seed_events() -> None:
             "body": "当前模型凭证：deepseek/deepseek-flash 可用；其余供应商未配置或不可用，自动调度已按回退链处理",
             "time": now, "read": False,
             "target": "/models",
+            **dm,
         })
 
 
@@ -119,24 +189,53 @@ def _to_out(key: str, v: dict) -> NotificationOut:
         id=key, type=v.get("type", TYPE_SYSTEM), title=v.get("title", ""),
         body=v.get("body", ""), time=v.get("time", ""), read=bool(v.get("read", False)),
         target=v.get("target"),
+        muted=bool(v.get("muted", False)),
+        email_push=bool(v.get("email_push", False)),
+        desktop_push=bool(v.get("desktop_push", False)),
     )
 
 
 @router.get("/notifications", response_model=List[NotificationOut])
 async def list_notifications(type: Optional[str] = None,
                              user: dict = Depends(require_auth)):
-    """通知列表（事件推导 + 按时间倒序；type 过滤；删除为 tombstone 过滤）。"""
+    """通知列表（事件推导 + 按时间倒序；type 过滤；删除为 tombstone 过滤；站内渠道关闭则不显示）。"""
     _seed_events()
+    settings = _get_settings()
+    inapp_on = bool(settings.get("inapp", True))
     items = []
     for key, v in platform_store.list_all(NS).items():
         if v.get("deleted"):
             continue
         n = _to_out(key, v)
+        if not inapp_on:
+            continue                     # 站内渠道关闭：通知中心不展示
         if type and n.type != type:
             continue
         items.append(n)
     items.sort(key=lambda n: n.time, reverse=True)
     return items
+
+
+@router.get("/settings/notifications")
+async def get_notification_settings(user: dict = Depends(require_auth)):
+    """读取通知设置（渠道开关 + 免打扰时段）。"""
+    s = _get_settings()
+    s["dnd_active_now"] = bool(s.get("dnd_enabled")) and _dnd_active(str(s.get("dnd_start", "22:00")), str(s.get("dnd_end", "08:00")))
+    return s
+
+
+@router.put("/settings/notifications")
+async def put_notification_settings(payload: NotificationSettingsIn,
+                                    user: dict = Depends(require_auth)):
+    """保存通知设置（真实分发依据：email / desktop / inapp 渠道 + 免打扰时段）。"""
+    cur = _get_settings()
+    upd = payload.model_dump(exclude_none=True)
+    for k in ("email", "desktop", "inapp", "dnd_enabled", "dnd_start", "dnd_end"):
+        if k in upd:
+            cur[k] = upd[k]
+    platform_store.put(NS_SETTINGS, "notifications", cur)
+    cur["dnd_active_now"] = bool(cur.get("dnd_enabled")) and _dnd_active(str(cur.get("dnd_start", "22:00")), str(cur.get("dnd_end", "08:00")))
+    return cur
 
 
 @router.post("/notifications/read_all")

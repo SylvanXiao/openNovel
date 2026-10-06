@@ -1359,6 +1359,15 @@ class ApiClient {
     return this.request(`/notifications/${nid}`, { method: 'DELETE' });
   }
 
+  // ── 通知设置（渠道 + 免打扰时段，真实分发依据） ──
+  async getNotificationSettings(): Promise<any> {
+    return this.request('/settings/notifications');
+  }
+
+  async saveNotificationSettings(payload: Record<string, any>): Promise<any> {
+    return this.request('/settings/notifications', { method: 'PUT', body: JSON.stringify(payload) });
+  }
+
   async bookDetail(bookId: string): Promise<any> {
     return this.request(`/market/books/${bookId}`);
   }

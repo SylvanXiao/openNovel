@@ -5,6 +5,7 @@ import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { Settings, User, Palette, Cpu, Bell, Shield, ArrowRight, Check } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { THEME_STORAGE_KEY } from '@/store';
+import { api } from '@/lib/api';
 
 type ThemeOption = { key: 'minimal' | 'cyberpunk' | 'book' | 'dark'; label: string; desc: string; swatch: string };
 
@@ -20,14 +21,35 @@ export default function SettingsPage() {
   const theme = useAppStore((s: any) => s.theme);
   const setTheme = useAppStore((s: any) => s.setTheme);
   const [user, setUser] = useState('demo');
-  const [channels, setChannels] = useState({ email: false, desktop: false, quiet: false });
+  const [channels, setChannels] = useState<any>({ email: false, desktop: false, inapp: true, dnd_enabled: false, dnd_start: '22:00', dnd_end: '08:00', dnd_active_now: false });
+  const [saveTip, setSaveTip] = useState<[string, 'ok' | 'err'] | null>(null);
 
   useEffect(() => {
     try {
       const u = localStorage.getItem('user');
       if (u) setUser((JSON.parse(u) as any).username || 'demo');
     } catch { /* ignore */ }
+    api.getNotificationSettings().then((s) => {
+      setChannels((prev: any) => ({ ...prev, ...s }));
+    }).catch(() => { /* 设置读取失败不阻塞 */ });
   }, []);
+
+  const saveNoti = async () => {
+    try {
+      const r = await api.saveNotificationSettings({
+        email: !!channels.email,
+        desktop: !!channels.desktop,
+        inapp: !!channels.inapp,
+        dnd_enabled: !!channels.dnd_enabled,
+        dnd_start: channels.dnd_start,
+        dnd_end: channels.dnd_end,
+      });
+      setChannels((prev: any) => ({ ...prev, ...r }));
+      setSaveTip(['已保存，分发规则即时生效', 'ok']);
+    } catch (e: any) {
+      setSaveTip([e.message || '保存失败', 'err']);
+    }
+  };
 
   const pick = (k: ThemeOption['key']) => {
     setTheme(k);
@@ -93,14 +115,14 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* 通知 */}
+        {/* 通知：渠道 + 免打扰时段（后端真实分发依据） */}
         <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 16, background: 'var(--card)' }}>
           <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Bell size={15} color="#6366f1" /> 通知</h2>
           <div style={{ display: 'grid', gap: 10 }}>
             {([
               { k: 'email', label: '邮件通知', desc: '任务完成 / 定时结果推送至绑定邮箱' },
               { k: 'desktop', label: '桌面推送', desc: '浏览器常驻时桌面弹窗提醒（需授权）' },
-              { k: 'quiet', label: '免打扰时段', desc: '22:00-08:00 仅站内保留，不推送' },
+              { k: 'inapp', label: '站内通知', desc: '通知中心展示新事件（关闭后不再生成站内通知）' },
             ] as const).map((c) => (
               <label key={c.k} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
                 <input type="checkbox" checked={channels[c.k]} onChange={(e) => setChannels((s) => ({ ...s, [c.k]: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
@@ -110,6 +132,23 @@ export default function SettingsPage() {
                 </span>
               </label>
             ))}
+          </div>
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+              <input type="checkbox" checked={channels.dnd_enabled} onChange={(e) => setChannels((s) => ({ ...s, dnd_enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
+              <strong>免打扰时段</strong>
+            </label>
+            <input type="time" value={channels.dnd_start} onChange={(e) => setChannels((s) => ({ ...s, dnd_start: e.target.value }))} disabled={!channels.dnd_enabled} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12, background: 'var(--background)', color: 'var(--foreground)' }} />
+            <span style={{ fontSize: 12, color: '#999' }}>至</span>
+            <input type="time" value={channels.dnd_end} onChange={(e) => setChannels((s) => ({ ...s, dnd_end: e.target.value }))} disabled={!channels.dnd_enabled} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12, background: 'var(--background)', color: 'var(--foreground)' }} />
+            <span style={{ fontSize: 12, color: '#999' }}>时段内新事件仅站内保留，邮件 / 桌面推送自动抑制</span>
+            {channels.dnd_active_now && <span style={{ fontSize: 11, color: '#fff', background: '#d97706', padding: '2px 8px', borderRadius: 999 }}>当前处于免打扰时段</span>}
+          </div>
+          <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button onClick={saveNoti} style={{ padding: '6px 16px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+              保存通知设置
+            </button>
+            {saveTip && <span style={{ fontSize: 12, color: saveTip[1] === 'ok' ? '#059669' : '#dc2626' }}>{saveTip[0]}</span>}
           </div>
         </section>
 

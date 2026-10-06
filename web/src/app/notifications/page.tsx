@@ -13,6 +13,9 @@ type Notice = {
   time: string;
   read: boolean;
   target?: string;
+  muted?: boolean;
+  email_push?: boolean;
+  desktop_push?: boolean;
 };
 
 // 通知中心：接后端 /notifications（v1.28 事件源聚合：任务 / 定时 / 发布 / 系统模型健康）
@@ -124,6 +127,7 @@ export default function NotificationsPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <strong style={{ fontSize: 14 }}>{n.title}</strong>
                     <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#555' }}>{n.type}</span>
+                    {n.muted && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#fef3c7', color: '#d97706' }}>免打扰静默</span>}
                     {!n.read && <span style={{ width: 7, height: 7, borderRadius: 999, background: '#dc2626' }} />}
                   </div>
                   <p style={{ fontSize: 13, color: '#555', margin: '4px 0 0', lineHeight: 1.5 }}>{n.body}</p>

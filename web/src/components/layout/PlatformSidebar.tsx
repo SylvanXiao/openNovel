@@ -5,13 +5,15 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   PlusCircle, MessageSquare, Clock, Puzzle, Store, FolderOpen,
-  Feather, Plus, BookOpen, Settings, ChevronDown,
+  Feather, Plus, BookOpen, Settings, ChevronDown, Cpu, Palette, Bell, Moon, Sun,
 } from 'lucide-react';
 import { api, Project } from '@/lib/api';
+import { useAppStore } from '@/store';
 
 /**
  * 平台级侧栏（新架构）：创作工具 / 小说市场 / 我的项目
  * 参考豆包工作、TRAE Work 的结构：平台功能全局可及，项目级入口分组展示
+ * 底部账号卡点击展开设置群：模型管理 / 外观 / 通知 / 设置
  */
 export function PlatformSidebar() {
   const pathname = usePathname() || '';
@@ -22,6 +24,10 @@ export function PlatformSidebar() {
   // 全局新建弹窗：新工作任务 / 新对话 → 选择归属项目
   const [createKind, setCreateKind] = useState<null | 'task' | 'dialog'>(null);
   const [createProj, setCreateProj] = useState<string>('');
+  // 底部账号设置群展开
+  const [acctOpen, setAcctOpen] = useState(false);
+  const theme = useAppStore((s: any) => s.theme);
+  const setTheme = useAppStore((s: any) => s.setTheme);
 
   useEffect(() => {
     try {
@@ -39,6 +45,7 @@ export function PlatformSidebar() {
     if (key === 'dialogs') return pathname.startsWith('/dialogs');
     if (key === 'schedules') return pathname.startsWith('/schedules');
     if (key === 'abilities') return pathname.startsWith('/abilities');
+    if (key === 'models') return pathname.startsWith('/models');
     if (key === 'market') return pathname.startsWith('/market');
     if (key === 'projects') return pathname.startsWith('/projects');
     if (key === 'workspace') return pathname.startsWith('/workspace') || pathname.startsWith('/versions');
@@ -140,18 +147,75 @@ export function PlatformSidebar() {
         )}
       </div>
 
-      {/* 底部：账号信息（点击展开设置群） */}
-      <div className="p-2 border-t shrink-0" style={{ borderColor: 'var(--border)' }}>
-        <button
-          onClick={() => router.push('/projects')}
-          className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
-        >
-          <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>
-            {user.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="flex-1 text-left text-sm truncate">{user}</span>
-          <Settings size={15} style={{ color: 'var(--muted-foreground)' }} />
-        </button>
+      {/* 底部：账号信息（点击展开设置群：模型管理 / 外观 / 通知 / 设置）+ 通知 */}
+      <div className="relative p-2 border-t shrink-0" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setAcctOpen(!acctOpen)}
+            className="flex-1 flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
+            style={{ background: acctOpen ? 'color-mix(in srgb, var(--muted) 70%, transparent)' : 'transparent' }}
+          >
+            <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>
+              {user.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="flex-1 text-left text-sm truncate">{user}</span>
+            <ChevronDown size={14} style={{ transform: acctOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s', color: 'var(--muted-foreground)' }} />
+          </button>
+          <button
+            onClick={() => alert('通知中心：任务完成 / 定时任务执行 / 版本变更提醒（后续批次）')}
+            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--muted)] transition-colors"
+            style={{ color: 'var(--muted-foreground)' }}
+            title="通知"
+          >
+            <Bell size={15} />
+          </button>
+        </div>
+
+        {/* 账号设置群：点击账号信息展开（对齐豆包工作 / TRAE Work） */}
+        {acctOpen && (
+          <div className="absolute bottom-full left-2 right-2 mb-1 rounded-xl border shadow-xl p-1.5 z-40" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+            <button
+              onClick={() => { setAcctOpen(false); router.push('/models'); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
+              style={{ color: 'var(--foreground)', background: isActive('models') ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent', fontWeight: isActive('models') ? 600 : 400 }}
+            >
+              <Cpu size={15} style={{ color: isActive('models') ? 'var(--primary)' : 'var(--muted-foreground)' }} />
+              <span>模型管理</span>
+              <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>调度</span>
+            </button>
+            <button
+              onClick={() => {
+                const next = theme === 'dark' ? 'minimal' : 'dark';
+                setTheme(next as any);
+                setAcctOpen(false);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
+              style={{ color: 'var(--foreground)' }}
+            >
+              <Palette size={15} style={{ color: 'var(--muted-foreground)' }} />
+              <span>外观</span>
+              <span className="ml-auto flex items-center gap-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                {theme === 'dark' ? <><Sun size={12} /> 深色 · 点按切浅色</> : <><Moon size={12} /> 浅色 · 点按切深色</>}
+              </span>
+            </button>
+            <button
+              onClick={() => { setAcctOpen(false); alert('通知中心：任务完成 / 定时任务执行 / 版本变更提醒（后续批次）'); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
+              style={{ color: 'var(--foreground)' }}
+            >
+              <Bell size={15} style={{ color: 'var(--muted-foreground)' }} />
+              <span>通知</span>
+            </button>
+            <button
+              onClick={() => { setAcctOpen(false); router.push('/projects'); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
+              style={{ color: 'var(--foreground)' }}
+            >
+              <Settings size={15} style={{ color: 'var(--muted-foreground)' }} />
+              <span>设置</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 全局新建弹窗：选择归属项目（PRD：新工作任务/新对话全局入口=弹窗选项目） */}

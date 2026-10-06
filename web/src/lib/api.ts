@@ -1009,6 +1009,10 @@ class ApiClient {
     });
   }
 
+  async setAgentModel(agentName: string, modelName: string): Promise<{ success: boolean; agent?: string; model?: string; error?: string }> {
+    return this.request(`/config/agents/${encodeURIComponent(agentName)}/model?model_name=${encodeURIComponent(modelName)}`, { method: 'POST' });
+  }
+
   // ============== 版本管理 ==============
 
   async listVersions(

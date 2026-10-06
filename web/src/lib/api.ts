@@ -559,6 +559,24 @@ class ApiClient {
     });
   }
 
+  async executeIntent(data: {
+    project_id?: string;
+    intent: Record<string, unknown>;
+  }): Promise<{
+    success: boolean;
+    action: string;
+    skill_used?: string | null;
+    result_text: string;
+    chapter_ref?: string;
+    task_id?: string;
+    detail?: string;
+  }> {
+    return this.request('/intent/execute', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   // ============== 章节标题修复 ==============
 
   async fixChapterTitles(

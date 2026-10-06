@@ -987,7 +987,7 @@ async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require
         from src.core.model_router import ModelRouter
         
         # 使用绝对路径加载配置
-        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config", "agent-config.json")
+        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "config", "agent-config.json")
         router = ModelRouter(config_path=config_path)
         
         # 检查是否有可用模型
@@ -996,6 +996,13 @@ async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require
             # 尝试加载模型
             router._load_config()
             available = router.get_available_models()
+        
+        if not available:
+            return {
+                "success": False,
+                "response": "抱歉，我暂时无法处理您的请求。请稍后再试。",
+                "error": "没有可用的模型"
+            }
         
         result = await router.call(
             prompt=prompt,
@@ -1117,13 +1124,14 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
 
         from src.core.model_router import ModelRouter
         
-        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config", "agent-config.json")
+        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "config", "agent-config.json")
         router = ModelRouter(config_path=config_path)
         
         result = await router.call(
             prompt=prompt,
             task_type="intent_parse",
-            max_tokens=500
+            max_tokens=500,
+            preferred_model="deepseek/deepseek-flash"
         )
         
         if result.success:
@@ -1183,3 +1191,173 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
             "confidence": 0.0,
             "error": str(e)
         }
+
+
+# ══════════════════ v1.38 意图执行（半自动确认后真实执行 + 自动调用技能） ══════════════════
+
+# 意图 → 技能映射（基于能力市场已安装技能，动作级推荐）
+_SKILL_BY_ACTION = {
+    "write": "叙事引擎技能（规划→编排→写作→审计→修订）",
+    "modify": "叙事引擎技能 · 修订模式",
+    "revise": "叙事引擎技能 · 修订模式",
+    "review": "叙事引擎技能 · 审校模式",
+    "batch_write": "叙事引擎技能 · 批量写作",
+    "outline": "书籍规划与润色技能（大纲模板）",
+    "worldview": "书籍规划与润色技能（世界观构建）",
+    "character": "书籍规划与润色技能（角色设计）",
+    "rename_title": "章节管理技能（标题重命名）",
+    "regenerate_titles": "章节管理技能（标题批量重生成）",
+    "check": "叙事引擎技能 · 一致性检查",
+}
+
+
+def _project_chapter_path(project_id: str, volume: int, chapter: int) -> str:
+    """章节文件路径（与 extras.py 写入链路一致）。"""
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    return os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
+
+
+def _project_meta(project_id: str) -> dict:
+    """读取项目设定（书名 / 主角 / 女主）。"""
+    meta = {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴"}
+    if project_id and os.path.isdir(os.path.join(project_manager.projects_root, project_id)):
+        project_manager.load_project(project_id)
+        if project_manager.current_project:
+            meta["name"] = project_manager.current_project.name
+        names_file = os.path.join(project_manager.projects_root, project_id, "names.json")
+        if os.path.exists(names_file):
+            with open(names_file, "r", encoding="utf-8") as f:
+                names = json.load(f)
+                meta["protagonist"] = names.get("protagonist", meta["protagonist"])
+                meta["heroine"] = names.get("heroine", meta["heroine"])
+    return meta
+
+
+def _backup_version(project_id: str, volume: int, chapter: int, content: str) -> str:
+    """整章覆写前版本备份（版本记录/卷N/第N章/v_时间戳.md），返回版本号。"""
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+    os.makedirs(version_dir, exist_ok=True)
+    vid = f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    with open(os.path.join(version_dir, f"{vid}.md"), "w", encoding="utf-8") as f:
+        f.write(content)
+    return vid
+
+
+async def _llm(prompt: str, task_type: str = "intent_parse", max_tokens: int = 900) -> str:
+    """调模型路由（tokenhub / 用户配置）。"""
+    from src.core.model_router import ModelRouter
+    config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "config", "agent-config.json")
+    router = ModelRouter(config_path=config_path)
+    available = router.get_available_models()
+    if not available:
+        router._load_config()
+    result = await router.call(prompt=prompt, task_type=task_type, max_tokens=max_tokens,
+                               preferred_model="deepseek/deepseek-flash")
+    return result.content if result.success else ""
+
+
+class IntentExecuteRequest(BaseModel):
+    project_id: Optional[str] = None
+    intent: Dict[str, Any]   # recognize_intent 返回的 intent/action/params/reply
+
+
+@router.post("/intent/execute")
+async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(require_auth)):
+    """
+    意图执行：半自动确认后调用（v1.38）。
+    - 按 action 自动匹配已安装技能（skill_used）
+    - write：模型生成章节正文 → 整章写入（新章创建 / 已有章覆写 + 版本备份）
+    - modify/revise：按 instruction 修订目标章节 → 覆写 + 版本备份
+    - review：生成审校意见（不落盘，供用户采纳）
+    - outline/worldview/character：创建创作任务（tasks store）
+    - 其余：回执 reply（chat 等）
+    """
+    intent = request.intent or {}
+    action = intent.get("action", "chat")
+    params = intent.get("params", {}) or {}
+    reply = intent.get("reply", "")
+    pid = request.project_id
+    skill_used = _SKILL_BY_ACTION.get(action)
+    volume = int(params.get("volume") or 1)
+    chapter = int(params.get("chapter") or 1)
+
+    try:
+        if action in ("write", "modify", "revise"):
+            if not pid:
+                return {"success": False, "action": action, "result_text": "执行写入需指定项目（project_id）", "skill_used": skill_used}
+            meta = _project_meta(pid)
+            ch_path = _project_chapter_path(pid, volume, chapter)
+            instruction = params.get("instruction", "")
+            if action == "write":
+                # 新章节（已存在则视为续写覆写）
+                prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {volume} 卷第 {chapter} 章的正文。
+设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。
+要求：约 800 字，情节推进自然，保留悬念；只输出正文，不要标题与解释。"""
+            else:
+                old = ""
+                if os.path.exists(ch_path):
+                    with open(ch_path, "r", encoding="utf-8") as f:
+                        old = f.read()[:1200]
+                prompt = f"""你是小说平台主笔「青鸾」。用户要求修订第 {volume} 卷第 {chapter} 章。
+修订指令：{instruction or '优化文笔与节奏'}
+现章节开头：{old or '（章节不存在，将新建）'}
+输出修订后正文（约 800 字），只输出正文。"""
+            content = await _llm(prompt, task_type="chapter_write", max_tokens=1400)
+            if not content:
+                return {"success": False, "action": action, "result_text": "模型未返回内容（请检查模型配置）", "skill_used": skill_used}
+            existed = os.path.exists(ch_path)
+            if existed:
+                _backup_version(pid, volume, chapter, open(ch_path, "r", encoding="utf-8").read())
+            os.makedirs(os.path.dirname(ch_path), exist_ok=True)
+            with open(ch_path, "w", encoding="utf-8") as f:
+                f.write(content.strip())
+            return {
+                "success": True, "action": action, "skill_used": skill_used,
+                "result_text": f"{'已重写' if existed else '已创建'}第 {volume} 卷第 {chapter} 章（约 {len(content.strip())} 字）{('，旧版已备份可回滚' if existed else '')}",
+                "chapter_ref": f"卷{volume}-第{chapter}章",
+                "detail": content.strip()[:220],
+            }
+
+        if action == "review":
+            if not pid:
+                return {"success": False, "action": action, "result_text": "审校需指定项目", "skill_used": skill_used}
+            ch_path = _project_chapter_path(pid, volume, chapter)
+            text = open(ch_path, "r", encoding="utf-8").read()[:500] if os.path.exists(ch_path) else ""
+            prompt = f"""你是审校「拾光」。审校《{_project_meta(pid)['name'] or '未命名'}》第 {volume} 卷第 {chapter} 章（节选）：
+{text or '（章节不存在）'}
+请直接输出 3-5 条审校意见，每条一行，格式「问题｜建议」，聚焦逻辑 / 一致性 / 文笔。"""
+            content = await _llm(prompt, task_type="review", max_tokens=4000)
+            lines = [l for l in (content or "").splitlines() if l.strip()]
+            return {
+                "success": True, "action": action, "skill_used": skill_used,
+                "result_text": f"已生成审校意见 {len(lines)} 条",
+                "detail": content.strip() or "（章节为空或模型无返回）",
+            }
+
+        if action in ("outline", "worldview", "character"):
+            if not pid:
+                return {"success": False, "action": action, "result_text": "创建工作流需指定项目", "skill_used": skill_used}
+            import uuid
+            tid = f"T{uuid.uuid4().hex[:4].upper()}"
+            phase_label = {"outline": "大纲规划", "worldview": "世界观构建", "character": "角色设计"}[action]
+            now = datetime.utcnow().isoformat()
+            task = {
+                "id": tid, "project_id": pid, "title": f"[意图] {params.get('instruction') or phase_label}",
+                "phase": phase_label, "status": "进行中", "brief": f"意图执行：{phase_label}（{reply or ''}）",
+                "assign_type": "伙伴", "assign_to": "墨渊", "assign_to_display": "墨渊 · 设定",
+                "model": "自动调度", "tier": "均衡", "created_at": now, "updated_at": now,
+                "due_at": None, "schedule_id": None, "outputs": [],
+            }
+            from src.core import platform_store
+            platform_store.put("tasks", tid, task)
+            return {
+                "success": True, "action": action, "skill_used": skill_used,
+                "result_text": f"已创建任务「{task['title']}」（{tid}），指派伙伴墨渊",
+                "task_id": tid,
+            }
+
+        # chat / check / 其他：回执
+        return {"success": True, "action": action, "skill_used": skill_used, "result_text": reply or "已理解，无需额外动作"}
+    except Exception as e:
+        return {"success": False, "action": action, "result_text": f"执行失败：{str(e)}", "skill_used": skill_used}

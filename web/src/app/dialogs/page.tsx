@@ -47,6 +47,8 @@ export default function DialogsPage() {
 
   const [intentText, setIntentText] = useState('');
   const [intent, setIntent] = useState<any>(null);
+  const [intentResult, setIntentResult] = useState<any>(null);
+  const [intentBusy, setIntentBusy] = useState(false);
 
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
@@ -264,8 +266,25 @@ export default function DialogsPage() {
     if (!intentText.trim()) return;
     try {
       setIntent(await api.recognizeIntent({ user_input: intentText, project_id: projectId }));
+      setIntentResult(null);
+      setIntentBusy(false);
     } catch (e: any) {
       setError(e.message || '意图识别失败');
+    }
+  };
+
+  const confirmExecute = async () => {
+    if (!intent) return;
+    setIntentBusy(true);
+    setIntentResult(null);
+    try {
+      const r = await api.executeIntent({ project_id: projectId, intent: intent });
+      setIntentResult(r);
+      setError(null);
+    } catch (e: any) {
+      setError(e.message || '意图执行失败');
+    } finally {
+      setIntentBusy(false);
     }
   };
 
@@ -466,6 +485,26 @@ export default function DialogsPage() {
               <p style={{ margin: 0 }}><b>参数：</b>{JSON.stringify(intent.params)}</p>
             )}
             <p style={{ margin: 0, color: '#555' }}>{intent.reply}</p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+              <button onClick={confirmExecute} disabled={intentBusy}
+                style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#7c3aed', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
+                {intentBusy ? '执行中…' : '确认执行'}
+              </button>
+              <span style={{ fontSize: 12, color: '#6b7280' }}>执行将按动作自动调用匹配技能（写入 / 修订 / 审校 / 建任务）</span>
+            </div>
+            {intentResult && (
+              <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
+                <p style={{ margin: 0 }}><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
+                  {intentResult.skill_used && <span className="ml-2" style={{ color: '#7c3aed', fontSize: 12 }}>技能：{intentResult.skill_used}</span>}
+                </p>
+                <p style={{ margin: 0 }}>{intentResult.result_text}</p>
+                {intentResult.chapter_ref && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>章节：{intentResult.chapter_ref}</p>}
+                {intentResult.task_id && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>任务：{intentResult.task_id}</p>}
+                {intentResult.detail && (
+                  <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 12, lineHeight: 1.6, color: '#374151', maxHeight: 180, overflow: 'auto', fontFamily: 'inherit', background: '#fafafa', padding: 8, borderRadius: 8 }}>{intentResult.detail}</pre>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

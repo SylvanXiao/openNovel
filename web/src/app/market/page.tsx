@@ -28,6 +28,29 @@ export default function MarketPage() {
   const [reader, setReader] = useState<{ book: Book; vol: number; ch: number } | null>(null);
   const [readData, setReadData] = useState<Reader | null>(null);
   const [reviewText, setReviewText] = useState('');
+  // 阅读体验：字号 / 背景（白 / 纸色护眼 / 墨绿夜读）+ 进度记忆
+  const [fontSize, setFontSize] = useState(16);
+  const [readerBg, setReaderBg] = useState<'white' | 'paper' | 'dark'>('paper');
+  const [readPos, setReadPos] = useState<Record<string, string>>({});
+  const READ_KEY = 'opennovel_market_read';
+
+  useEffect(() => {
+    try {
+      setReadPos(JSON.parse(localStorage.getItem(READ_KEY) || '{}'));
+    } catch { /* ignore */ }
+  }, []);
+
+  const rememberRead = (bookId: string, vol: number, ch: number) => {
+    const next = { ...readPos, [bookId]: `${vol}:${ch}` };
+    setReadPos(next);
+    try { localStorage.setItem(READ_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+
+  const readerStyle = (): { background: string; color: string } => {
+    if (readerBg === 'paper') return { background: '#f7f3e8', color: '#3d3328' };
+    if (readerBg === 'dark') return { background: '#1f2a24', color: '#cfd8d0' };
+    return { background: '#ffffff', color: '#2d2d2d' };
+  };
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -87,6 +110,7 @@ export default function MarketPage() {
     try {
       setReader({ book, vol, ch });
       setReadData(await api.readChapter(book.id, vol, ch));
+      rememberRead(book.id, vol, ch);
     } catch (e: any) {
       setError((e as any).message || '章节不可读（可能已撤回，作者重发后恢复）');
       setReadData(null);
@@ -208,17 +232,21 @@ export default function MarketPage() {
 
           <h3 style={{ fontSize: 15, margin: '20px 0 10px' }}>章节目录（{detail.chapters?.length || 0}）</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
-            {(detail.chapters || []).map((c) => (
-              <div key={`${c.vol}-${c.ch}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '1px solid #e5e7eb', borderRadius: 8 }}>
-                <span style={{ fontSize: 12, color: '#6366f1', cursor: 'pointer', flex: 1 }} onClick={() => openRead(detail, c.vol, c.ch)}>
-                  {c.vol}-{c.ch} {c.title}（{c.word_count ?? '—'}字）
-                </span>
-                <span style={{ fontSize: 11, color: c.status === '已撤回' ? '#dc2626' : '#059669' }}>{c.status}</span>
-                <button onClick={() => chapterAction(c.status === '已撤回' ? 'reissue' : 'withdraw', detail, c)} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', color: '#555' }}>
-                  {c.status === '已撤回' ? '重发' : '撤回'}
-                </button>
-              </div>
-            ))}
+            {(detail.chapters || []).map((c) => {
+              const isPos = readPos[detail.id] === `${c.vol}:${c.ch}`;
+              return (
+                <div key={`${c.vol}-${c.ch}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '1px solid #e5e7eb', borderRadius: 8, background: isPos ? '#eef2ff' : 'transparent' }}>
+                  <span style={{ fontSize: 12, color: '#6366f1', cursor: 'pointer', flex: 1 }} onClick={() => openRead(detail, c.vol, c.ch)}>
+                    {c.vol}-{c.ch} {c.title}（{c.word_count ?? '—'}字）
+                  </span>
+                  {isPos && <span style={{ fontSize: 10, background: '#6366f1', color: '#fff', padding: '2px 6px', borderRadius: 999 }}>读到</span>}
+                  <span style={{ fontSize: 11, color: c.status === '已撤回' ? '#dc2626' : '#059669' }}>{c.status}</span>
+                  <button onClick={() => chapterAction(c.status === '已撤回' ? 'reissue' : 'withdraw', detail, c)} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', color: '#555' }}>
+                    {c.status === '已撤回' ? '重发' : '撤回'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
           {detail.status === '已上架' ? (
@@ -247,15 +275,28 @@ export default function MarketPage() {
         </div>
       )}
 
-      {reader && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff' }}>
+      {reader && (() => {
+        const bg = readerStyle();
+        return (
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: bg.background, color: bg.color }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
             <button onClick={() => { setReader(null); setReadData(null); }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
               <ArrowLeft size={13} /> 返回详情
             </button>
             <strong style={{ fontSize: 15 }}>{reader.book.title} · 第{reader.ch}章 {readData?.title}</strong>
             {readData?.word_count && <span style={{ fontSize: 12, color: '#999' }}>{readData.word_count} 字</span>}
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+            <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span style={{ display: 'flex', gap: 4, marginRight: 8 }}>
+                <button onClick={() => setFontSize((s) => Math.max(13, s - 2))} title="减小字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 11 }}>A-</button>
+                <button onClick={() => setFontSize((s) => Math.min(22, s + 2))} title="增大字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 13 }}>A+</button>
+              </span>
+              <span style={{ display: 'flex', gap: 4, marginRight: 8 }}>
+                {(['white', 'paper', 'dark'] as const).map((b) => (
+                  <button key={b} onClick={() => setReaderBg(b)} title={b === 'white' ? '白底' : b === 'paper' ? '纸色护眼' : '墨绿夜读'}
+                    style={{ width: 22, height: 22, borderRadius: 6, border: readerBg === b ? '2px solid #6366f1' : '1px solid #ccc', cursor: 'pointer',
+                      background: b === 'white' ? '#fff' : b === 'paper' ? '#f7f3e8' : '#1f2a24' }} />
+                ))}
+              </span>
               <button disabled={reader.ch <= 1} onClick={() => openRead(reader.book, reader.vol, reader.ch - 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
                 <ArrowLeft size={12} /> 上一章
               </button>
@@ -265,14 +306,15 @@ export default function MarketPage() {
             </span>
           </div>
           {readData ? (
-            <div style={{ fontSize: 16, lineHeight: 1.9, color: '#2d2d2d', whiteSpace: 'pre-wrap', maxWidth: 720 }}>
+            <div style={{ fontSize, lineHeight: 1.9, color: bg.color, whiteSpace: 'pre-wrap', maxWidth: 720 }}>
               {readData.content}
             </div>
           ) : (
             <p style={{ color: '#dc2626', fontSize: 13 }}>章节当前不可读（已撤回或加载失败）</p>
           )}
         </div>
-      )}
+        );
+      })()}
     </main>
   );
 }

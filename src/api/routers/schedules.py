@@ -41,6 +41,7 @@ class ScheduleCreate(BaseModel):
     cron: Optional[str] = None         # CUSTOM 时的 cron 表达式（演示：分 时 日 月 周）
     partner: Optional[str] = "自动调度"
     action: str = "执行任务"           # 到期动作：执行任务 / 发布检查 / 生成灵感
+    phase: str = "章节"               # 执行任务时的产出阶段：章节 / 大纲 / 设定 / 人物 / 审校
     enabled: bool = True
 
 
@@ -53,6 +54,7 @@ class ScheduleOut(BaseModel):
     cron: Optional[str]
     partner: str
     action: str
+    phase: str = "章节"               # 执行任务时的产出阶段
     enabled: bool
     last_run: Optional[str] = None
     next_run: Optional[str] = None
@@ -105,7 +107,7 @@ async def create_schedule(payload: ScheduleCreate, user: dict = Depends(require_
         id=sid, project_id=payload.project_id,
         scope="platform" if not payload.project_id else "project",
         title=payload.title, freq=payload.freq, cron=payload.cron,
-        partner=payload.partner, action=payload.action, enabled=payload.enabled,
+        partner=payload.partner, action=payload.action, phase=payload.phase, enabled=payload.enabled,
         next_run=_next_run(payload.freq, payload.cron), created_at=now, updated_at=now,
     )
     platform_store.put(NS, sid, item.model_dump(mode="json"))
@@ -204,7 +206,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                 prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {vol} 卷第 {ch} 章的正文。
 设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。
 要求：约 800 字，情节推进自然，保留悬念；只输出正文，不要标题与解释。"""
-                content = (await _llm(prompt, task_type="chapter_write", max_tokens=1400)).strip()
+                content = (await _llm(prompt, task_type="chapter_write", max_tokens=4000)).strip()
                 if content:
                     ch_path = _project_chapter_path(pid, vol, ch)
                     if os.path.exists(ch_path):
@@ -226,7 +228,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                     "人物": f"你是角色设计师「墨渊」。为《{meta['name'] or '未命名'}》设计主角团角色卡：姓名 / 定位 / 动机 / 弧光，每条一人。",
                     "审校": "你是审校「拾光」。输出 3-5 条章节审校意见（问题｜建议），聚焦逻辑 / 一致性 / 文笔。",
                 }
-                content = (await _llm(prompt_map.get(phase, prompt_map["大纲"]), task_type="chapter_write", max_tokens=1400)).strip()
+                content = (await _llm(prompt_map.get(phase, prompt_map["大纲"]), task_type="chapter_write", max_tokens=2500)).strip()
                 outputs.append(f"已按阶段「{phase_cfg.name}」生成内容（{len(content) or 0} 字，暂附任务产物，待设定库落盘链路接入）")
                 detail.update({"preview": content[:160]})
         except Exception as e:  # noqa: BLE001

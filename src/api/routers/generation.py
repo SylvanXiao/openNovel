@@ -1165,13 +1165,18 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
                                     else:
                                         params["chapter"] = 1
 
+                            # v1.40 确认边界：外部副作用 / 高风险动作需前端确认，只读自动执行
+                            from src.core.capability_registry import policy_for
+                            _need = policy_for(action).get("policy") in ("confirm", "block")
+
                             return {
                                 "success": True,
                                 "intent": action,
                                 "action": action,
                                 "params": params,
                                 "reply": reply,
-                                "confidence": confidence
+                                "confidence": confidence,
+                                "need_frontend_action": _need,
                             }
                     except json.JSONDecodeError:
                         pass

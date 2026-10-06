@@ -468,7 +468,7 @@ export default function DialogsPage() {
 
       <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff', marginTop: 20 }}>
         <h3 style={{ fontSize: 15, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Sparkles size={15} color="#6366f1" /> 意图识别（半自动 · 识别后点确认才执行）
+          <Sparkles size={15} color="#6366f1" /> 意图识别（半自动 · 只读自动执行 / 写入与外部副作用需确认）
         </h3>
         <div style={{ display: 'flex', gap: 8 }}>
           <input value={intentText} onChange={(e) => setIntentText(e.target.value)} placeholder="输入一句话，如：帮我写第3章开头…"
@@ -487,10 +487,10 @@ export default function DialogsPage() {
             <p style={{ margin: 0, color: '#555' }}>{intent.reply}</p>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
               <button onClick={confirmExecute} disabled={intentBusy}
-                style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#7c3aed', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
-                {intentBusy ? '执行中…' : '确认执行'}
+                style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: intent.need_frontend_action ? '#7c3aed' : '#059669', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
+                {intentBusy ? '执行中…' : intent.need_frontend_action ? '确认执行' : '自动执行（只读）'}
               </button>
-              <span style={{ fontSize: 12, color: '#6b7280' }}>执行将按动作自动调用匹配技能（写入 / 修订 / 审校 / 建任务）</span>
+              <span style={{ fontSize: 12, color: '#6b7280' }}>执行将按动作自动调用匹配能力（写入 / 修订 / 审校 / 建任务 / 插件 / MCP）；只读自动执行，外部副作用逐次确认</span>
             </div>
             {intentResult && (
               <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>

@@ -577,7 +577,15 @@ class ModelRouter:
     def _parse_openai_response(self, status: int, result: Dict[str, Any]) -> Dict[str, Any]:
         """解析 OpenAI 兼容响应"""
         if "choices" in result and result["choices"]:
-            content = result["choices"][0].get("message", {}).get("content", "")
+            msg = result["choices"][0].get("message", {})
+            content = msg.get("content", "") or ""
+            if not content:
+                # 推理模型 reasoning_content 过长耗尽 max_tokens 时 content 为空 → 明确透出原因
+                reasoning = msg.get("reasoning_content") or ""
+                reason = result["choices"][0].get("finish_reason", "")
+                if reasoning or reason == "length":
+                    return {"success": False, "error": "模型推理输出过长，max_tokens 不足（推理已占用全部额度，正文为空）；请调大 max_tokens 或缩短输入"}
+                return {"success": False, "error": "模型返回空内容"}
             return {"success": True, "content": content}
         if "error" in result:
             err = result["error"]

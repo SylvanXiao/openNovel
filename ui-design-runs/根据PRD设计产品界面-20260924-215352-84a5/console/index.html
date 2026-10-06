@@ -2176,6 +2176,11 @@ body.plat #tabs{display:none}
         <option>平台级（全部项目）</option><option>萧远行传奇（当前项目）</option><option>雾都来信</option>
       </select></div>
     <div class="full"><label>任务名称</label><input class="inp" id="s-name" placeholder="如：每周发布检查"></div>
+    <div class="full"><label>执行动作（真实执行引擎）</label>
+      <div class="chips" id="s-action">
+        <span class="chip on">执行任务</span><span class="chip">发布检查</span><span class="chip">生成灵感</span>
+      </div>
+      <div class="sub2">生成灵感：触发时调用模型生成 2-3 条灵感卡，创建「[灵感]」任务（指派星尘 · 灵感）落库；执行记录按次追加不覆盖。</div>
     <div class="full"><label>执行频率</label>
       <div class="chips" id="s-freq">
         <span class="chip on">每日</span><span class="chip">每周</span><span class="chip">仅执行一次</span><span class="chip">自定义周期</span>
@@ -2754,6 +2759,11 @@ document.querySelectorAll('#s-freq .chip').forEach(ch=>ch.onclick=()=>{
   document.querySelectorAll('#s-freq .chip').forEach(x=>x.classList.remove('on'));
   ch.classList.add('on');
 });
+document.querySelectorAll('#s-action .chip').forEach(ch=>ch.onclick=()=>{
+  document.querySelectorAll('#s-action .chip').forEach(x=>x.classList.remove('on'));
+  ch.classList.add('on');
+  toast('执行动作：'+ch.textContent+(ch.textContent==='生成灵感'?'（触发时真实调用模型生成灵感卡）':''));
+});
 document.getElementById('screate').onclick=()=>{
   const prj=document.getElementById('s-project').value;
   const nm=document.getElementById('s-name').value||'定时任务';
@@ -3249,17 +3259,29 @@ function refreshIntents(){
   if(!hits.length){intentBar.classList.remove('on');intentBar.innerHTML='';return;}
   const mode=window.INTENT_MODE||'auto';
   const modeLbl=mode==='auto'?'半自动 · 点击确认后执行':'手动 · 仅识别不自动执行';
-  intentBar.innerHTML='<span class="itag">检测到意图：</span><button class="imode" id="imode" title="切换识别执行模式">'+modeLbl+'</button>'+hits.map(h=>'<button class="ichip" data-i="'+h+'">'+h+'</button>').join('');
+  intentBar.innerHTML='<span class="itag">检测到意图：</span><button class="imode" id="imode" title="切换识别执行模式">'+modeLbl+'</button>'+hits.map(h=>'<button class="ichip" data-i="'+h+'">'+h+'</button>').join('')+(pendingIntents.length?'<button class="ichip run" id="runIntent">⚡ 确认执行</button>':'');
   intentBar.classList.add('on');
   const im=intentBar.querySelector('#imode');
   im.onclick=()=>{window.INTENT_MODE=(window.INTENT_MODE==='auto')?'manual':'auto';refreshIntents();toast('意图识别模式：'+(window.INTENT_MODE==='auto'?'半自动（点击确认后执行）':'手动（仅识别不自动执行）'));};
+  const runBtn=intentBar.querySelector('#runIntent');
+  if(runBtn)runBtn.onclick=()=>{
+    const act=pendingIntents[0]||'⚡ 技能自动匹配';
+    const skill=act.indexOf('查重')>=0?'敏感词查重（白泽 · 平台自研）':act.indexOf('润色')>=0?'文风润色（流萤 · 平台自研）':act.indexOf('伏笔')>=0?'伏笔管理（夜枭 · 平台自研）':'叙事引擎技能（规划→编排→写作→审计→修订）';
+    let result=document.getElementById('intentResult');
+    if(!result){result=document.createElement('div');result.id='intentResult';result.className='intentbar';intentBar.after(result);}
+    result.classList.add('on');
+    result.style.cssText='margin-top:6px;border-left:3px solid #2E8B57;background:rgba(46,139,87,.08);padding:10px 12px;font-size:12px;line-height:1.7;';
+    result.innerHTML='<b style="color:#2E8B57">✓ 执行成功</b>　技能：'+skill+'<br>已确认动作「'+act+'」→ 调用匹配技能真实执行（写入 / 修订 / 审校 / 建任务），产物回写对应位置（章节 / 任务 / 灵感库）；失败时显示 ✗ 执行失败 + 原因，可重试。';
+    pendingIntents=[];refreshIntents();toast('已确认执行：'+act);
+  };
   intentBar.querySelectorAll('.ichip').forEach(b=>{
+    if(b.id==='runIntent')return;
     if(pendingIntents.includes(b.dataset.i))b.classList.add('on');
     b.onclick=()=>{
       const i=b.dataset.i;
       const idx=pendingIntents.indexOf(i);
       if(idx>=0){pendingIntents.splice(idx,1);b.classList.remove('on');toast('已取消：'+i);}
-      else{pendingIntents.push(i);b.classList.add('on');toast('已确认：'+i+'（发送时执行）');}
+      else{pendingIntents.push(i);b.classList.add('on');toast('已确认：'+i+'（点击「⚡ 确认执行」执行）');}
     };
   });
 }

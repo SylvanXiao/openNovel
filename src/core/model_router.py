@@ -397,6 +397,7 @@ class ModelRouter:
         exclude_models = []
         original_model = preferred_model
         attempts = 0
+        last_error = ""
         
         while attempts < self.max_fallback_attempts:
             attempts += 1
@@ -438,13 +439,15 @@ class ModelRouter:
             # 失败，准备故障转移
             exclude_models.append(model_name)
             preferred_model = None  # 清除首选，让路由选择下一个
+            last_error = result.get("error") or last_error
             
             if not self.enable_fallback:
                 break
         
+        detail = f"（最近失败：{last_error}）" if last_error else ""
         return ModelCallResult(
             success=False,
-            error=f"所有模型尝试失败，已尝试: {exclude_models}",
+            error=f"所有模型尝试失败，已尝试: {exclude_models}{detail}",
             original_model=original_model or ""
         )
     

@@ -164,27 +164,78 @@ NS_RUNS = "schedule_runs"
 
 async def execute_action(schedule_id: str, data: dict) -> dict:
     """到期动作真实执行（不依赖 HTTP 路由，直接经 platform_store 落库）：
-    - 执行任务：按定时任务动作创建任务（action 作为 brief，标题=任务标题，指派伙伴）
+    - 执行任务：按定时任务动作创建任务，并按 phase 真实调用模型产出（v1.40）：
+        章节 → 生成整章正文写入章节文件（已存在先备份版本记录可回滚）
+        大纲 / 设定 / 人物 / 审校 → 生成对应内容附到任务 outputs（不落盘）
     - 发布检查：记录检查动作（schedule_runs）
     - 生成灵感：真实调用模型生成灵感内容并创建灵感任务（v1.39）
-    返回执行摘要。执行引擎后续接 workflow_engine / agents 分派。
+    返回执行摘要。
     """
     action = data.get("action", "执行任务")
     result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.utcnow().isoformat()}
     if action == "执行任务":
         import uuid
         from src.core.workflow_engine import WorkflowEngine, Phase
+        from src.api.routers.generation import _project_chapter_path, _backup_version, _project_meta, _llm
+        from src.api.deps import project_manager
         tid = f"T{uuid.uuid4().hex[:4].upper()}"
         now = datetime.utcnow().isoformat()
         # 阶段映射：任务 phase → 工作流阶段（调度触发即进入执行流）
         _PHASE_MAP = {"章节": Phase.WRITING, "大纲": Phase.OUTLINE, "设定": Phase.CHARACTER_DESIGN,
                       "审校": Phase.REVIEW, "人物": Phase.CHARACTER_DESIGN, "复盘": Phase.INIT}
-        phase_cfg = WorkflowEngine.PHASE_CONFIGS.get(_PHASE_MAP.get(data.get("phase", "章节"), Phase.WRITING))
+        phase = data.get("phase", "章节")
+        phase_cfg = WorkflowEngine.PHASE_CONFIGS.get(_PHASE_MAP.get(phase, Phase.WRITING))
+        pid = data.get("project_id")
+        outputs: list = []
+        detail: dict = {}
+        try:
+            if phase == "章节" and pid:
+                # 自动定位下一章：取项目最大卷 / 最大章 → +1；空项目从 卷1-第001章 开始
+                vol, ch = 1, 1
+                proj_dir = os.path.join(project_manager.projects_root, pid)
+                ch_dir = os.path.join(proj_dir, "章节")
+                if os.path.isdir(ch_dir):
+                    vols = [int(v[1:]) for v in os.listdir(ch_dir) if v.startswith("卷") and os.path.isdir(os.path.join(ch_dir, v))]
+                    if vols:
+                        vol = max(vols)
+                        chs = [int(f[1:4]) for f in os.listdir(os.path.join(ch_dir, f"卷{vol}")) if f.endswith(".md")]
+                        ch = (max(chs) + 1) if chs else 1
+                meta = _project_meta(pid)
+                prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {vol} 卷第 {ch} 章的正文。
+设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。
+要求：约 800 字，情节推进自然，保留悬念；只输出正文，不要标题与解释。"""
+                content = (await _llm(prompt, task_type="chapter_write", max_tokens=1400)).strip()
+                if content:
+                    ch_path = _project_chapter_path(pid, vol, ch)
+                    if os.path.exists(ch_path):
+                        with open(ch_path, "r", encoding="utf-8") as f:
+                            _backup_version(pid, vol, ch, f.read())
+                    os.makedirs(os.path.dirname(ch_path), exist_ok=True)
+                    with open(ch_path, "w", encoding="utf-8") as f:
+                        f.write(content)
+                    outputs.append(f"已真实生成第 {vol} 卷第 {ch} 章（约 {len(content)} 字）并写入章节文件（存在则旧版已备份）")
+                    detail.update({"chapter_ref": f"卷{vol}-第{ch}章", "preview": content[:160]})
+                else:
+                    outputs.append("模型未返回内容（请检查模型配置），任务仅落库")
+            else:
+                # 大纲 / 设定 / 人物 / 审校：真实生成内容附任务 outputs（暂不落盘，等待设定库落盘链路）
+                meta = _project_meta(pid) if pid else {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴"}
+                prompt_map = {
+                    "大纲": f"你是大纲策划「墨渊」。为《{meta['name'] or '未命名'}》（主角 {meta['protagonist']} / 女主 {meta['heroine']}）生成三卷式大纲：卷名、主线、关键事件、结尾钩子。",
+                    "设定": f"你是设定师「墨渊」。为《{meta['name'] or '未命名'}》构建世界观设定卡：力量体系 / 势力版图 / 核心规则，每条一行。",
+                    "人物": f"你是角色设计师「墨渊」。为《{meta['name'] or '未命名'}》设计主角团角色卡：姓名 / 定位 / 动机 / 弧光，每条一人。",
+                    "审校": "你是审校「拾光」。输出 3-5 条章节审校意见（问题｜建议），聚焦逻辑 / 一致性 / 文笔。",
+                }
+                content = (await _llm(prompt_map.get(phase, prompt_map["大纲"]), task_type="chapter_write", max_tokens=1400)).strip()
+                outputs.append(f"已按阶段「{phase_cfg.name}」生成内容（{len(content) or 0} 字，暂附任务产物，待设定库落盘链路接入）")
+                detail.update({"preview": content[:160]})
+        except Exception as e:  # noqa: BLE001
+            outputs.append(f"真实产出失败：{str(e)}；任务仍落库")
         task = {
             "id": tid,
-            "project_id": data.get("project_id"),
+            "project_id": pid,
             "title": f"[定时] {data.get('title', '')}",
-            "phase": data.get("phase", "章节"),
+            "phase": phase,
             "status": "进行中",
             "brief": f"定时触发：{action}（schedule {schedule_id}）· 执行阶段：{phase_cfg.name}",
             "assign_type": "伙伴",
@@ -193,11 +244,11 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
             "model": "自动调度", "tier": "均衡",
             "created_at": now, "updated_at": now, "due_at": None,
             "schedule_id": schedule_id,
-            "outputs": [f"执行阶段：{phase_cfg.name}｜主导：{phase_cfg.leader}｜协作：{('、'.join(phase_cfg.collaborators)) or '无'}｜目标产出：{('、'.join(phase_cfg.outputs))}｜调度触发，任务已进入执行流（产出由工作台/生成端点继续）"],
+            "outputs": outputs or [f"执行阶段：{phase_cfg.name}｜主导：{phase_cfg.leader}｜协作：{('、'.join(phase_cfg.collaborators)) or '无'}｜目标产出：{('、'.join(phase_cfg.outputs))}"],
         }
         platform_store.put("tasks", tid, task)
-        result.update({"created_task": tid, "project_id": data.get("project_id"),
-                       "phase": phase_cfg.name, "leader": phase_cfg.leader})
+        result.update({"created_task": tid, "project_id": pid,
+                       "phase": phase_cfg.name, "leader": phase_cfg.leader, **detail})
     elif action == "发布检查":
         result.update({"note": "发布检查动作已触发（检查最近章节状态），详见 schedule_runs"})
     elif action == "生成灵感":

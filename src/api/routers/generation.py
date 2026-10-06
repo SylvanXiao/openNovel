@@ -1096,6 +1096,11 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
 - 如果用户想检查或查询数据，action为"check"
 - 如果用户想重命名章节标题，action为"rename_title"
 - 如果用户想重新生成所有标题，action为"regenerate_titles"
+- 如果用户想查设定、查世界观/角色信息（"查一下设定"、"世界观里怎么写的"等），action为"query_setting"（插件/MCP：设定库查询）
+- 如果用户想找灵感、翻灵感库（"找找灵感"、"查灵感卡"等），action为"idea_search"（插件/MCP：灵感宝库）
+- 如果用户想知道字数/进度/连载节奏（"写了多少字"、"进度如何"等），action为"chapter_stats"（插件/MCP：章节统计）
+- 如果用户想发布章节/上架到平台（"发布这章"、"上架"等），action为"publish"（插件/MCP：平台发布助手）
+- 如果用户想要创作灵感（"给点灵感"、"想个点子"等），action为"generate_idea"（技能：灵感策划）
 - 如果用户说"下一步"、"继续"、"进入下一阶段"等，表示纯流程转换，action为"navigate"
 - 如果是普通对话、提问、闲聊，action为"chat"
 
@@ -1126,52 +1131,64 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
         
         config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "config", "agent-config.json")
         router = ModelRouter(config_path=config_path)
+
+        # v1.40 识别稳定性兜底：模型偶发解析失败（回退 chat）时重试一次
+        last_err: Optional[str] = None
+        for attempt in (0, 1):
+            _prompt = prompt if attempt == 0 else prompt + "\n（上次未能准确识别，请严格按上述 action 列表输出 JSON，不要返回 chat 以外的兜底）"
+            result = await router.call(
+                prompt=_prompt,
+                task_type="intent_parse",
+                max_tokens=500,
+                preferred_model="deepseek/deepseek-flash"
+            )
+            if result.success:
+                # json 已在文件顶部导入
+                json_match = re.search(r'\{[\s\S]*\}', result.content)
+                if json_match:
+                    try:
+                        intent_data = json.loads(json_match.group())
+                        action = intent_data.get("action", "chat")
+                        # 只有明确非 chat（或高置信度）才接受，避免偶发失败直接吞掉
+                        if action != "chat" or float(intent_data.get("confidence", 0.3) or 0.3) >= 0.6:
+                            params = intent_data.get("params", {})
+                            reply = intent_data.get("reply", "好的，我来处理您的请求。")
+                            confidence = intent_data.get("confidence", 0.5)
+
+                            # 智能参数补充
+                            if action in ["write", "modify", "review", "revise"]:
+                                if "volume" not in params:
+                                    params["volume"] = 1
+                                if "chapter" not in params:
+                                    if action == "review":
+                                        params["review_all"] = True
+                                    else:
+                                        params["chapter"] = 1
+
+                            return {
+                                "success": True,
+                                "intent": action,
+                                "action": action,
+                                "params": params,
+                                "reply": reply,
+                                "confidence": confidence
+                            }
+                    except json.JSONDecodeError:
+                        pass
+            else:
+                last_err = result.error if hasattr(result, "error") else None
         
-        result = await router.call(
-            prompt=prompt,
-            task_type="intent_parse",
-            max_tokens=500,
-            preferred_model="deepseek/deepseek-flash"
-        )
-        
-        if result.success:
-            import re
-            # json 已在文件顶部导入
-            
-            # 尝试提取JSON
-            json_match = re.search(r'\{[\s\S]*\}', result.content)
-            if json_match:
-                try:
-                    intent_data = json.loads(json_match.group())
-                    
-                    # 验证必要字段
-                    action = intent_data.get("action", "chat")
-                    params = intent_data.get("params", {})
-                    reply = intent_data.get("reply", "好的，我来处理您的请求。")
-                    confidence = intent_data.get("confidence", 0.5)
-                    
-                    # 智能参数补充
-                    if action in ["write", "modify", "review", "revise"]:
-                        if "volume" not in params:
-                            params["volume"] = 1
-                        if "chapter" not in params:
-                            if action == "review":
-                                params["review_all"] = True
-                            else:
-                                params["chapter"] = 1
-                    
-                    return {
-                        "success": True,
-                        "intent": action,
-                        "action": action,
-                        "params": params,
-                        "reply": reply,
-                        "confidence": confidence
-                    }
-                except json.JSONDecodeError:
-                    pass
-        
-        # 解析失败，返回chat意图
+        # 解析失败（重试后仍 chat / 低置信度 / 模型不可用），返回chat意图并透出原因
+        if last_err:
+            return {
+                "success": True,
+                "intent": "chat",
+                "action": "chat",
+                "params": {},
+                "reply": f"模型服务暂不可用：{last_err[:160]}",
+                "confidence": 0.3,
+                "model_error": last_err[:300],
+            }
         return {
             "success": True,
             "intent": "chat",
@@ -1357,7 +1374,37 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 "task_id": tid,
             }
 
-        # chat / check / 其他：回执
+        # chat / check / 其他：先查能力注册表（插件 / MCP，v1.40 确认边界）
+        from src.core.capability_registry import policy_for
+        pol = policy_for(action)
+        cap = pol.get("capability")
+        if cap is not None:
+            policy = pol["policy"]
+            name, side = cap["name"], cap["side_effect"]
+            if policy == "auto":
+                # L0 只读能力：自动执行（不要求确认）
+                return {
+                    "success": True, "action": action, "skill_used": skill_used,
+                    "capability": name, "policy": "auto", "requires_confirmation": False,
+                    "result_text": f"已自动调用能力「{name}」（{cap['kind']} · 只读）：{cap['desc']}",
+                    "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：仅读取，不产生写入",
+                }
+            if policy == "block":
+                # L3 高风险能力：默认拒绝
+                return {
+                    "success": False, "action": action, "skill_used": skill_used,
+                    "capability": name, "policy": "block", "requires_confirmation": True,
+                    "result_text": f"已拒绝调用「{name}」：高风险操作（{cap['desc']}），默认不允许执行",
+                    "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}，需强确认或联系管理员",
+                }
+            # L2 外部副作用（或未知能力保守处理）：必须逐次确认，返回预览
+            return {
+                "success": True, "action": action, "skill_used": skill_used,
+                "capability": name, "policy": "confirm", "requires_confirmation": True,
+                "result_text": f"该操作将调用能力「{name}」（{cap['kind']}）并产生外部影响，需你确认后执行",
+                "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}（对外可见 / 写入外部系统）",
+            }
+        # 未注册的纯回执（chat 等）
         return {"success": True, "action": action, "skill_used": skill_used, "result_text": reply or "已理解，无需额外动作"}
     except Exception as e:
         return {"success": False, "action": action, "result_text": f"执行失败：{str(e)}", "skill_used": skill_used}

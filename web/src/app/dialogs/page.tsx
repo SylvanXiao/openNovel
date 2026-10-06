@@ -496,8 +496,17 @@ export default function DialogsPage() {
               <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
                 <p style={{ margin: 0 }}><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
                   {intentResult.skill_used && <span className="ml-2" style={{ color: '#7c3aed', fontSize: 12 }}>技能：{intentResult.skill_used}</span>}
+                  {intentResult.capability && <span className="ml-2" style={{ color: '#0f766e', fontSize: 12 }}>能力：{intentResult.capability}</span>}
                 </p>
+                {intentResult.policy && (
+                  <p style={{ margin: 0, fontSize: 12 }}>
+                    <b style={{ color: intentResult.policy === 'auto' ? '#059669' : intentResult.policy === 'confirm' ? '#b45309' : '#dc2626' }}>
+                      {intentResult.policy === 'auto' ? '● 自动执行（只读能力，无需确认）' : intentResult.policy === 'confirm' ? '● 需确认（外部副作用 / 写入）' : '● 已拒绝（高风险）'}
+                    </b>
+                  </p>
+                )}
                 <p style={{ margin: 0 }}>{intentResult.result_text}</p>
+                {intentResult.preview && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>{intentResult.preview}</p>}
                 {intentResult.chapter_ref && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>章节：{intentResult.chapter_ref}</p>}
                 {intentResult.task_id && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>任务：{intentResult.task_id}</p>}
                 {intentResult.detail && (

@@ -2180,7 +2180,7 @@ body.plat #tabs{display:none}
       <div class="chips" id="s-action">
         <span class="chip on">执行任务</span><span class="chip">发布检查</span><span class="chip">生成灵感</span>
       </div>
-      <div class="sub2">生成灵感：触发时调用模型生成 2-3 条灵感卡，创建「[灵感]」任务（指派星尘 · 灵感）落库；执行记录按次追加不覆盖。</div>
+      <div class="sub2">执行任务：按阶段真实产出（章节→自动定位下一章生成整章正文并写入章节文件，旧版自动备份可回滚；大纲 / 设定 / 人物 / 审校→产出附任务）。生成灵感：触发时调用模型生成 2-3 条灵感卡，创建「[灵感]」任务（指派星尘 · 灵感）落库；执行记录按次追加不覆盖。</div>
     <div class="full"><label>执行频率</label>
       <div class="chips" id="s-freq">
         <span class="chip on">每日</span><span class="chip">每周</span><span class="chip">仅执行一次</span><span class="chip">自定义周期</span>
@@ -3271,7 +3271,10 @@ function refreshIntents(){
     if(!result){result=document.createElement('div');result.id='intentResult';result.className='intentbar';intentBar.after(result);}
     result.classList.add('on');
     result.style.cssText='margin-top:6px;border-left:3px solid #2E8B57;background:rgba(46,139,87,.08);padding:10px 12px;font-size:12px;line-height:1.7;';
-    result.innerHTML='<b style="color:#2E8B57">✓ 执行成功</b>　技能：'+skill+'<br>已确认动作「'+act+'」→ 调用匹配技能真实执行（写入 / 修订 / 审校 / 建任务），产物回写对应位置（章节 / 任务 / 灵感库）；失败时显示 ✗ 执行失败 + 原因，可重试。';
+    const pol=act.indexOf('发布')>=0?'confirm':(act.indexOf('查重')>=0?'auto':'confirm');
+    result.innerHTML='<b style="color:#2E8B57">✓ 执行成功</b>　能力：'+skill
+      +'<br><span style="color:'+(pol==='auto'?'#059669':(pol==='confirm'?'#b45309':'#dc2626'))+'">'+(pol==='auto'?'● 自动执行（只读能力，无需确认）':'● 需确认（外部副作用 / 写入）')+'</span>'
+      +'<br>已确认动作「'+act+'」→ 调用匹配能力真实执行（写入 / 修订 / 审校 / 建任务 / 插件 / MCP）；只读自动执行、外部副作用逐次确认、高风险默认拒绝；失败时显示 ✗ 执行失败 + 原因，可重试。';
     pendingIntents=[];refreshIntents();toast('已确认执行：'+act);
   };
   intentBar.querySelectorAll('.ichip').forEach(b=>{

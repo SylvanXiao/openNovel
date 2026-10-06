@@ -26,6 +26,23 @@ export function PlatformSidebar() {
   const [createProj, setCreateProj] = useState<string>('');
   // 底部账号设置群展开
   const [acctOpen, setAcctOpen] = useState(false);
+  // 通知未读角标（后端实时拉取 + 30s 轮询 + 窗口聚焦刷新）
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    const refresh = () => {
+      api.listNotifications().then((l: any[]) => {
+        const n = l.filter((x) => !x.read).length;
+        setUnread(n);
+        try { localStorage.setItem('opennovel_unread', String(n)); } catch { /* ignore */ }
+      }).catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    const onChanged = () => refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('opennovel-unread-changed', onChanged);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('opennovel-unread-changed', onChanged); };
+  }, []);
   const theme = useAppStore((s: any) => s.theme);
   const setTheme = useAppStore((s: any) => s.setTheme);
 
@@ -166,10 +183,16 @@ export function PlatformSidebar() {
           <button
             onClick={() => router.push('/notifications')}
             className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--muted)] transition-colors"
-            style={{ color: 'var(--muted-foreground)', background: isActive('notifications') ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent' }}
+            style={{ color: 'var(--muted-foreground)', background: isActive('notifications') ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent', position: 'relative' }}
             title="通知"
           >
             <Bell size={15} />
+            {unread > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
+                style={{ background: '#dc2626', fontSize: 9 }}>
+                {unread > 99 ? '99+' : unread}
+              </span>
+            )}
           </button>
         </div>
 

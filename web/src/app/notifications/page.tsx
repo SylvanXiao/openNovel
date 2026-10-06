@@ -63,14 +63,17 @@ export default function NotificationsPage() {
   const markAll = async () => {
     await api.readAllNotifications();
     load();
+    try { window.dispatchEvent(new Event('opennovel-unread-changed')); } catch { /* ignore */ }
   };
   const markRead = async (id: string) => {
     await api.readNotification(id);
     setItems((l) => l.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    try { window.dispatchEvent(new Event('opennovel-unread-changed')); } catch { /* ignore */ }
   };
   const remove = async (id: string) => {
     await api.deleteNotification(id);
     setItems((l) => l.filter((n) => n.id !== id));
+    try { window.dispatchEvent(new Event('opennovel-unread-changed')); } catch { /* ignore */ }
   };
 
   useEffect(() => {

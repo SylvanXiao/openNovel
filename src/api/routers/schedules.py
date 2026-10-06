@@ -8,6 +8,7 @@
 """
 import asyncio
 import logging
+import os
 import threading
 import uuid
 from datetime import datetime, timedelta
@@ -145,7 +146,7 @@ async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
     data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
     data["updated_at"] = datetime.utcnow().isoformat()
     platform_store.put(NS, schedule_id, data)
-    exec_result = execute_action(schedule_id, data)
+    exec_result = await execute_action(schedule_id, data)
     return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）", "result": exec_result}
 
 
@@ -161,10 +162,11 @@ async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
 NS_RUNS = "schedule_runs"
 
 
-def execute_action(schedule_id: str, data: dict) -> dict:
+async def execute_action(schedule_id: str, data: dict) -> dict:
     """到期动作真实执行（不依赖 HTTP 路由，直接经 platform_store 落库）：
     - 执行任务：按定时任务动作创建任务（action 作为 brief，标题=任务标题，指派伙伴）
     - 发布检查：记录检查动作（schedule_runs）
+    - 生成灵感：真实调用模型生成灵感内容并创建灵感任务（v1.39）
     返回执行摘要。执行引擎后续接 workflow_engine / agents 分派。
     """
     action = data.get("action", "执行任务")
@@ -198,8 +200,53 @@ def execute_action(schedule_id: str, data: dict) -> dict:
                        "phase": phase_cfg.name, "leader": phase_cfg.leader})
     elif action == "发布检查":
         result.update({"note": "发布检查动作已触发（检查最近章节状态），详见 schedule_runs"})
-    platform_store.put(NS_RUNS, schedule_id, result)
+    elif action == "生成灵感":
+        # 真实调用模型生成灵感卡，落为灵感任务（v1.39；execute_action 为 async，可直接 await）
+        content = await _generate_idea(data)
+        import uuid
+        tid = f"T{uuid.uuid4().hex[:4].upper()}"
+        now = datetime.utcnow().isoformat()
+        task = {
+            "id": tid, "project_id": data.get("project_id"),
+            "title": f"[灵感] {data.get('title', '定时灵感')}", "phase": "灵感",
+            "status": "进行中", "brief": f"定时触发：生成灵感（schedule {schedule_id}）",
+            "assign_type": "伙伴", "assign_to": data.get("partner", "星尘"),
+            "assign_to_display": data.get("partner", "星尘 · 灵感"),
+            "model": "自动调度", "tier": "均衡",
+            "created_at": now, "updated_at": now, "due_at": None,
+            "schedule_id": schedule_id,
+            "outputs": [content[:500] if content else "（模型未返回内容，请检查模型配置）"],
+        }
+        platform_store.put("tasks", tid, task)
+        result.update({"created_task": tid, "idea": (content[:120] + "…" if len(content or "") > 120 else content or "（空）")})
+    # 执行记录防覆盖：key 带序号追加（v1.39）
+    import uuid
+    run_key = f"{schedule_id}#{uuid.uuid4().hex[:4]}"
+    platform_store.put(NS_RUNS, run_key, result)
     return result
+
+
+async def _generate_idea(data: dict) -> str:
+    """生成灵感：基于项目设定生成 2-3 条创作灵感（供作者选用）。"""
+    from src.core.model_router import ModelRouter
+    config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "config", "agent-config.json")
+    router = ModelRouter(config_path=config_path)
+    project_hint = ""
+    pid = data.get("project_id")
+    if pid:
+        from src.api.deps import project_manager
+        try:
+            project_manager.load_project(pid)
+            if project_manager.current_project:
+                project_hint = f"项目《{project_manager.current_project.name}》（{project_manager.current_project.genre} / {project_manager.current_project.style}）"
+        except Exception:  # noqa: BLE001
+            project_hint = ""
+    prompt = f"""你是灵感策划「星尘」。为小说平台生成创作灵感。{project_hint}
+主题方向：{data.get('title', '每日创作灵感')}
+请输出 2-3 条可用灵感，每条一行「灵感名｜一句话点子」，聚焦情节推进、人物冲突或世界观扩展。"""
+    result = await router.call(prompt=prompt, task_type="write_chapter", max_tokens=1500,
+                               preferred_model="deepseek/deepseek-flash")
+    return result.content if result.success else ""
 
 
 async def _tick() -> None:
@@ -216,7 +263,7 @@ async def _tick() -> None:
                     if data.get("freq") == ScheduleFreq.ONCE:
                         data["enabled"] = False   # 仅执行一次：触发后自动停用
                     platform_store.put(NS, sid, data)
-                    execute_action(sid, data)
+                    await execute_action(sid, data)
                     logger.info("定时任务触发：%s（%s）→ %s", data.get("title"), sid, data.get("action"))
         except Exception as e:  # noqa: BLE001
             logger.warning("scheduler tick error: %s", e)

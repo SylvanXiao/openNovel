@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square } from "lucide-react";
+import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -66,6 +66,17 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [ttsRole, setTtsRole] = useState<"narration" | "male" | "female">("narration");
+
+  // 版本对比 / 采纳（章节编辑面板内）
+  const [showVersionsPanel, setShowVersionsPanel] = useState(false);
+  const [versionsList, setVersionsList] = useState<Array<Record<string, unknown>>>([]);
+  const [vLoading, setVLoading] = useState(false);
+  const [vMsg, setVMsg] = useState<string | null>(null);
+  const [fromSel, setFromSel] = useState<string | null>(null);
+  const [toSel, setToSel] = useState<string | null>(null);
+  const [vDiff, setVDiff] = useState<Array<{ type: string; line: string }> | null>(null);
+  const [vDiffStats, setVDiffStats] = useState<any>(null);
+  const [vDiffLoading, setVDiffLoading] = useState(false);
 
   const {
     chapterContent,
@@ -393,6 +404,70 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
   const loading = chatLoading || reviewLoading;
 
+  // ============== 版本对比 / 采纳（章节编辑面板内） ==============
+  const openVersionsPanel = async () => {
+    if (!selectedChapter) return;
+    setVMsg(null); setVDiff(null); setFromSel(null); setToSel(null);
+    setShowVersionsPanel(true);
+    setVLoading(true);
+    try {
+      const r = await api.listVersions(projectId, selectedChapter.volume, selectedChapter.chapter);
+      setVersionsList((r.versions || []) as Array<Record<string, unknown>>);
+    } catch (e: any) {
+      setVMsg("版本列表读取失败：" + (e.message || e));
+    } finally {
+      setVLoading(false);
+    }
+  };
+
+  const compareInPanel = async () => {
+    if (!selectedChapter || !fromSel || !toSel) return;
+    setVDiffLoading(true); setVMsg(null);
+    try {
+      const r = await api.compareVersions(projectId, selectedChapter.volume, selectedChapter.chapter, fromSel, toSel);
+      const lines = (r.diff || []) as Array<{ type: string; line: string }>;
+      // 折叠超过 7 行的连续相同块
+      const shown: Array<{ type: string; line: string }> = [];
+      let i = 0;
+      while (i < lines.length) {
+        if (lines[i].type !== "same") { shown.push(lines[i]); i++; continue; }
+        let j = i;
+        while (j + 1 < lines.length && lines[j + 1].type === "same") j++;
+        const total = j - i + 1;
+        if (total > 7) {
+          for (let k = i; k < i + 3; k++) shown.push(lines[k]);
+          shown.push({ type: "same", line: `…（${total - 6} 行相同内容已折叠）` });
+          for (let k = j - 2; k <= j; k++) shown.push(lines[k]);
+        } else {
+          for (let k = i; k <= j; k++) shown.push(lines[k]);
+        }
+        i = j + 1;
+      }
+      setVDiff(shown);
+      setVDiffStats(r.stats || null);
+    } catch (e: any) {
+      setVMsg("对比失败：" + (e.message || e));
+    } finally {
+      setVDiffLoading(false);
+    }
+  };
+
+  const adoptVersion = async (vid: string) => {
+    if (!selectedChapter) return;
+    if (!confirm(`确认采纳版本 ${vid}？将把该版本内容写回 卷${selectedChapter.volume} 第${selectedChapter.chapter}章，当前正文会先自动备份。`)) return;
+    try {
+      const r = await api.restoreVersion(projectId, selectedChapter.volume, selectedChapter.chapter, vid);
+      setVMsg((r as any).message || `已采纳版本 ${vid}`);
+      // 重载章节内容
+      await loadChapterContent(selectedChapter.volume, selectedChapter.chapter);
+      const list = await api.listVersions(projectId, selectedChapter.volume, selectedChapter.chapter);
+      setVersionsList((list.versions || []) as Array<Record<string, unknown>>);
+      setVDiff(null); setFromSel(null); setToSel(null);
+    } catch (e: any) {
+      setVMsg("采纳失败：" + (e.message || e));
+    }
+  };
+
   // 刷新后恢复上次选中的章节
   useEffect(() => {
     if (!projectId || chapters.length === 0) return;
@@ -546,6 +621,15 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <Sparkles size={14} />
               {reviewLoading ? "审核中..." : "AI审核"}
             </button>
+            <button
+              onClick={openVersionsPanel}
+              disabled={!selectedChapter}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
+              title="版本对比 · 采纳历史版本"
+            >
+              <GitCompareArrows size={14} />
+              版本
+            </button>
           </div>
         </div>
 
@@ -680,6 +764,109 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   <p className="text-sm text-center py-4" style={{ color: "var(--muted-foreground)" }}>点击「生成灵感」获取创作点子</p>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+        {showVersionsPanel && (
+          <div className="fixed inset-0 bg-black/50 z-40 flex items-center justify-center" onClick={() => setShowVersionsPanel(false)}>
+            <div
+              className="w-[760px] max-w-[92vw] max-h-[80vh] overflow-y-auto rounded-xl shadow-2xl p-5 border"
+              style={{ backgroundColor: "var(--card)", borderColor: "var(--border)" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <GitCompareArrows size={18} style={{ color: "var(--primary)" }} />
+                  <span className="font-semibold" style={{ color: "var(--foreground)" }}>
+                    版本对比 · {selectedChapter ? `卷${selectedChapter.volume} 第${selectedChapter.chapter}章` : ""}
+                  </span>
+                </div>
+                <button onClick={() => setShowVersionsPanel(false)} className="p-1 rounded hover:bg-[var(--muted)]" style={{ color: "var(--muted-foreground)" }}>✕</button>
+              </div>
+
+              {vMsg && (
+                <div className="text-sm mb-2 p-2 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800" style={{ color: "var(--foreground)" }}>
+                  {vMsg}
+                </div>
+              )}
+
+              {vLoading ? (
+                <p className="text-sm py-6 text-center" style={{ color: "var(--muted-foreground)" }}>版本加载中...</p>
+              ) : versionsList.length === 0 ? (
+                <p className="text-sm py-6 text-center" style={{ color: "var(--muted-foreground)" }}>
+                  暂无版本记录（写入章节 / 采纳版本时会自动备份）
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs mb-2" style={{ color: "var(--muted-foreground)" }}>
+                    选择两个版本（先点「基础」再点「对照」）后可对比；任一行可点击「采纳」把该版本写回正文（当前正文自动备份）
+                  </p>
+                  <div className="space-y-1.5 max-h-[220px] overflow-y-auto mb-3">
+                    {(versionsList as Array<Record<string, unknown>>).map((v: any) => (
+                      <div key={v.version_id} className="flex items-center gap-2 text-xs p-2 rounded-lg border"
+                        style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                        <span className="font-mono">{v.version_id}</span>
+                        <span style={{ color: "var(--muted-foreground)" }}>
+                          {v.word_count} 字{v.is_backup ? " · 备份" : ""} · {(v.created_at || "").toString().slice(0, 19).replace("T", " ")}
+                        </span>
+                        <div className="ml-auto flex gap-1">
+                          <button
+                            onClick={() => { setFromSel(v.version_id); setVDiff(null); }}
+                            className="px-2 py-0.5 rounded border text-[11px] hover:bg-[var(--muted)]"
+                            style={{ borderColor: fromSel === v.version_id ? "var(--primary)" : "var(--border)", color: fromSel === v.version_id ? "var(--primary)" : "var(--foreground)" }}
+                          >基础</button>
+                          <button
+                            onClick={() => { setToSel(v.version_id); setVDiff(null); }}
+                            className="px-2 py-0.5 rounded border text-[11px] hover:bg-[var(--muted)]"
+                            style={{ borderColor: toSel === v.version_id ? "#22c55e" : "var(--border)", color: toSel === v.version_id ? "#16a34a" : "var(--foreground)" }}
+                          >对照</button>
+                          <button
+                            onClick={() => adoptVersion(v.version_id)}
+                            className="px-2 py-0.5 rounded text-[11px] text-white hover:opacity-90"
+                            style={{ backgroundColor: "var(--primary)" }}
+                          >采纳</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2 mb-3">
+                    <button
+                      onClick={compareInPanel}
+                      disabled={!fromSel || !toSel || fromSel === toSel}
+                      className="px-3 py-1.5 text-sm rounded-lg text-white font-medium hover:opacity-90 disabled:opacity-40 flex items-center gap-1"
+                      style={{ backgroundColor: "var(--primary)" }}
+                    >
+                      {vDiffLoading ? "对比中..." : "对比版本"}
+                    </button>
+                    {vDiffStats && (
+                      <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
+                        <span style={{ color: "#16a34a" }}>+{vDiffStats.added} 新增</span>
+                        <span style={{ color: "#dc2626", marginLeft: 6 }}>−{vDiffStats.removed} 删除</span>
+                        <span style={{ marginLeft: 6 }}>{vDiffStats.same} 相同</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {vDiff && (
+                    <div className="rounded-lg border overflow-auto max-h-[300px] text-xs leading-relaxed"
+                      style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>
+                      {vDiff.map((d, i) => (
+                        <div key={i} className="px-3 py-0.5 whitespace-pre-wrap font-mono"
+                          style={{
+                            backgroundColor: d.type === "added" ? "rgba(34,197,94,0.12)" : d.type === "removed" ? "rgba(239,68,68,0.10)" : "transparent",
+                            color: d.type === "added" ? "#16a34a" : d.type === "removed" ? "#dc2626" : "var(--foreground)",
+                            borderLeft: d.type === "added" ? "3px solid #22c55e" : d.type === "removed" ? "3px solid #ef4444" : "3px solid transparent",
+                          }}
+                        >
+                          <span style={{ color: "var(--muted-foreground)", marginRight: 6, userSelect: "none" }}>{d.type === "added" ? "+" : d.type === "removed" ? "−" : " "}</span>
+                          {d.line || "␣"}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         )}

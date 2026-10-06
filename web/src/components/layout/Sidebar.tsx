@@ -16,6 +16,7 @@ import {
   Check,
   AlertCircle,
   Download,
+  GitCompareArrows,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { useAppStore, ChapterListItem } from '@/store';
@@ -508,6 +509,20 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
                   <AlertCircle size={12} /> 待建
                 </span>
               )}
+            </button>
+            <button
+              onClick={() => {
+                if (!currentProject?.project_id) return;
+                window.location.href = `/versions?project=${encodeURIComponent(currentProject.project_id)}`;
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
+              title="项目级版本概览与章节版本对比"
+            >
+              <GitCompareArrows size={16} />
+              <span>版本管理</span>
+              <span className="ml-auto text-xs text-[var(--muted-foreground)]">
+                {currentProject ? '对比' : '—'}
+              </span>
             </button>
           </div>
         </div>

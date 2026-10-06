@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
 import { Clock, Plus, Play, Trash2, RefreshCw, Package } from 'lucide-react';
+import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 
 type Schedule = {
   id: string;
@@ -35,6 +36,7 @@ const ACTIONS = ['执行任务', '发布检查', '生成灵感'];
 
 export default function SchedulesPage() {
   const [projectId, setProjectId] = useState('');
+  const [projectName, setProjectName] = useState('');
   const [list, setList] = useState<Schedule[]>([]);
   const [runs, setRuns] = useState<Record<string, Run[]>>({});
   const [loading, setLoading] = useState(false);
@@ -43,6 +45,22 @@ export default function SchedulesPage() {
 
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState({ project_id: '', title: '', freq: '每日' as string, action: '执行任务', partner: '自动调度', phase: '章节' });
+
+  // 项目内 Tab 跳转带 ?project=：自动预填并只显示本项目 + 平台级任务（不跳转平台页语义）
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get('project');
+    if (p) {
+      setProjectId(p);
+      setForm((f) => ({ ...f, project_id: p }));
+      api
+        .listProjects()
+        .then((r) => {
+          const hit = (r.projects || []).find((x) => x.project_id === p);
+          if (hit) setProjectName((hit as any).book_name || hit.name || '');
+        })
+        .catch(() => { /* ignore */ });
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,14 +135,22 @@ export default function SchedulesPage() {
   ].filter((g) => g.items.length > 0);
 
   return (
-    <main style={{ maxWidth: 1000, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div className="flex" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', minHeight: '100vh' }}>
+      <PlatformSidebar />
+      <main style={{ flex: 1, minWidth: 0, maxWidth: 1000, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif', width: '100%' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
         <Clock size={26} color="#6366f1" />
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>定时任务 · 平台级</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>平台级与项目级分组展示；执行记录（execute_action 产物）随卡回显；项目内只显示「本项目 + 平台级」</p>
+          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>
+            {projectId ? `定时任务 · 项目${projectName ? `《${projectName}》` : '内视图'}` : '定时任务 · 平台级'}
+          </h1>
+          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>
+            {projectId
+              ? '当前只显示「本项目 + 平台级」任务 · 新建默认归属本项目 · 不跳转平台页'
+              : '平台级与项目级分组展示；执行记录（execute_action 产物）随卡回显；项目内只显示「本项目 + 平台级」'}
+          </p>
         </div>
-        <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        <Link href={projectId ? `/workspace?project=${encodeURIComponent(projectId)}` : '/workspace'} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
       </header>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
@@ -212,6 +238,7 @@ export default function SchedulesPage() {
         </div>
       ))}
       {!loading && groups.length === 0 && <p style={{ color: '#999', fontSize: 13 }}>暂无定时任务（后端未启动或该视图无数据）</p>}
-    </main>
+      </main>
+    </div>
   );
 }

@@ -484,6 +484,16 @@ td .op:hover{color:var(--accent)}
 .mkt-body{flex:1;min-width:0;display:flex;flex-direction:column}
 .mkt-nvbar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .mkt-text{flex:1;padding:22px 34px;font-size:15px;line-height:2;color:var(--ink-1);max-height:480px;overflow:auto;white-space:pre-wrap}
+/* 阅读体验（v1.23 同步）：字号 / 背景三态 / 进度「读到」徽章 */
+.rd-tools{display:flex;align-items:center;gap:6px}
+.rd-bgs{display:flex;gap:4px;align-items:center;margin-left:4px}
+.rd-bgs i{width:18px;height:18px;border-radius:6px;cursor:pointer;border:1px solid var(--line);display:inline-block}
+.rd-bgs i[data-bg="white"]{background:#fff}
+.rd-bgs i[data-bg="paper"]{background:#f7f3e8}
+.rd-bgs i[data-bg="dark"]{background:#1f2a24}
+.rd-bgs i.on{outline:2px solid var(--accent);outline-offset:1px}
+.rd-badge{font-size:10px;background:var(--accent);color:#fff;padding:1px 7px;border-radius:999px;margin-left:6px}
+.nci.read{background:color-mix(in srgb,var(--accent) 8%,transparent)}
 
 .mkt-list{display:flex;flex-direction:column;gap:10px}
 .mkrow{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;background:var(--card)}
@@ -1397,7 +1407,7 @@ body.plat #tabs{display:none}
                 <div id="mkToc"></div>
               </aside>
               <section class="mkt-body">
-                <div class="mkt-nvbar"><button class="btn sm" id="mkPrev">← 上一章</button><span class="sp"></span><span id="mkChTitle" style="font-size:15px;font-family:var(--serif);color:var(--ink-1)">第 1 章 · 初入鸽巢站</span><span class="sp"></span><button class="btn sm" id="mkNext">下一章 →</button></div>
+                <div class="mkt-nvbar"><button class="btn sm" id="mkPrev">← 上一章</button><span class="sp"></span><span id="mkChTitle" style="font-size:15px;font-family:var(--serif);color:var(--ink-1)">第 1 章 · 初入鸽巢站</span><span class="sp"></span><span class="rd-tools"><button class="btn sm" id="mkAminus" title="减小字号">A−</button><button class="btn sm" id="mkAplus" title="增大字号">A+</button><span class="rd-bgs"><i id="rdBgWhite" title="白底" data-bg="white"></i><i id="rdBgPaper" title="纸色护眼" data-bg="paper"></i><i id="rdBgDark" title="墨绿夜读" data-bg="dark"></i></span></span><button class="btn sm" id="mkNext">下一章 →</button></div>
                 <div class="mkt-text" id="mkBody"></div>
               </section>
             </div>
@@ -2408,8 +2418,25 @@ function mkCh(bid,ci){const b=MKT[bid];if(!b.chs[ci])return;
   document.getElementById('mkNext').disabled=ci===b.chs.length-1;
   document.getElementById('mkPrev').onclick=()=>mkCh(bid,Math.max(0,ci-1));
   document.getElementById('mkNext').onclick=()=>mkCh(bid,Math.min(b.chs.length-1,ci+1));
+  try{localStorage.setItem('mk_read_'+bid,String(ci));}catch(e){}
 }
-document.querySelectorAll('.mkcard').forEach(c=>c.addEventListener('click',()=>mktOpen(c.dataset.bk)));
+/* 阅读体验：字号 A−/A+ + 背景三态（白 / 纸色护眼 / 墨绿夜读）+ 进度记忆（目录「读到」徽章，对齐 v1.23） */
+let mkFont=17,mkBg='paper';
+const mkBodyEl=document.getElementById('mkBody'),mktText=document.getElementById('mkBody');
+function mkApply(){mkBodyEl.style.fontSize=mkFont+'px';mkBodyEl.style.lineHeight='1.95';
+  if(mkBg==='white'){mkBodyEl.style.background='#ffffff';mkBodyEl.style.color='#2d2d2d';}
+  else if(mkBg==='dark'){mkBodyEl.style.background='#1f2a24';mkBodyEl.style.color='#cfd8d0';}
+  else{mkBodyEl.style.background='#f7f3e8';mkBodyEl.style.color='#3d3328';}
+  mkBodyEl.style.padding='28px 32px';mkBodyEl.style.borderRadius='12px';}
+document.getElementById('mkAminus').onclick=()=>{mkFont=Math.max(13,mkFont-2);mkApply();};
+document.getElementById('mkAplus').onclick=()=>{mkFont=Math.min(22,mkFont+2);mkApply();};
+document.querySelectorAll('.rd-bgs i').forEach(i=>i.addEventListener('click',()=>{mkBg=i.dataset.bg;document.querySelectorAll('.rd-bgs i').forEach(x=>x.classList.remove('on'));i.classList.add('on');mkApply();}));
+/* 详情目录「读到」徽章：按进度记忆标记当前章 */
+function mkMarkRead(bid){const pos=localStorage.getItem('mk_read_'+bid);if(pos===null)return;
+  const item=document.querySelector('#mkToc .nci[data-ci="'+pos+'"]');if(!item)return;
+  if(!item.querySelector('.rd-badge')){const b=document.createElement('span');b.className='rd-badge';b.textContent='读到';item.appendChild(b);}
+  item.classList.add('read');}
+document.querySelectorAll('.mkcard').forEach(c=>c.addEventListener('click',()=>{mktOpen(c.dataset.bk);mkMarkRead(c.dataset.bk);}));
 document.getElementById('mktBack').addEventListener('click',()=>{mktBook.style.display='none';mktHome.style.display='flex';document.getElementById('mktCrumb').textContent='小说市场';});
 
 

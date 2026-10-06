@@ -694,7 +694,7 @@ class ApiClient {
 
   async chapterChat(
     projectId: string,
-    data: { chapter_id: string; message: string }
+    data: { chapter_id: string; message: string; model?: string }
   ): Promise<{ response?: string; annotations?: Array<{ id: string; type: string; start: number; end: number; content: string }>; error?: string }> {
     return this.request(`/projects/${projectId}/chapter-chat`, {
       method: 'POST',
@@ -775,7 +775,7 @@ class ApiClient {
    */
   async chapterChatStream(
     projectId: string,
-    data: { chapter_id: string; message: string },
+    data: { chapter_id: string; message: string; model?: string },
     handlers: {
       onDelta?: (delta: string, full: string) => void;
       onModel?: (model: string) => void;

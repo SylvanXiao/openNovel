@@ -137,6 +137,7 @@ class ChapterChatRequest(BaseModel):
     chapter_num: Optional[int] = None
     message: str
     context: Optional[str] = None
+    model: Optional[str] = None  # 显式指定模型；缺省用角色绑定模型
 
 @router.post("/projects/{project_id}/chapter-chat")
 async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
@@ -204,7 +205,13 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
 4. 如需参考其他内容，用【参考】标注"""
 
     try:
-        result = await agent.call_model(chat_prompt)
+        if request.model:
+            # 显式指定模型：保留角色注入，覆盖角色绑定模型
+            result = await model_manager.call_model(
+                request.model, agent._build_full_prompt(chat_prompt)
+            )
+        else:
+            result = await agent.call_model(chat_prompt)
         if not result:
             return {"success": False, "error": "AI 调用无返回结果，请检查模型配置"}
         content = result.get("response") or result.get("content") or ""
@@ -339,7 +346,14 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
 
         full_content = ""
         try:
-            async for event in agent.call_model_stream(chat_prompt, max_tokens=2048):
+            if request.model:
+                # 显式指定模型：保留角色注入，覆盖角色绑定模型
+                gen = model_manager.call_model_stream(
+                    request.model, agent._build_full_prompt(chat_prompt), max_tokens=2048
+                )
+            else:
+                gen = agent.call_model_stream(chat_prompt, max_tokens=2048)
+            async for event in gen:
                 event_type = event.get("type")
                 if event_type == "delta":
                     full_content += event.get("content", "")

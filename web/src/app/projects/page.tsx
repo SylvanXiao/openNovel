@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Loader2, Plus, BookOpen, FileText, Globe, ArrowRight, LogOut, Feather, PenLine } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { api, Project } from '@/lib/api';
 
 const statusLabels: Record<string, string> = {
@@ -84,7 +85,9 @@ export default function ProjectsPage() {
   };
 
   return (
-    <main className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
+    <main className="min-h-screen flex" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
+      <PlatformSidebar />
+      <div className="flex-1 flex flex-col min-w-0">
       {/* 顶部栏 */}
       <nav className="border-b backdrop-blur-sm sticky top-0 z-20" style={{ borderColor: 'var(--border)', backgroundColor: 'color-mix(in srgb, var(--card) 88%, transparent)' }}>
         <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
@@ -262,6 +265,7 @@ export default function ProjectsPage() {
             })}
           </div>
         )}
+      </div>
       </div>
     </main>
   );

@@ -22,11 +22,12 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { ChapterReadingModal } from '@/components/ChapterReading/ChapterReadingModal';
 import { motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { ModelSettings } from '@/components/layout/ModelSettings';
 import { MediaStudio } from '@/components/MediaStudio/MediaStudio';
 
 import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { api, Project } from '@/lib/api';
 
@@ -65,6 +66,7 @@ function friendlyChatError(raw: unknown): string {
 
 export default function WorkspacePage() {
   const router = useRouter();
+  const pathname = usePathname();
   const { 
     sidebarCollapsed,
     toggleSidebar,
@@ -3486,7 +3488,9 @@ export default function WorkspacePage() {
 
   return (
     <>
-    <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: 'var(--background)' }}>
+    <div className="h-screen flex overflow-hidden" style={{ backgroundColor: 'var(--background)' }}>
+      <PlatformSidebar />
+      <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
       <ActivityBar panel={workbenchPanel} onPanelChange={setWorkbenchPanel} />
       {workbenchPanel === 'chapters' ? (
@@ -3512,16 +3516,43 @@ export default function WorkspacePage() {
           className="h-14 border-b flex items-center justify-between px-4 shrink-0"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <button
               onClick={toggleSidebar}
               className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
             >
               {sidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
             </button>
-            <h1 className="font-semibold" style={{ color: 'var(--foreground)' }}>
-              工作台
-            </h1>
+
+            {/* 项目内 Tab 导航（新架构：工作台/任务/小说内容/对话/发布/定时任务） */}
+            <nav className="flex items-center gap-1 ml-1">
+              {[
+                { key: 'workbench', label: '工作台', href: `/workspace?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+                { key: 'tasks', label: '任务', href: `/tasks?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+                { key: 'content', label: '小说内容', href: `/workspace?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+                { key: 'dialogs', label: '对话', href: `/dialogs` },
+                { key: 'publish', label: '发布', href: `/market?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+                { key: 'schedules', label: '定时任务', href: `/schedules?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+              ].map((t) => {
+                const active = t.key === 'workbench' || t.key === 'content' || t.key === 'tasks' || t.key === 'dialogs' || t.key === 'publish' || t.key === 'schedules'
+                  ? (t.key === 'workbench' || t.key === 'content') ? pathname === '/workspace' : pathname.startsWith(`/${t.key === 'publish' ? 'market' : t.key}`)
+                  : false;
+                return (
+                  <Link
+                    key={t.key}
+                    href={t.href}
+                    className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                    style={{
+                      color: active ? 'var(--primary)' : 'var(--foreground)',
+                      background: active ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent',
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    {t.label}
+                  </Link>
+                );
+              })}
+            </nav>
             
             <div className="relative">
               <button
@@ -3796,6 +3827,7 @@ export default function WorkspacePage() {
         targetWords={Number(currentProject?.target_words) || 0}
         modelName={modelName}
       />
+      </div>
     </div>
 
         {readingChapter && currentProject && (() => {

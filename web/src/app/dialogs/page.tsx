@@ -56,8 +56,22 @@ export default function DialogsPage() {
   const [viewContent, setViewContent] = useState<string | null>(null);
   const [vMsg, setVMsg] = useState<string | null>(null);
 
+  // 模型切换（输入框内，参考豆包）
+  const [modelList, setModelList] = useState<string[]>([]);
+  const [selModel, setSelModel] = useState('自动调度');
+
   useEffect(() => {
     try { setKnown(JSON.parse(localStorage.getItem(LS_KEY) || '[]')); } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    api
+      .request('/models/config')
+      .then((r: any) => {
+        const list: string[] = (r?.available_models || []).filter(Boolean);
+        if (list.length) setModelList(list);
+      })
+      .catch(() => { /* 模型列表加载失败不阻塞 */ });
   }, []);
 
   useEffect(() => {
@@ -143,7 +157,7 @@ export default function DialogsPage() {
     try {
       await api.chapterChatStream(
         current.project_id,
-        { chapter_id: chapterId, message: msg },
+        { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel },
         {
           onDelta: (_d, acc) => {
             full = acc;
@@ -169,7 +183,7 @@ export default function DialogsPage() {
     } catch (e: any) {
       // 降级：非流式接口
       try {
-        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg });
+        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel });
         if (r.error) throw new Error(r.error);
         const resp = r.response || '';
         full = resp;
@@ -325,6 +339,14 @@ export default function DialogsPage() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                <select value={selModel} onChange={(e) => setSelModel(e.target.value)} disabled={streaming}
+                  title="模型切换：自动调度或指定模型"
+                  style={{ padding: '9px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13, background: '#fff', color: '#333', outline: 'none' }}>
+                  <option value="自动调度">⚙ 自动调度</option>
+                  {modelList.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
                 <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()}
                   placeholder="输入创作指令，如：写第3章开头，要有悬念…" disabled={streaming}
                   style={{ flex: 1, padding: '9px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />

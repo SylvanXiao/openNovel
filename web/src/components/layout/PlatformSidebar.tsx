@@ -1,0 +1,149 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  PlusCircle, MessageSquare, Clock, Puzzle, Store, FolderOpen,
+  Feather, Plus, BookOpen, Settings, ChevronDown,
+} from 'lucide-react';
+import { api, Project } from '@/lib/api';
+
+/**
+ * 平台级侧栏（新架构）：创作工具 / 小说市场 / 我的项目
+ * 参考豆包工作、TRAE Work 的结构：平台功能全局可及，项目级入口分组展示
+ */
+export function PlatformSidebar() {
+  const pathname = usePathname() || '';
+  const router = useRouter();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projOpen, setProjOpen] = useState(true);
+  const [user, setUser] = useState<string>('demo');
+
+  useEffect(() => {
+    try {
+      const u = localStorage.getItem('user');
+      if (u) setUser((JSON.parse(u) as any).username || 'demo');
+    } catch { /* ignore */ }
+    api
+      .listProjects()
+      .then((r) => setProjects(r.projects || []))
+      .catch(() => { /* 项目列表加载失败不阻塞 */ });
+  }, []);
+
+  const isActive = (key: string) => {
+    if (key === 'tasks') return pathname.startsWith('/tasks');
+    if (key === 'dialogs') return pathname.startsWith('/dialogs');
+    if (key === 'schedules') return pathname.startsWith('/schedules');
+    if (key === 'abilities') return pathname.startsWith('/abilities');
+    if (key === 'market') return pathname.startsWith('/market');
+    if (key === 'projects') return pathname.startsWith('/projects');
+    if (key === 'workspace') return pathname.startsWith('/workspace') || pathname.startsWith('/versions');
+    return false;
+  };
+
+  const item = (key: string, icon: React.ReactNode, label: string, href: string, right?: React.ReactNode) => (
+    <Link
+      href={href}
+      onClick={(e) => { e.preventDefault(); router.push(href); }}
+      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors"
+      style={{
+        color: 'var(--foreground)',
+        background: isActive(key) ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',
+        fontWeight: isActive(key) ? 600 : 400,
+      }}
+    >
+      <span style={{ color: isActive(key) ? 'var(--primary)' : 'var(--muted-foreground)' }}>{icon}</span>
+      <span className="truncate">{label}</span>
+      {right && <span className="ml-auto" style={{ color: 'var(--muted-foreground)', fontSize: 11 }}>{right}</span>}
+    </Link>
+  );
+
+  return (
+    <aside
+      className="hidden md:flex flex-col shrink-0 border-r"
+      style={{ width: 224, height: '100vh', borderColor: 'var(--border)', backgroundColor: 'color-mix(in srgb, var(--card) 70%, transparent)', backdropFilter: 'blur(8px)', position: 'sticky', top: 0 }}
+    >
+      {/* 品牌 */}
+      <div className="flex items-center gap-2.5 px-4 h-14 shrink-0">
+        <span className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
+          <Feather size={16} />
+        </span>
+        <Link href="/projects" onClick={(e) => { e.preventDefault(); router.push('/projects'); }} className="text-lg font-semibold tracking-wide" style={{ fontFamily: 'var(--font-serif)' }}>
+          OpenNovel
+        </Link>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2 pb-4">
+        {/* 创作工具 */}
+        <p className="px-3 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>创作工具</p>
+        <div className="space-y-0.5">
+          {item('tasks', <PlusCircle size={16} />, '新工作任务', '/tasks')}
+          {item('dialogs', <MessageSquare size={16} />, '新对话', '/dialogs')}
+          {item('schedules', <Clock size={16} />, '定时任务', '/schedules')}
+          {item('abilities', <Puzzle size={16} />, '能力', '/abilities')}
+        </div>
+
+        {/* 小说市场 */}
+        <p className="px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>社区</p>
+        <div className="space-y-0.5">
+          {item('market', <Store size={16} />, '小说市场', '/market')}
+        </div>
+
+        {/* 我的项目 */}
+        <p className="px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>我的项目</p>
+        <button
+          onClick={() => setProjOpen(!projOpen)}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--muted)] transition-colors"
+          style={{ color: 'var(--foreground)' }}
+        >
+          <FolderOpen size={16} style={{ color: 'var(--muted-foreground)' }} />
+          <span className="flex-1 text-left">项目列表</span>
+          <ChevronDown size={14} style={{ transform: projOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s', color: 'var(--muted-foreground)' }} />
+        </button>
+        {projOpen && (
+          <div className="space-y-0.5 mt-0.5">
+            {projects.map((p) => (
+              <Link
+                key={p.project_id}
+                href={`/workspace?project=${encodeURIComponent(p.project_id)}`}
+                onClick={(e) => { e.preventDefault(); router.push(`/workspace?project=${encodeURIComponent(p.project_id)}`); }}
+                className="w-full flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
+                style={{
+                  color: 'var(--foreground)',
+                  background: isActive('workspace') && (pathname.includes('project=') ? pathname.includes(p.project_id) : false) ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',
+                }}
+              >
+                <BookOpen size={13} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
+                <span className="truncate">{p.book_name || p.name || '未命名项目'}</span>
+                <span className="ml-auto text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                  {p.status === 'writing' ? '写作中' : (p.status || '')}
+                </span>
+              </Link>
+            ))}
+            <button
+              onClick={() => router.push('/projects')}
+              className="w-full flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-lg text-[13px] text-[var(--primary)] hover:bg-[var(--muted)] transition-colors"
+            >
+              <Plus size={13} /> 新建项目
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 底部：账号信息（点击展开设置群） */}
+      <div className="p-2 border-t shrink-0" style={{ borderColor: 'var(--border)' }}>
+        <button
+          onClick={() => router.push('/projects')}
+          className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--muted)] transition-colors"
+        >
+          <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>
+            {user.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="flex-1 text-left text-sm truncate">{user}</span>
+          <Settings size={15} style={{ color: 'var(--muted-foreground)' }} />
+        </button>
+      </div>
+    </aside>
+  );
+}

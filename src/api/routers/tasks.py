@@ -90,8 +90,11 @@ class TaskOut(BaseModel):
 
 # ── 存储：platform_store（namespace=tasks） ──
 NS_TASKS = "tasks"
-# 平台级伙伴库（PRD 22：partner 归属平台级）
-PARTNERS = {
+NS_PARTNERS = "partners"   # 平台级伙伴库（PRD 22：伙伴归属平台级，项目按需调用产生数据）
+NS_SQUADS = "squads"       # 平台级小队（成员从伙伴库选择）
+
+# 默认伙伴库（7 位，可新增；新增后并入持久化 store）
+DEFAULT_PARTNERS = {
     "青鸾": {"role": "主笔", "model": "DeepSeek-R1", "tier": "极致"},
     "墨渊": {"role": "设定", "model": "自动调度", "tier": "均衡"},
     "拾光": {"role": "审校", "model": "DeepSeek-V3", "tier": "快速"},
@@ -100,10 +103,32 @@ PARTNERS = {
     "白泽": {"role": "查重", "model": "GPT-4o", "tier": "均衡"},
     "星尘": {"role": "灵感", "model": "Gemini-2.5 Flash", "tier": "快速"},
 }
-# 小队（成员从伙伴库选择；组织架构配置后续补 PATCH 端点）
-SQUADS = {
-    "创作小队": {"captain": "青鸾", "members": list(PARTNERS.keys()), "org": ["策划·星尘", "设定·墨渊", "大纲·墨渊", "正文·青鸾", "审校·拾光", "发布"]},
+# 默认小队（成员从伙伴库选择；组织架构 org 可 PATCH 配置）
+DEFAULT_SQUADS = {
+    "创作小队": {"captain": "青鸾", "members": list(DEFAULT_PARTNERS.keys()), "org": ["策划·星尘", "设定·墨渊", "大纲·墨渊", "正文·青鸾", "审校·拾光", "发布"]},
 }
+
+
+def _partners() -> dict:
+    p = platform_store.get(NS_PARTNERS, "library", None)
+    merged = dict(DEFAULT_PARTNERS)
+    merged.update(p or {})
+    return merged
+
+
+def _squads() -> dict:
+    s = platform_store.get(NS_SQUADS, "library", None)
+    merged = dict(DEFAULT_SQUADS)
+    merged.update(s or {})
+    return merged
+
+
+def _save_partners(p: dict) -> None:
+    platform_store.put(NS_PARTNERS, "library", p)
+
+
+def _save_squads(s: dict) -> None:
+    platform_store.put(NS_SQUADS, "library", s)
 
 
 def _now():
@@ -117,12 +142,12 @@ async def create_task(payload: TaskCreate, user: dict = Depends(require_auth)):
     tid = f"T{uuid.uuid4().hex[:4].upper()}"
     display = None
     if payload.assign_type == AssignType.PARTNER:
-        if payload.assign_to and payload.assign_to not in PARTNERS:
+        if payload.assign_to and payload.assign_to not in _partners():
             raise HTTPException(404, f"伙伴不存在：{payload.assign_to}")
         display = payload.assign_to
     elif payload.assign_type == AssignType.SQUAD:
         name = payload.assign_to or "创作小队"
-        if name not in SQUADS:
+        if name not in _squads():
             raise HTTPException(404, f"小队不存在：{name}")
         display = f"{name} · 全体成员"
     t = TaskOut(
@@ -163,11 +188,11 @@ async def update_task(task_id: str, patch: TaskUpdate, user: dict = Depends(requ
         to = p.get("assign_to", data["assign_to"])
         if at == AssignType.SQUAD:
             nm = to or "创作小队"
-            if nm not in SQUADS:
+            if nm not in _squads():
                 raise HTTPException(404, f"小队不存在：{nm}")
             data["assign_to_display"] = f"{nm} · 全体成员"
         else:
-            if to and to not in PARTNERS:
+            if to and to not in _partners():
                 raise HTTPException(404, f"伙伴不存在：{to}")
             data["assign_to_display"] = to
     data.update(p)
@@ -185,11 +210,11 @@ async def reassign(task_id: str, assign_type: AssignType, assign_to: Optional[st
         raise HTTPException(404, "任务不存在")
     if assign_type == AssignType.SQUAD:
         nm = assign_to or "创作小队"
-        if nm not in SQUADS:
+        if nm not in _squads():
             raise HTTPException(404, f"小队不存在：{nm}")
         data["assign_to_display"] = f"{nm} · 全体成员"
     else:
-        if assign_to and assign_to not in PARTNERS:
+        if assign_to and assign_to not in _partners():
             raise HTTPException(404, f"伙伴不存在：{assign_to}")
         data["assign_to_display"] = assign_to
     data["assign_type"] = assign_type.value
@@ -219,25 +244,102 @@ async def list_schedules(project_id: Optional[str] = None, user: dict = Depends(
 
 @router.get("/partners")
 async def list_partners(user: dict = Depends(require_auth)):
-    """平台级伙伴库（归属平台，项目按需调用）。"""
-    return PARTNERS
+    """平台级伙伴库（归属平台，项目按需调用；支持新增伙伴持久化）。"""
+    return _partners()
+
+
+@router.post("/partners")
+async def create_partner(name: str, role: str, model: Optional[str] = None,
+                         tier: Optional[str] = None,
+                         user: dict = Depends(require_auth)):
+    """新增平台级伙伴（入库持久化，之后可被任务指派 / 小队选择）。"""
+    if not name or not role:
+        raise HTTPException(400, "伙伴名称与角色必填")
+    p = _partners()
+    if name in p:
+        raise HTTPException(409, f"伙伴已存在：{name}")
+    p[name] = {"role": role, "model": model or "自动调度", "tier": tier or "均衡"}
+    _save_partners(p)
+    return p[name]
+
+
+@router.delete("/partners/{name}")
+async def delete_partner(name: str, user: dict = Depends(require_auth)):
+    """删除平台级伙伴（存在任务 / 小队引用时拒绝，避免孤儿引用）。"""
+    p = _partners()
+    if name not in p:
+        raise HTTPException(404, f"伙伴不存在：{name}")
+    in_use = any(t.get("assign_to") == name for t in platform_store.list_all(NS_TASKS).values())
+    if in_use:
+        raise HTTPException(409, f"伙伴「{name}」正被任务引用，请先重新指派")
+    for sname, squad in _squads().items():
+        if name == squad.get("captain") or name in squad.get("members", []):
+            raise HTTPException(409, f"伙伴「{name}」在小队「{sname}」中，请先从小队移除")
+    del p[name]
+    _save_partners(p)
+    return {"ok": True}
 
 
 @router.get("/squads")
 async def list_squads(user: dict = Depends(require_auth)):
-    """平台级小队（成员从伙伴库选择）。"""
-    return SQUADS
+    """平台级小队（成员从伙伴库选择；组织架构可 PATCH 配置）。"""
+    return _squads()
 
 
 @router.post("/squads")
-async def create_squad(name: str, captain: str, members: List[str],
+async def create_squad(name: str, captain: str, members: str = "",
                        user: dict = Depends(require_auth)):
-    if name in SQUADS:
+    """新增小队（members 逗号分隔，如 '青鸾,墨渊'，须来自伙伴库）。"""
+    s = _squads()
+    if name in s:
         raise HTTPException(409, "小队已存在")
-    if captain not in PARTNERS:
+    if captain not in _partners():
         raise HTTPException(404, f"队长不是有效伙伴：{captain}")
-    for m in members:
-        if m not in PARTNERS:
+    member_list = [m.strip() for m in members.split(",") if m.strip()]
+    for m in member_list:
+        if m not in _partners():
             raise HTTPException(404, f"成员不是有效伙伴：{m}")
-    SQUADS[name] = {"captain": captain, "members": members, "org": []}
-    return SQUADS[name]
+    s[name] = {"captain": captain, "members": member_list, "org": []}
+    _save_squads(s)
+    return s[name]
+
+
+@router.patch("/squads/{name}")
+async def patch_squad(name: str, captain: Optional[str] = None,
+                      members: Optional[str] = None,
+                      org: Optional[str] = None,
+                      user: dict = Depends(require_auth)):
+    """配置小队：更新队长 / 成员（逗号分隔，须来自伙伴库）/ 组织架构（org 逗号分隔汇报线）。"""
+    s = _squads()
+    if name not in s:
+        raise HTTPException(404, f"小队不存在：{name}")
+    squad = s[name]
+    p = _partners()
+    if captain is not None:
+        if captain not in p:
+            raise HTTPException(404, f"队长不是有效伙伴：{captain}")
+        squad["captain"] = captain
+    if members is not None:
+        member_list = [m.strip() for m in members.split(",") if m.strip()]
+        for m in member_list:
+            if m not in p:
+                raise HTTPException(404, f"成员不是有效伙伴：{m}")
+        squad["members"] = member_list
+    if org is not None:
+        squad["org"] = [o.strip() for o in org.split(",") if o.strip()]
+    s[name] = squad
+    _save_squads(s)
+    return squad
+
+
+@router.delete("/squads/{name}")
+async def delete_squad(name: str, user: dict = Depends(require_auth)):
+    """删除小队（默认创作小队不可删；不级联删除任务）。"""
+    if name == "创作小队":
+        raise HTTPException(400, "默认创作小队不可删除")
+    s = _squads()
+    if name not in s:
+        raise HTTPException(404, f"小队不存在：{name}")
+    del s[name]
+    _save_squads(s)
+    return {"ok": True}

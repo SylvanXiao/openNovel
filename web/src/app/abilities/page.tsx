@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Feather, RefreshCw, Check, Plus, Shield, Users, Wrench, Plug, Puzzle } from 'lucide-react';
+import { Feather, RefreshCw, Check, Plus, Shield, Users, Wrench, Plug, Puzzle, Trash2, GitBranch } from 'lucide-react';
 
 type Ability = {
   id: string;
@@ -21,16 +21,15 @@ type Ability = {
 
 const TYPE_LABEL: Record<string, string> = { skill: '技能', plugin: '插件', mcp: 'MCP' };
 
-// 伙伴库（平台级归属）：默认小说创作团队
-const PARTNERS = [
-  { key: 'ql', avatar: '青', color: '#C4633F', name: '青鸾', role: '主笔', desc: '章节写作与结构把控', model: 'DeepSeek-R1 · 极致档' },
-  { key: 'my', avatar: '墨', color: '#2E6B63', name: '墨渊', role: '设定', desc: '世界观 / 人物卡 / 大纲', model: 'GPT-4o · 均衡档' },
-  { key: 'sg', avatar: '拾', color: '#5B4BD1', name: '拾光', role: '审校', desc: '一致性 / 逻辑 / 连贯', model: '自动调度 · 均衡档' },
-  { key: 'ly', avatar: '流', color: '#B77A16', name: '流萤', role: '文风', desc: '风格仿写与语感一致', model: 'Gemini-2.5 Flash · 快速档' },
-  { key: 'yx', avatar: '夜', color: '#7C7262', name: '夜枭', role: '伏笔', desc: '埋设 / 回收 / 图谱', model: '自动调度 · 快速档' },
-  { key: 'bz', avatar: '白', color: '#B4485E', name: '白泽', role: '查重', desc: '内容去重与雷同检测', model: 'DeepSeek-V3 · 快速档' },
-  { key: 'xc', avatar: '星', color: '#C4633F', name: '星尘', role: '灵感', desc: '卡片生成 / 金句收藏', model: 'Gemini-2.5 · 均衡档' },
-];
+// 伙伴头像配色（按名称取色，新增伙伴自动获得）
+const AVATAR_COLORS = ['#C4633F', '#2E6B63', '#5B4BD1', '#B77A16', '#7C7262', '#B4485E', '#176C6B', '#8B5CF6', '#0E7490', '#B45309'];
+const avatarColor = (name: string) => AVATAR_COLORS[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+
+// 伙伴角色 → 职责描述（新增伙伴默认按 role 派生）
+const ROLE_DESC: Record<string, string> = {
+  '主笔': '章节写作与结构把控', '设定': '世界观 / 人物卡 / 大纲', '审校': '一致性 / 逻辑 / 连贯',
+  '文风': '风格仿写与语感一致', '伏笔': '埋设 / 回收 / 图谱', '查重': '内容去重与雷同检测', '灵感': '卡片生成 / 金句收藏',
+};
 
 export default function AbilitiesPage() {
   const [tab, setTab] = useState<'skill' | 'plugin' | 'mcp' | 'team'>('skill');
@@ -39,6 +38,23 @@ export default function AbilitiesPage() {
   const [installed, setInstalled] = useState<{ skill: Ability[]; plugin: Ability[]; mcp: Ability[] }>({ skill: [], plugin: [], mcp: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // ── 伙伴 / 小队（平台级，API 驱动） ──
+  const [partners, setPartners] = useState<Record<string, { role: string; model: string; tier: string }>>({});
+  const [squads, setSquads] = useState<Record<string, { captain: string; members: string[]; org: string[] }>>({});
+  const [showPartnerModal, setShowPartnerModal] = useState(false);
+  const [showSquadModal, setShowSquadModal] = useState(false);
+  const [orgSquad, setOrgSquad] = useState<string | null>(null);
+
+  const loadTeam = useCallback(async () => {
+    try {
+      const [p, s] = await Promise.all([api.listPartners(), api.listSquads()]);
+      setPartners(p);
+      setSquads(s);
+    } catch (e: any) {
+      setError(e.message || '伙伴库加载失败');
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,6 +71,7 @@ export default function AbilitiesPage() {
   }, [q]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadTeam(); }, [loadTeam]);
 
   const install = async (id: string) => {
     try {
@@ -82,8 +99,68 @@ export default function AbilitiesPage() {
     { key: 'skill', label: '技能', icon: <Puzzle size={15} />, count: installed.skill.length },
     { key: 'plugin', label: '插件', icon: <Wrench size={15} />, count: installed.plugin.length },
     { key: 'mcp', label: 'MCP', icon: <Plug size={15} />, count: installed.mcp.length },
-    { key: 'team', label: '伙伴', icon: <Users size={15} />, count: PARTNERS.length },
+    { key: 'team', label: '伙伴', icon: <Users size={15} />, count: Object.keys(partners).length },
   ] as const;
+
+  // ── 新增伙伴 / 新增小队 / 组织架构 弹窗逻辑 ──
+  const [np, setNp] = useState({ name: '', role: '', model: '', tier: '均衡' });
+  const [ns, setNs] = useState({ name: '', captain: '', members: [] as string[] });
+  const [os, setOs] = useState({ captain: '', members: [] as string[], org: '' });
+
+  const createPartner = async () => {
+    if (!np.name.trim() || !np.role.trim()) { setError('伙伴名称与角色必填'); return; }
+    try {
+      await api.createPartner(np.name.trim(), np.role.trim(), np.model.trim() || undefined, np.tier);
+      setShowPartnerModal(false); setNp({ name: '', role: '', model: '', tier: '均衡' });
+      await loadTeam();
+    } catch (e: any) { setError(e.message || '新增伙伴失败'); }
+  };
+
+  const removePartner = async (name: string) => {
+    if (!confirm(`确认删除伙伴「${name}」？任务/小队引用时将被拦截。`)) return;
+    try { await api.deletePartner(name); await loadTeam(); }
+    catch (e: any) { setError(e.message || '删除失败'); }
+  };
+
+  const openSquadModal = () => { setNs({ name: '', captain: Object.keys(partners)[0] || '', members: [] }); setShowSquadModal(true); };
+  const createSquad = async () => {
+    if (!ns.name.trim() || !ns.captain) { setError('小队名称与队长必填'); return; }
+    try {
+      await api.createSquad(ns.name.trim(), ns.captain, ns.members);
+      setShowSquadModal(false); setNs({ name: '', captain: '', members: [] });
+      await loadTeam();
+    } catch (e: any) { setError(e.message || '新增小队失败'); }
+  };
+
+  const openOrg = (name: string) => {
+    const s = squads[name];
+    setOs({ captain: s.captain, members: [...s.members], org: s.org.join('，') });
+    setOrgSquad(name);
+  };
+  const saveOrg = async () => {
+    if (!orgSquad) return;
+    try {
+      await api.patchSquad(orgSquad, {
+        captain: os.captain,
+        members: os.members,
+        org: os.org.split(/[，,]/).map((x) => x.trim()).filter(Boolean),
+      });
+      setOrgSquad(null);
+      await loadTeam();
+    } catch (e: any) { setError(e.message || '组织架构保存失败'); }
+  };
+
+  const removeSquad = async (name: string) => {
+    if (!confirm(`确认删除小队「${name}」？`)) return;
+    try { await api.deleteSquad(name); await loadTeam(); }
+    catch (e: any) { setError(e.message || '删除失败'); }
+  };
+
+  // 弹窗通用样式
+  const modalWrap: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 };
+  const modalBox: React.CSSProperties = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: 22, width: 420, maxWidth: '92vw', maxHeight: '82vh', overflow: 'auto' };
+  const field: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13, background: 'var(--background)', color: 'var(--foreground)', outline: 'none', boxSizing: 'border-box' };
+  const modalBtn: React.CSSProperties = { padding: '8px 16px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', fontWeight: 600, fontSize: 13, cursor: 'pointer' };
 
   const AbilityCard = ({ a }: { a: Ability }) => (
     <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
@@ -182,54 +259,159 @@ export default function AbilitiesPage() {
           </div>
         )}
 
-        {/* 伙伴：平台级归属 · 默认即小说创作团队 */}
+        {/* 伙伴：平台级归属 · API 驱动 · 支持新增/删除/小队/组织架构 */}
         {tab === 'team' && (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
                 <b style={{ color: 'var(--foreground)' }}>伙伴</b><span className="ml-2">归属平台 · 各项目按需调用 · 默认即为小说创作团队</span>
               </p>
-              <button onClick={() => alert('新增伙伴：从模板创建或自定义智能体（后续批次）')} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
+              <button onClick={() => { setNp({ name: '', role: '', model: '', tier: '均衡' }); setShowPartnerModal(true); }} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
                 ＋ 新增伙伴
               </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 10, marginBottom: 24 }}>
-              {PARTNERS.map((p) => (
-                <div key={p.key} className="rounded-xl border p-3.5 flex items-center gap-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold shrink-0" style={{ backgroundColor: p.color }}>{p.avatar}</span>
+              {Object.entries(partners).map(([name, p]) => (
+                <div key={name} className="rounded-xl border p-3.5 flex items-center gap-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+                  <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold shrink-0" style={{ backgroundColor: avatarColor(name) }}>{name.slice(0, 1)}</span>
                   <div className="min-w-0 flex-1">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <b style={{ fontSize: 14 }}>{p.name}</b>
+                      <b style={{ fontSize: 14 }}>{name}</b>
                       <span className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>{p.role}</span>
                     </div>
-                    <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.desc}</p>
+                    <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ROLE_DESC[p.role] || `职责：${p.role}`}</p>
                   </div>
                   <div className="text-right shrink-0" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-                    <div>{p.model}</div>
-                    <div className="mt-1"><span style={{ color: '#22c55e' }}>●</span> 就绪</div>
+                    <div>{p.model} · {p.tier}档</div>
+                    <div className="mt-1" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ color: '#22c55e' }}>●</span> 就绪
+                      <button onClick={() => removePartner(name)} title="删除伙伴" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--muted-foreground)' }}>
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
+              {!loading && Object.keys(partners).length === 0 && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>伙伴库为空，点击「新增伙伴」创建</p>}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
-                <b style={{ color: 'var(--foreground)' }}>小队</b><span className="ml-2">成员从伙伴中选择 · 支持组织架构配置 · 后续完善</span>
+                <b style={{ color: 'var(--foreground)' }}>小队</b><span className="ml-2">成员从伙伴中选择 · 组织架构可配置（队长 / 成员 / 汇报线）</span>
               </p>
-              <button onClick={() => alert('新增小队：命名并从伙伴中选择成员（后续批次）')} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
+              <button onClick={openSquadModal} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
                 ＋ 新增小队
               </button>
             </div>
-            <div className="rounded-xl border p-3.5 flex items-center gap-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-              <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold shrink-0" style={{ backgroundColor: '#176C6B' }}>队</span>
-              <div className="min-w-0 flex-1">
-                <b style={{ fontSize: 14 }}>默认创作小队</b>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                  7 位伙伴全员 · 队长：青鸾 · 覆盖 写作 / 设定 / 审校 / 文风 / 伏笔 / 灵感 / 查重
-                </p>
+            {Object.entries(squads).map(([sname, s]) => (
+              <div key={sname} className="rounded-xl border p-3.5 flex items-center gap-3 mb-2" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+                <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold shrink-0" style={{ backgroundColor: avatarColor(sname) }}>队</span>
+                <div className="min-w-0 flex-1">
+                  <b style={{ fontSize: 14 }}>{sname}</b>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
+                    {s.members.length} 位伙伴 · 队长：{s.captain}{s.org.length ? ` · ${s.org.length} 级汇报线` : ''}
+                  </p>
+                </div>
+                <span className="text-[11px] px-2 py-0.5 rounded shrink-0" style={{ background: 'color-mix(in srgb, #22c55e 14%, transparent)', color: '#22c55e' }}>启用中</span>
+                <button onClick={() => openOrg(sname)} className="px-3 py-1.5 rounded-lg text-[12.5px] shrink-0" style={{ border: '1px solid var(--border)' }}>
+                  <GitBranch size={12} style={{ verticalAlign: -1 }} /> 组织架构
+                </button>
+                {sname !== '创作小队' && (
+                  <button onClick={() => removeSquad(sname)} title="删除小队" className="shrink-0" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--muted-foreground)' }}>
+                    <Trash2 size={13} />
+                  </button>
+                )}
               </div>
-              <span className="text-[11px] px-2 py-0.5 rounded shrink-0" style={{ background: 'color-mix(in srgb, #22c55e 14%, transparent)', color: '#22c55e' }}>启用中</span>
-              <button onClick={() => alert('配置小队组织架构：队长 / 成员 / 汇报线（后续批次）')} className="px-3 py-1.5 rounded-lg text-[12.5px] shrink-0" style={{ border: '1px solid var(--border)' }}>组织架构</button>
+            ))}
+          </div>
+        )}
+
+        {/* 新增伙伴弹窗 */}
+        {showPartnerModal && (
+          <div style={modalWrap} onClick={() => setShowPartnerModal(false)}>
+            <div style={modalBox} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>新增伙伴（平台级）</h3>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <input style={field} placeholder="名称（如：笔魂）" value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} />
+                <input style={field} placeholder="角色（如：主笔 / 设定 / 审校）" value={np.role} onChange={(e) => setNp({ ...np, role: e.target.value })} />
+                <input style={field} placeholder="模型（留空 = 自动调度）" value={np.model} onChange={(e) => setNp({ ...np, model: e.target.value })} />
+                <select style={field} value={np.tier} onChange={(e) => setNp({ ...np, tier: e.target.value })}>
+                  <option value="极致">极致档</option><option value="均衡">均衡档</option><option value="快速">快速档</option>
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16, justifyContent: 'flex-end' }}>
+                <button onClick={() => setShowPartnerModal(false)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 13, cursor: 'pointer', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={createPartner} style={modalBtn}>创建</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 新增小队弹窗 */}
+        {showSquadModal && (
+          <div style={modalWrap} onClick={() => setShowSquadModal(false)}>
+            <div style={modalBox} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>新增小队</h3>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <input style={field} placeholder="小队名称（如：悬疑专组）" value={ns.name} onChange={(e) => setNs({ ...ns, name: e.target.value })} />
+                <div>
+                  <p style={{ margin: '0 0 4px', fontSize: 12, color: 'var(--muted-foreground)' }}>队长</p>
+                  <select style={field} value={ns.captain} onChange={(e) => setNs({ ...ns, captain: e.target.value })}>
+                    {Object.keys(partners).map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <p style={{ margin: '0 0 4px', fontSize: 12, color: 'var(--muted-foreground)' }}>成员（从伙伴库多选）</p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxHeight: 180, overflow: 'auto' }}>
+                    {Object.keys(partners).map((n) => (
+                      <label key={n} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={ns.members.includes(n)} onChange={(e) => setNs({ ...ns, members: e.target.checked ? [...ns.members, n] : ns.members.filter((x) => x !== n) })} />
+                        {n}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16, justifyContent: 'flex-end' }}>
+                <button onClick={() => setShowSquadModal(false)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 13, cursor: 'pointer', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={createSquad} style={modalBtn}>创建</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 组织架构弹窗 */}
+        {orgSquad && (
+          <div style={modalWrap} onClick={() => setOrgSquad(null)}>
+            <div style={modalBox} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>配置小队 · {orgSquad}</h3>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <div>
+                  <p style={{ margin: '0 0 4px', fontSize: 12, color: 'var(--muted-foreground)' }}>队长</p>
+                  <select style={field} value={os.captain} onChange={(e) => setOs({ ...os, captain: e.target.value })}>
+                    {Object.keys(partners).map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <p style={{ margin: '0 0 4px', fontSize: 12, color: 'var(--muted-foreground)' }}>成员</p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxHeight: 160, overflow: 'auto' }}>
+                    {Object.keys(partners).map((n) => (
+                      <label key={n} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={os.members.includes(n)} onChange={(e) => setOs({ ...os, members: e.target.checked ? [...os.members, n] : os.members.filter((x) => x !== n) })} />
+                        {n}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p style={{ margin: '0 0 4px', fontSize: 12, color: 'var(--muted-foreground)' }}>组织架构 / 汇报线（逗号分隔，如：策划·星尘，正文·青鸾）</p>
+                  <textarea style={{ ...field, minHeight: 60, resize: 'vertical' }} value={os.org} onChange={(e) => setOs({ ...os, org: e.target.value })} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16, justifyContent: 'flex-end' }}>
+                <button onClick={() => setOrgSquad(null)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 13, cursor: 'pointer', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={saveOrg} style={modalBtn}>保存</button>
+              </div>
             </div>
           </div>
         )}

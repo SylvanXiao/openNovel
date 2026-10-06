@@ -1262,11 +1262,22 @@ class ApiClient {
     return this.request(`/tasks/${taskId}`, { method: 'DELETE' });
   }
 
-  async listPartners(): Promise<Record<string, unknown>> {
+  async listPartners(): Promise<Record<string, any>> {
     return this.request('/partners');
   }
 
-  async listSquads(): Promise<Record<string, unknown>> {
+  async createPartner(name: string, role: string, model?: string, tier?: string): Promise<any> {
+    const params = new URLSearchParams({ name, role });
+    if (model) params.set('model', model);
+    if (tier) params.set('tier', tier);
+    return this.request(`/partners?${params.toString()}`, { method: 'POST' });
+  }
+
+  async deletePartner(name: string): Promise<{ ok: boolean }> {
+    return this.request(`/partners/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  }
+
+  async listSquads(): Promise<Record<string, any>> {
     return this.request('/squads');
   }
 
@@ -1274,6 +1285,18 @@ class ApiClient {
     return this.request(`/squads?name=${encodeURIComponent(name)}&captain=${encodeURIComponent(captain)}&members=${encodeURIComponent(members.join(','))}`, {
       method: 'POST',
     });
+  }
+
+  async patchSquad(name: string, patch: { captain?: string; members?: string[]; org?: string[] }): Promise<any> {
+    const params = new URLSearchParams();
+    if (patch.captain) params.set('captain', patch.captain);
+    if (patch.members) params.set('members', patch.members.join(','));
+    if (patch.org) params.set('org', patch.org.join(','));
+    return this.request(`/squads/${encodeURIComponent(name)}?${params.toString()}`, { method: 'PATCH' });
+  }
+
+  async deleteSquad(name: string): Promise<{ ok: boolean }> {
+    return this.request(`/squads/${encodeURIComponent(name)}`, { method: 'DELETE' });
   }
 
   // ============== 平台能力注册（PRD 21.4 / v1.10） ==============

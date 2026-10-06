@@ -574,7 +574,7 @@ async def get_chapter_version(project_id: str, volume: int, chapter: int, versio
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
     
-    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{request.version_id}.md")
+    version_file = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章", f"{version_id}.md")
     
     if not os.path.exists(version_file):
         raise HTTPException(status_code=404, detail="Version not found")

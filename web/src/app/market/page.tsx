@@ -180,28 +180,63 @@ export default function MarketPage() {
       {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
 
       {!detail && !reader && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
-          {list.map((b) => (
-            <div key={b.id} onClick={() => openDetail(b.id)} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, background: '#fff', cursor: 'pointer', transition: 'box-shadow .15s' }}>
-              <div style={{ display: 'flex', gap: 12 }}>
-                <div style={{ width: 56, height: 74, borderRadius: 8, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 11, fontWeight: 700, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>
-                  {b.title.slice(0, 4)}
+        <div>
+          {list.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+              {list.map((b) => {
+                const live = (b.chapters || []).filter((c) => c.status !== '已撤回');
+                const last = live[live.length - 1];
+                const updatedDays = b.updated_at ? Math.floor((Date.now() - new Date(b.updated_at).getTime()) / 86400000) : null;
+                const isNew = tab === '追更' && updatedDays !== null && updatedDays < 7;
+                return (
+                <div key={b.id} onClick={() => openDetail(b.id)} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, background: '#fff', cursor: 'pointer', transition: 'box-shadow .15s', position: 'relative' }}>
+                  {(tab === '追更' || tab === '收藏') && (
+                    <span style={{ position: 'absolute', top: 10, right: 10, fontSize: 10, padding: '2px 8px', borderRadius: 999, color: '#fff', background: tab === '追更' ? '#6366f1' : '#d97706' }}>
+                      {tab === '追更' ? '追更中' : '已收藏'}
+                    </span>
+                  )}
+                  <div style={{ display: 'flex', gap: 12 }}>
+                    <div style={{ width: 56, height: 74, borderRadius: 8, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 11, fontWeight: 700, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>
+                      {b.title.slice(0, 4)}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ fontSize: 15, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.title}</strong>
+                      <p style={{ fontSize: 12, color: '#666', margin: '4px 0' }}>{b.author} · {b.genre}</p>
+                      <p style={{ fontSize: 11, color: '#999', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.intro || '—'}</p>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 10, fontSize: 11, color: '#555' }}>
+                    <span><Eye size={11} style={{ verticalAlign: -2 }} /> {b.stats.readers ?? 0}</span>
+                    <span><Star size={11} style={{ verticalAlign: -2 }} /> {b.stats.stars ?? 0}</span>
+                    <span>追更 {b.stats.followers ?? 0}</span>
+                    <span style={{ marginLeft: 'auto' }}>★ {b.stats.rating ?? 0}</span>
+                  </div>
+                  {tab !== '发现' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, color: '#666', borderTop: '1px dashed #eee', paddingTop: 8 }}>
+                      <span>已更新至 <b style={{ color: '#6366f1' }}>{live.length}</b> 章</span>
+                      {last && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>· 最新：{last.title}</span>}
+                      {isNew && <span style={{ fontSize: 10, background: '#fee2e2', color: '#dc2626', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>有更新</span>}
+                      {!isNew && <span style={{ flexShrink: 0, color: '#bbb' }}>更新于 {updatedDays === null ? '—' : updatedDays === 0 ? '今天' : `${updatedDays} 天前`}</span>}
+                    </div>
+                  )}
                 </div>
-                <div style={{ minWidth: 0 }}>
-                  <strong style={{ fontSize: 15, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.title}</strong>
-                  <p style={{ fontSize: 12, color: '#666', margin: '4px 0' }}>{b.author} · {b.genre}</p>
-                  <p style={{ fontSize: 11, color: '#999', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.intro || '—'}</p>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 10, marginTop: 10, fontSize: 11, color: '#555' }}>
-                <span><Eye size={11} style={{ verticalAlign: -2 }} /> {b.stats.readers ?? 0}</span>
-                <span><Star size={11} style={{ verticalAlign: -2 }} /> {b.stats.stars ?? 0}</span>
-                <span>追更 {b.stats.followers ?? 0}</span>
-                <span style={{ marginLeft: 'auto' }}>★ {b.stats.rating ?? 0}</span>
-              </div>
+                );
+              })}
             </div>
-          ))}
-          {!loading && list.length === 0 && <p style={{ color: '#999', fontSize: 13 }}>暂无作品（切 Tab 或调整搜索）</p>}
+          )}
+          {!loading && list.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '60px 0', color: '#999' }}>
+              <p style={{ fontSize: 15, margin: '0 0 8px' }}>
+                {tab === '追更' ? '还没有追更的作品' : tab === '收藏' ? '还没有收藏的作品' : '暂无作品'}
+              </p>
+              <p style={{ fontSize: 13, margin: '0 0 16px' }}>{tab === '发现' ? '切换分类或调整搜索关键词' : '去发现页逛逛，看到喜欢的作品点「追更 / 收藏」'}</p>
+              {tab !== '发现' && (
+                <button onClick={() => { setTab('发现'); setQ(''); }} style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+                  去发现页
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

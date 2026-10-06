@@ -47,6 +47,8 @@ export function PlatformSidebar() {
     if (key === 'abilities') return pathname.startsWith('/abilities');
     if (key === 'models') return pathname.startsWith('/models');
     if (key === 'market') return pathname.startsWith('/market');
+    if (key === 'notifications') return pathname.startsWith('/notifications');
+    if (key === 'settings') return pathname.startsWith('/settings');
     if (key === 'projects') return pathname.startsWith('/projects');
     if (key === 'workspace') return pathname.startsWith('/workspace') || pathname.startsWith('/versions');
     return false;
@@ -162,9 +164,9 @@ export function PlatformSidebar() {
             <ChevronDown size={14} style={{ transform: acctOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s', color: 'var(--muted-foreground)' }} />
           </button>
           <button
-            onClick={() => alert('通知中心：任务完成 / 定时任务执行 / 版本变更提醒（后续批次）')}
+            onClick={() => router.push('/notifications')}
             className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--muted)] transition-colors"
-            style={{ color: 'var(--muted-foreground)' }}
+            style={{ color: 'var(--muted-foreground)', background: isActive('notifications') ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent' }}
             title="通知"
           >
             <Bell size={15} />
@@ -199,19 +201,19 @@ export function PlatformSidebar() {
               </span>
             </button>
             <button
-              onClick={() => { setAcctOpen(false); alert('通知中心：任务完成 / 定时任务执行 / 版本变更提醒（后续批次）'); }}
+              onClick={() => { setAcctOpen(false); router.push('/notifications'); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
-              style={{ color: 'var(--foreground)' }}
+              style={{ color: 'var(--foreground)', background: isActive('notifications') ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent', fontWeight: isActive('notifications') ? 600 : 400 }}
             >
-              <Bell size={15} style={{ color: 'var(--muted-foreground)' }} />
+              <Bell size={15} style={{ color: isActive('notifications') ? 'var(--primary)' : 'var(--muted-foreground)' }} />
               <span>通知</span>
             </button>
             <button
-              onClick={() => { setAcctOpen(false); router.push('/projects'); }}
+              onClick={() => { setAcctOpen(false); router.push('/settings'); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
-              style={{ color: 'var(--foreground)' }}
+              style={{ color: 'var(--foreground)', background: isActive('settings') ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent', fontWeight: isActive('settings') ? 600 : 400 }}
             >
-              <Settings size={15} style={{ color: 'var(--muted-foreground)' }} />
+              <Settings size={15} style={{ color: isActive('settings') ? 'var(--primary)' : 'var(--muted-foreground)' }} />
               <span>设置</span>
             </button>
           </div>

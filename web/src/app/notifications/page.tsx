@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { Bell, CheckCheck, Trash2, Clock, Timer, Package, AlertTriangle, ArrowRight } from 'lucide-react';
+import { api } from '@/lib/api';
 
 type Notice = {
   id: string;
@@ -14,16 +15,7 @@ type Notice = {
   target?: string;
 };
 
-// 通知中心：事件源（任务 / 定时 / 发布 / 伙伴）就绪后接后端；当前为本地演示数据
-const MOCK: Notice[] = [
-  { id: 'n1', type: '任务', title: '任务待验收', body: '「第8章初稿」已由创作小队完成，请验收产物并决定是否写入章节', time: '10 分钟前', read: false, target: '/tasks' },
-  { id: 'n2', type: '定时', title: '定时任务执行成功', body: '「每日章节检查」已执行：检查 3 个章节，无阻塞项', time: '1 小时前', read: false, target: '/schedules' },
-  { id: 'n3', type: '发布', title: '发布预检通过', body: '《萧远行传奇》1-2 章节预检通过（完成度 100% · 无敏感词），可发布', time: '昨天 18:32', read: true, target: '/market' },
-  { id: 'n4', type: '系统', title: '模型健康降权提示', body: 'deepseek-reasoner 成功率 98.7% < 99.5%，已自动降权并提示停用', time: '昨天 09:15', read: true, target: '/models' },
-  { id: 'n5', type: '发布', title: '追更读者更新提醒', body: '《萧远行传奇》更新第 2 章，128 位追更读者已收到站内通知', time: '2 天前', read: true },
-  { id: 'n6', type: '任务', title: '任务阻塞提醒', body: '「世界观设定整理」阻塞：科渊伙伴模型凭证异常，已暂停等待配置', time: '3 天前', read: true, target: '/tasks' },
-];
-
+// 通知中心：接后端 /notifications（v1.28 事件源聚合：任务 / 定时 / 发布 / 系统模型健康）
 const TYPE_ICON: Record<string, { icon: any; color: string }> = {
   '任务': { icon: Clock, color: '#6366f1' },
   '定时': { icon: Timer, color: '#059669' },
@@ -31,18 +23,57 @@ const TYPE_ICON: Record<string, { icon: any; color: string }> = {
   '系统': { icon: AlertTriangle, color: '#dc2626' },
 };
 
+function fmtTime(iso: string): string {
+  if (!iso) return '—';
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return iso;
+  const diff = Date.now() - t.getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} 小时前`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `${day} 天前`;
+  return `${t.getMonth() + 1}-${t.getDate()}`;
+}
+
 export default function NotificationsPage() {
-  const [items, setItems] = useState<Notice[]>(MOCK);
+  const [items, setItems] = useState<Notice[]>([]);
   const [filter, setFilter] = useState<'全部' | '任务' | '定时' | '发布' | '系统'>('全部');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api.listNotifications(filter === '全部' ? undefined : filter);
+      setItems(list.map((n) => ({ ...n, time: fmtTime(n.time) })));
+      setError(null);
+    } catch (e: any) {
+      setError(e.message || '加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [filter]);
+
+  useEffect(() => { load(); }, [load]);
 
   const unread = items.filter((n) => !n.read).length;
-  const shown = items.filter((n) => filter === '全部' || n.type === filter);
 
-  const markAll = () => setItems((l) => l.map((n) => ({ ...n, read: true })));
-  const remove = (id: string) => setItems((l) => l.filter((n) => n.id !== id));
+  const markAll = async () => {
+    await api.readAllNotifications();
+    load();
+  };
+  const markRead = async (id: string) => {
+    await api.readNotification(id);
+    setItems((l) => l.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  };
+  const remove = async (id: string) => {
+    await api.deleteNotification(id);
+    setItems((l) => l.filter((n) => n.id !== id));
+  };
 
   useEffect(() => {
-    // 未读角标同步侧栏（后续接真实事件源）
     try { localStorage.setItem('opennovel_unread', String(unread)); } catch { /* ignore */ }
   }, [unread]);
 
@@ -65,7 +96,7 @@ export default function NotificationsPage() {
 
         <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
           {(['全部', '任务', '定时', '发布', '系统'] as const).map((t) => (
-            <button key={t} onClick={() => setFilter(t)}
+            <button key={t} onClick={() => { setFilter(t); setLoading(true); }}
               style={{ padding: '5px 14px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 13, cursor: 'pointer', fontWeight: 600,
                 background: filter === t ? '#6366f1' : '#fff', color: filter === t ? '#fff' : '#555' }}>
               {t}
@@ -73,13 +104,16 @@ export default function NotificationsPage() {
           ))}
         </div>
 
+        {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
+        {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
+
         <div style={{ display: 'grid', gap: 10 }}>
-          {shown.map((n) => {
-            const meta = TYPE_ICON[n.type];
+          {!loading && !error && items.map((n) => {
+            const meta = TYPE_ICON[n.type] || TYPE_ICON['系统'];
             const Icon = meta.icon;
             return (
               <div key={n.id} style={{ display: 'flex', gap: 12, padding: '14px 16px', border: '1px solid #e5e7eb', borderRadius: 12, background: n.read ? '#fff' : '#eef2ff', cursor: n.target ? 'pointer' : 'default', alignItems: 'flex-start' }}
-                onClick={n.target ? () => { location.href = n.target; } : undefined}>
+                onClick={n.target ? () => { markRead(n.id); location.href = n.target; } : undefined}>
                 <span style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${meta.color}1a`, color: meta.color, flexShrink: 0 }}>
                   <Icon size={15} />
                 </span>
@@ -99,10 +133,10 @@ export default function NotificationsPage() {
               </div>
             );
           })}
-          {shown.length === 0 && <p style={{ color: '#999', fontSize: 13, textAlign: 'center', padding: '40px 0' }}>暂无{filter}通知</p>}
+          {!loading && !error && items.length === 0 && <p style={{ color: '#999', fontSize: 13, textAlign: 'center', padding: '40px 0' }}>暂无{filter}通知</p>}
         </div>
 
-        <p style={{ fontSize: 12, color: '#999', marginTop: 16 }}>事件源（任务 / 定时 / 发布 / 伙伴）就绪后接入后端；当前为本地演示数据。</p>
+        <p style={{ fontSize: 12, color: '#999', marginTop: 16 }}>事件源（任务 / 定时 / 发布 / 模型健康）实时聚合；已读 / 删除状态持久化。</p>
       </main>
     </div>
   );

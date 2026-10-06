@@ -1340,6 +1340,25 @@ class ApiClient {
     return this.request(`/market/books?${params.toString()}`);
   }
 
+  // ── 通知中心（v1.28 后端事件源） ──
+  async listNotifications(type?: string): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (type) params.set('type', type);
+    return this.request(`/notifications?${params.toString()}`);
+  }
+
+  async readAllNotifications(): Promise<{ ok: boolean; updated: number }> {
+    return this.request('/notifications/read_all', { method: 'POST' });
+  }
+
+  async readNotification(nid: string): Promise<{ ok: boolean }> {
+    return this.request(`/notifications/${nid}/read`, { method: 'POST' });
+  }
+
+  async deleteNotification(nid: string): Promise<{ ok: boolean }> {
+    return this.request(`/notifications/${nid}`, { method: 'DELETE' });
+  }
+
   async bookDetail(bookId: string): Promise<any> {
     return this.request(`/market/books/${bookId}`);
   }

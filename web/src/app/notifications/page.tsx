@@ -141,9 +141,10 @@ export default function NotificationsPage() {
           {!loading && !error && items.map((n) => {
             const meta = TYPE_ICON[n.type] || TYPE_ICON['系统'];
             const Icon = meta.icon;
+            const target = n.target;
             return (
-              <div key={n.id} style={{ display: 'flex', gap: 12, padding: '14px 16px', border: '1px solid #e5e7eb', borderRadius: 12, background: n.read ? '#fff' : '#eef2ff', cursor: n.target ? 'pointer' : 'default', alignItems: 'flex-start' }}
-                onClick={n.target ? () => { markRead(n.id); location.href = n.target; } : undefined}>
+              <div key={n.id} style={{ display: 'flex', gap: 12, padding: '14px 16px', border: '1px solid #e5e7eb', borderRadius: 12, background: n.read ? '#fff' : '#eef2ff', cursor: target ? 'pointer' : 'default', alignItems: 'flex-start' }}
+                onClick={target ? () => { markRead(n.id); location.href = target; } : undefined}>
                 <span style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${meta.color}1a`, color: meta.color, flexShrink: 0 }}>
                   <Icon size={15} />
                 </span>

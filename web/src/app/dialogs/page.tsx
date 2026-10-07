@@ -296,18 +296,18 @@ export default function DialogsPage() {
     }
   };
 
-  // 重新生成：落在最后一条 AI 回复下方，按当前伙伴/模型重跑上一次用户消息
-  const regenLast = async () => {
+  // 重新生成：落在每条 AI 生成内容下方，按当前伙伴 / 模型重跑该条对应的用户消息（其后消息移除）
+  const regenAt = async (idx: number) => {
     if (!current || streaming) return;
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-    if (!lastUser) return;
+    let userMsg: string | null = null;
+    let cutIdx = 0;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') { userMsg = messages[i].content; cutIdx = i; break; }
+    }
+    if (!userMsg) return;
     setLastReply('');
-    setMessages((prev) => {
-      const arr = [...prev];
-      while (arr.length && arr[arr.length - 1].role === 'assistant') arr.pop();
-      return arr;
-    });
-    await streamReply(lastUser.content, false);
+    setMessages((prev) => prev.slice(0, cutIdx + 1));
+    await streamReply(userMsg, false);
   };
 
   const writeChapter = async () => {
@@ -378,6 +378,13 @@ export default function DialogsPage() {
       const r = await api.executeIntent({ project_id: projectId, intent: intent });
       setIntentResult(r);
       setError(null);
+      // v1.47：意图执行结果并入对话流——只读动作自动执行后在对话中直接可见（参考 AI 编码工具）
+      if (r?.success) {
+        const modeTag = r.policy === 'auto' ? '（只读 · 已自动执行）' : r.policy === 'confirm' ? '（已确认执行）' : '';
+        setMessages((m) => [...m, { role: 'assistant', content: `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}` }]);
+      } else {
+        setMessages((m) => [...m, { role: 'assistant', content: `⚠️ 意图「${intent.intent}」未完成：${r.result_text || '请查看上方详情或重试'}` }]);
+      }
     } catch (e: any) {
       setError('意图执行失败：' + (e.message || e));
       setIntentResult(null);
@@ -502,7 +509,8 @@ export default function DialogsPage() {
               <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
                 {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>直接输入创作指令即可——AI 自动回复并识别意图（如写章节 / 查设定 / 生成大纲 / 发布等），需要确认的动作会在此展示</p>}
                 {messages.map((m, i) => {
-                  const isLastAssistant = m.role === 'assistant' && i === messages.length - 1 && !streaming && !m.content.startsWith('（生成失败');
+                  // 每条 AI 生成内容下方提供「重新生成」（排除设定注入气泡与失败占位；生成中隐藏避免误操作）
+                  const showRegen = m.role === 'assistant' && !streaming && !m.content.startsWith('📎') && !m.content.startsWith('（生成失败');
                   return (
                     <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
                       <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap',
@@ -510,8 +518,8 @@ export default function DialogsPage() {
                         padding: '8px 12px', borderRadius: 10, border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
                         {m.content}
                       </p>
-                      {isLastAssistant && (
-                        <button onClick={regenLast} title="按当前伙伴 / 模型重新生成这条回复"
+                      {showRegen && (
+                        <button onClick={() => regenAt(i)} title="按当前伙伴 / 模型重新生成这条回复（其后的消息会移除）"
                           style={{ padding: '3px 10px', borderRadius: 6, border: '1px solid #e5e7eb', background: '#fff', color: '#6b7280', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
                           <RotateCcw size={11} /> 重新生成
                         </button>
@@ -663,7 +671,6 @@ export default function DialogsPage() {
                   {moreMenu && (
                     <div style={{ position: 'absolute', bottom: 30, left: 0, zIndex: 40, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 6, width: 200, boxShadow: '0 10px 28px rgba(0,0,0,.12)', display: 'grid', gap: 2 }}>
                       <button onClick={() => { setMoreMenu(false); setShowAbilities(!showAbilities); }} style={menuItem}>能力面板（技能 / 插件 / MCP）</button>
-                      <button onClick={() => { setMoreMenu(false); if (current) refreshStatus(current); }} style={menuItem}>刷新会话状态</button>
                     </div>
                   )}
                 </div>

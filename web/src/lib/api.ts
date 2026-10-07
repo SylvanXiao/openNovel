@@ -34,6 +34,7 @@ function getCurrentUser(): Record<string, unknown> | null {
 export interface Project {
   project_id: string;
   name: string;
+  book_name?: string;  // 书名（作者视角，可能独立于项目名）
   genre: string;
   style: string;
   target_words: number;
@@ -174,7 +175,7 @@ class ApiClient {
     }
   }
 
-  private async request<T>(
+  async request<T>(
     endpoint: string,
     options: RequestInit = {}
   ): Promise<T> {
@@ -594,6 +595,9 @@ class ApiClient {
     task_id?: string;
     detail?: string;
     error?: string;
+    policy?: 'auto' | 'confirm' | 'block';
+    capability?: string;
+    preview?: string;
   }> {
     return this.request('/intent/execute', {
       method: 'POST',
@@ -1534,6 +1538,7 @@ class ApiClient {
     cron?: string;
     partner?: string;
     action?: string;
+    phase?: string;
     enabled?: boolean;
   }): Promise<any> {
     return this.request('/schedules', {

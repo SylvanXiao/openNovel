@@ -171,7 +171,7 @@ export default function SettingsPage() {
               { k: 'inapp', label: '站内通知', desc: '通知中心展示新事件（关闭后不再生成站内通知）' },
             ] as const).map((c) => (
               <label key={c.k} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-                <input type="checkbox" checked={channels[c.k]} onChange={(e) => (c.k === 'desktop' ? toggleDesktop(e.target.checked) : setChannels((s) => ({ ...s, [c.k]: e.target.checked })))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
+                <input type="checkbox" checked={channels[c.k]} onChange={(e) => (c.k === 'desktop' ? toggleDesktop(e.target.checked) : setChannels((s: any) => ({ ...s, [c.k]: e.target.checked })))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
                 <span style={{ fontSize: 13 }}>
                   <strong>{c.label}</strong>
                   <span style={{ color: '#999', marginLeft: 8 }}>{c.desc}</span>
@@ -181,12 +181,12 @@ export default function SettingsPage() {
           </div>
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
-              <input type="checkbox" checked={channels.dnd_enabled} onChange={(e) => setChannels((s) => ({ ...s, dnd_enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
+              <input type="checkbox" checked={channels.dnd_enabled} onChange={(e) => setChannels((s: any) => ({ ...s, dnd_enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
               <strong>免打扰时段</strong>
             </label>
-            <input type="time" value={channels.dnd_start} onChange={(e) => setChannels((s) => ({ ...s, dnd_start: e.target.value }))} disabled={!channels.dnd_enabled} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12, background: 'var(--background)', color: 'var(--foreground)' }} />
+            <input type="time" value={channels.dnd_start} onChange={(e) => setChannels((s: any) => ({ ...s, dnd_start: e.target.value }))} disabled={!channels.dnd_enabled} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12, background: 'var(--background)', color: 'var(--foreground)' }} />
             <span style={{ fontSize: 12, color: '#999' }}>至</span>
-            <input type="time" value={channels.dnd_end} onChange={(e) => setChannels((s) => ({ ...s, dnd_end: e.target.value }))} disabled={!channels.dnd_enabled} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12, background: 'var(--background)', color: 'var(--foreground)' }} />
+            <input type="time" value={channels.dnd_end} onChange={(e) => setChannels((s: any) => ({ ...s, dnd_end: e.target.value }))} disabled={!channels.dnd_enabled} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12, background: 'var(--background)', color: 'var(--foreground)' }} />
             <span style={{ fontSize: 12, color: '#999' }}>时段内新事件仅站内保留，邮件 / 桌面推送自动抑制</span>
             {channels.dnd_active_now && <span style={{ fontSize: 11, color: '#fff', background: '#d97706', padding: '2px 8px', borderRadius: 999 }}>当前处于免打扰时段</span>}
           </div>
@@ -206,7 +206,7 @@ export default function SettingsPage() {
           <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Mail size={15} color="#6366f1" /> 邮件推送（SMTP）<span style={{ fontSize: 11, fontWeight: 400, color: '#999' }}>配置后新事件经邮件真实发送；未配置则标记「待配置」</span></h2>
           <div style={{ display: 'grid', gap: 10 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-              <input type="checkbox" checked={mail.enabled} onChange={(e) => setMail((s) => ({ ...s, enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
+              <input type="checkbox" checked={mail.enabled} onChange={(e) => setMail((s: any) => ({ ...s, enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />
               <span style={{ fontSize: 13 }}><strong>启用 SMTP 邮件发送</strong></span>
             </label>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -220,7 +220,7 @@ export default function SettingsPage() {
               ] as const).map((f) => (
                 <label key={f.k} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ fontSize: 11.5, color: '#666' }}>{f.label}</span>
-                  <input value={mail[f.k]} placeholder={f.ph} onChange={(e) => setMail((s) => ({ ...s, [f.k]: e.target.value }))} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12.5, background: 'var(--background)', color: 'var(--foreground)' }} />
+                  <input value={mail[f.k]} placeholder={f.ph} onChange={(e) => setMail((s: any) => ({ ...s, [f.k]: e.target.value }))} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12.5, background: 'var(--background)', color: 'var(--foreground)' }} />
                 </label>
               ))}
             </div>

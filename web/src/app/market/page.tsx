@@ -10,7 +10,8 @@ type Book = {
   id: string; project_id: string; title: string; author: string; genre: string; tags: string[];
   intro: string; cover?: string | null; status: string;
   stats: { followers: number; stars: number; rating: number; readers: number };
-  chapters?: Chapter[]; updated_at: string;
+  chapters?: Chapter[]; updated_at: string; created_at?: string;
+  last_ch?: string; last_ch_title?: string; last_update?: string;
   my_follow?: boolean; my_star?: boolean; reviews?: Array<{ author: string; content: string; rating: number; created_at?: string }>;
 };
 type Reader = { title: string; content: string; word_count?: number; status?: string };
@@ -186,8 +187,25 @@ export default function MarketPage() {
               {list.map((b) => {
                 const live = (b.chapters || []).filter((c) => c.status !== '已撤回');
                 const last = live[live.length - 1];
-                const updatedDays = b.updated_at ? Math.floor((Date.now() - new Date(b.updated_at).getTime()) / 86400000) : null;
-                const isNew = tab === '追更' && updatedDays !== null && updatedDays < 7;
+                // v1.43：更新 / 收藏时间用后端真实字段（最新章节时间 last_update / 入库时间 created_at）
+                const rel = (ts: string | undefined | null): string => {
+                  if (!ts) return '—';
+                  const d = new Date(ts).getTime();
+                  if (Number.isNaN(d)) return '—';
+                  const diff = Date.now() - d;
+                  if (diff < 0) return '刚刚';
+                  const m = Math.floor(diff / 60000);
+                  if (m < 1) return '刚刚';
+                  if (m < 60) return `${m} 分钟前`;
+                  const h = Math.floor(m / 60);
+                  if (h < 24) return `${h} 小时前`;
+                  const dd = Math.floor(h / 24);
+                  if (dd === 1) return '昨天';
+                  if (dd < 7) return `${dd} 天前`;
+                  return `${dd} 天前`;
+                };
+                const updTs = b.last_update || (b.updated_at as string) || '';
+                const isNew = tab === '追更' && !!b.last_update && (Date.now() - new Date(b.last_update).getTime()) < 7 * 86400000;
                 return (
                 <div key={b.id} onClick={() => openDetail(b.id)} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, background: '#fff', cursor: 'pointer', transition: 'box-shadow .15s', position: 'relative' }}>
                   {(tab === '追更' || tab === '收藏') && (
@@ -213,10 +231,23 @@ export default function MarketPage() {
                   </div>
                   {tab !== '发现' && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, color: '#666', borderTop: '1px dashed #eee', paddingTop: 8 }}>
-                      <span>已更新至 <b style={{ color: '#6366f1' }}>{live.length}</b> 章</span>
-                      {last && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>· 最新：{last.title}</span>}
-                      {isNew && <span style={{ fontSize: 10, background: '#fee2e2', color: '#dc2626', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>有更新</span>}
-                      {!isNew && <span style={{ flexShrink: 0, color: '#bbb' }}>更新于 {updatedDays === null ? '—' : updatedDays === 0 ? '今天' : `${updatedDays} 天前`}</span>}
+                      {tab === '追更' ? (
+                        <>
+                          <span>已更新至 <b style={{ color: '#6366f1' }}>{live.length}</b> 章</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                            {b.last_ch && <>· 最新：{b.last_ch}{b.last_ch_title ? ` ${b.last_ch_title}` : ''}</>}
+                          </span>
+                          {isNew && <span style={{ fontSize: 10, background: '#fee2e2', color: '#dc2626', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>有新更新</span>}
+                          <span style={{ flexShrink: 0, color: '#bbb' }}>更新于 {rel(updTs)}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                            {b.last_ch ? `最新章节 · ${b.last_ch}` : '暂无章节'}
+                          </span>
+                          <span style={{ flexShrink: 0, color: '#bbb' }}>收藏于 {rel(b.created_at as string)}</span>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

@@ -68,6 +68,7 @@ class BookOut(BaseModel):
     status: BookStatus
     stats: Dict[str, Any] = {}     # followers / stars / rating / readers
     updated_at: datetime
+    created_at: Optional[datetime] = None   # 入库时间（收藏列表「收藏于」展示）
     chapters: List[ChapterOut] = []
 
 
@@ -95,23 +96,138 @@ def _reviews() -> dict:
     return platform_store.list_all(NS_REVIEWS)
 
 
+def _demo_id() -> str:
+    """真实 demo 账号 id（预置追更/收藏用真实登录用户，登录后列表可见）。"""
+    try:
+        from src.core.user_store import load_users
+        for uid, u in load_users().items():
+            if u.get("username") == "demo":
+                return uid
+    except Exception:
+        pass
+    return "u-demo"
+
+
+def _merge_uids(existing, pool):
+    """现有（真实操作）∪ 预置池，去重保序。"""
+    return list(dict.fromkeys((existing or []) + pool))
+
+
 def _seed():
-    if platform_store.get(NS_BOOKS, "bk-xiao"):
-        return
-    b = BookOut(id="bk-xiao", project_id="p-xiao", title="萧远行传奇", author="鸽巢信使",
-                genre="科幻 · 轻松", tags=["星际", "悬疑"], intro="鸽巢站信使卷进星际旧案。",
-                status=BookStatus.LIVE, stats={"followers": 128, "stars": 96, "rating": 4.8, "readers": 326},
-                updated_at=datetime.utcnow(),
+    """v1.43：市场真实化——6 本样书（不同题材 / 连载状态 / 章节节奏 / 作者），
+    追更 / 收藏预置（u-demo + 虚拟读者池 u-r1..u-r5，stats 有量感）；
+    bk-xiao（萧远行传奇）接入真实项目 34c603d4 章节正文（第 1 卷 · 第 001 章.md）。"""
+    import uuid
+    now = datetime.utcnow()
+    def days(n):
+        from datetime import timedelta
+        return now - timedelta(days=n)
+    def hours(n):
+        from datetime import timedelta
+        return now - timedelta(hours=n)
+    def ch(book_id, vol, ch, title, published_at, words):
+        return ChapterOut(book_id=book_id, vol=vol, ch=ch, title=title,
+                          status=ChapterStatus.LIVE, published_at=published_at, word_count=words)
+    books = [
+        BookOut(id="bk-xiao", project_id="34c603d4", title="萧远行传奇", author="鸽巢信使",
+                genre="科幻 · 轻松", tags=["星际", "悬疑", "少年"], intro="鸽巢站小信使卷进一桩跨越八年的星际旧案。",
+                status=BookStatus.LIVE, updated_at=hours(3),
+                created_at=days(58),
                 chapters=[
-                    ChapterOut(book_id="bk-xiao", vol=1, ch=1, title="初入鸽巢站", status=ChapterStatus.LIVE,
-                               published_at=datetime.utcnow(), word_count=2450),
-                    ChapterOut(book_id="bk-xiao", vol=1, ch=2, title="第一单生意", status=ChapterStatus.LIVE,
-                               published_at=datetime.utcnow(), word_count=2630),
-                ])
-    platform_store.put(NS_BOOKS, b.id, b.model_dump(mode="json"))
-    platform_store.put(NS_FOLLOWS, b.id, ["u-demo"])
-    platform_store.put(NS_STARS, b.id, ["u-demo"])
-    platform_store.put(NS_REVIEWS, b.id, [])
+                    ch("bk-xiao", 1, 1, "启程", hours(3), 2450),
+                    ch("bk-xiao", 1, 2, "旧书", days(5), 2630),
+                ]),
+        BookOut(id="bk-guixu", project_id="bk-guixu-proj", title="归墟行舟", author="听潮生",
+                genre="东方玄幻", tags=["仙侠", "舟行", "长生"], intro="以舟为伴，渡尽归墟八千里。",
+                status=BookStatus.LIVE, updated_at=days(1),
+                created_at=days(43),
+                chapters=[ch("bk-guixu", 1, i, t, days(i), 3100 + i * 120)
+                          for i, t in enumerate(["雾渡", "钓星", "纸灯笼", "老船工", "夜航", "碑林", "借风", "归墟口"], 1)]),
+        BookOut(id="bk-xinghe", project_id="bk-xinghe-proj", title="星河客栈", author="鹿角灯",
+                genre="星际种田", tags=["经营", "群像", "完结"], intro="在银河边开一家只收故事的客栈。",
+                status=BookStatus.LIVE, updated_at=days(21),
+                created_at=days(90),
+                chapters=[ch("bk-xinghe", 1, i, t, days(21 + 12 - i), 2800 + i * 90)
+                          for i, t in enumerate(["打烊之后", "长夜菜单", "漂流客", "星尘账单", "午夜座", "失物招领", "柜台上的信", "最后一盏灯", "打烊之前", "尾声"], 1)]),
+        BookOut(id="bk-mengjing", project_id="bk-mengjing-proj", title="梦境管理局", author="橘子汽水",
+                genre="都市异能", tags=["治愈", "单元剧", "梦境"], intro="修梦师登记处：梦里坏掉的东西，都归我们管。",
+                status=BookStatus.LIVE, updated_at=hours(9),
+                created_at=days(30),
+                chapters=[ch("bk-mengjing", 1, i, t, hours(120 - i * 18), 2600 + i * 80)
+                          for i, t in enumerate(["一号窗口", "淋雨的电梯", "第七层", "糖果屋", "失眠者"], 1)]),
+        BookOut(id="bk-shanhai", project_id="bk-shanhai-proj", title="山海食堂", author="一碗风",
+                genre="美食治愈", tags=["美食", "山海经", "日常"], intro="山海经里的异兽，都在这家深夜食堂打过卡。",
+                status=BookStatus.LIVE, updated_at=days(2),
+                created_at=days(16),
+                chapters=[ch("bk-shanhai", 1, i, t, days(6 - i), 2400 + i * 60)
+                          for i, t in enumerate(["招牌是赑屃汤", "九尾狐的甜点", "烛阴打烊"], 1)]),
+        BookOut(id="bk-baigu", project_id="bk-baigu-proj", title="百骨歌", author="雾中客",
+                genre="暗黑奇幻", tags=["志怪", "复仇", "长夜"], intro="人骨为笔，血作墨，写一首百骨长歌。",
+                status=BookStatus.LIVE, updated_at=hours(30),
+                created_at=days(64),
+                chapters=[ch("bk-baigu", 1, i, t, hours(160 - i * 36), 3000 + i * 110)
+                          for i, t in enumerate(["第一根骨", "无名坟", "更夫", "灯下客"], 1)]),
+    ]
+    readers = ["u-demo", "u-r1", "u-r2", "u-r3", "u-r4", "u-r5"]
+    for b in books:
+        old = platform_store.get(NS_BOOKS, b.id)
+        if b.id == "bk-xiao" and old:
+            # 升级旧种子：接入真实项目正文（34c603d4 · 第 001 章.md）与最新章节结构
+            old.update(b.model_dump(mode="json"))
+            platform_store.put(NS_BOOKS, b.id, old)
+            continue
+        if not old:
+            platform_store.put(NS_BOOKS, b.id, b.model_dump(mode="json"))
+        if not platform_store.get(NS_REVIEWS, b.id):
+            platform_store.put(NS_REVIEWS, b.id, [])
+    # 追更 / 收藏预置（幂等合并：现有真实操作 ∪ 预置池；demo 登录后可见）
+    demo = _demo_id()
+    pool = [demo, "u-r1", "u-r2", "u-r3", "u-r4", "u-r5"]
+    f_plan = {
+        "bk-xiao": pool[:4], "bk-guixu": pool[:4], "bk-mengjing": pool[:5],
+        "bk-shanhai": pool[:3], "bk-baigu": pool[:2],
+    }
+    s_plan = {
+        "bk-xiao": pool[:4], "bk-xinghe": pool[:5], "bk-mengjing": pool[:3],
+        "bk-shanhai": pool[:2], "bk-baigu": pool[:4],
+    }
+    for bid, want in f_plan.items():
+        platform_store.put(NS_FOLLOWS, bid, _merge_uids(_follows().get(bid), want))
+    for bid, want in s_plan.items():
+        platform_store.put(NS_STARS, bid, _merge_uids(_stars().get(bid), want))
+    # 已上架书评预置（仅补种）
+    if not _reviews().get("bk-xiao"):
+        platform_store.put(NS_REVIEWS, "bk-xiao", [
+            {"user": "u-r2", "content": "开篇的雾气和旧书线索埋得很舒服，追了。", "rating": 4.8, "at": days(6).isoformat()},
+            {"user": "u-r4", "content": "少年感很足，信使设定有新意。", "rating": 4.5, "at": days(2).isoformat()},
+        ])
+    if not _reviews().get("bk-xinghe"):
+        platform_store.put(NS_REVIEWS, "bk-xinghe", [
+            {"user": "u-r3", "content": "完结撒花，最后一盏灯看哭了。", "rating": 5.0, "at": days(14).isoformat()},
+        ])
+
+
+def _aggregate_stats(book_id: str, base: Dict[str, Any]) -> Dict[str, Any]:
+    """v1.43：stats 实时聚合——followers / stars / readers / rating 由真实数组计算，
+    书卡与详情数字随追更 / 收藏 / 书评实时变化（不再静态）。"""
+    follows = _follows().get(book_id, [])
+    stars = _stars().get(book_id, [])
+    revs = _reviews().get(book_id, [])
+    rating = round(sum(r["rating"] for r in revs) / len(revs), 1) if revs else float(base.get("rating") or 0)
+    return {
+        "followers": len(follows),
+        "stars": len(stars),
+        "readers": len(follows) + len(revs),
+        "rating": rating,
+    }
+
+
+def _latest_live(book: Dict[str, Any]):
+    """最新章节（已发布）→ (vol, ch, title, published_at)。"""
+    live = [c for c in book.get("chapters", []) if c.get("status") == ChapterStatus.LIVE.value]
+    if not live:
+        return None
+    return max(live, key=lambda c: (c.get("published_at") or "").__str__())
 
 
 _seed()
@@ -189,25 +305,43 @@ async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(
 @router.get("/market/books")
 async def discover(view: Optional[str] = None, q: Optional[str] = None,
                    user: dict = Depends(require_auth)):
-    """发现 / 追更 / 收藏 三视图；默认仅返回已上架作品。"""
+    """发现 / 追更 / 收藏 三视图；默认仅返回已上架作品。
+    v1.43：stats 实时聚合；追更视图带最新章节与更新时间并按更新倒序（有更新的在前）；
+    收藏视图附 created_at（收藏列表展示「收藏于」）。"""
     items = [b for b in _books().values() if b.get("status") == BookStatus.LIVE.value]
     uid = user.get("id")
     if view == "follow":
         items = [b for b in items if uid in _follows().get(b["id"], [])]
+        # 追更排序：最新章节更新时间倒序（今天更新 / 最近更新在前）
+        def fu(b):
+            last = _latest_live(b)
+            return (last or {}).get("published_at") or ""
+        items.sort(key=fu, reverse=True)
     elif view == "star":
         items = [b for b in items if uid in _stars().get(b["id"], [])]
+        items.sort(key=lambda b: (b.get("created_at") or b.get("updated_at") or "").__str__(), reverse=True)
     if q:
         items = [b for b in items if q.lower() in (b["title"] + b["author"] + " ".join(b.get("tags", []))).lower()]
-    return items
+    out = []
+    for b in items:
+        last = _latest_live(b)
+        item = dict(b)
+        item["stats"] = _aggregate_stats(b["id"], b.get("stats") or {})
+        item["last_ch"] = (f"卷{last['vol']} · 第{last['ch']}章" if last else "")
+        item["last_ch_title"] = (last.get("title") or "") if last else ""
+        item["last_update"] = (last.get("published_at") or "") if last else ""
+        out.append(item)
+    return out
 
 
 @router.get("/market/books/{book_id}")
 async def book_detail(book_id: str, user: dict = Depends(require_auth)):
-    """作品详情（含章节目录 + 我的追更/收藏状态）。"""
+    """作品详情（含章节目录 + 我的追更/收藏状态 + 实时聚合统计）。"""
     b = platform_store.get(NS_BOOKS, book_id)
     if not b or b.get("status") == BookStatus.DOWN.value:
         raise HTTPException(404, "作品不存在或已下架")
     uid = user.get("id")
+    b["stats"] = _aggregate_stats(book_id, b.get("stats") or {})
     return b | {
         "my_follow": uid in _follows().get(book_id, []),
         "my_star": uid in _stars().get(book_id, []),

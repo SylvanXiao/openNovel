@@ -103,9 +103,30 @@ export default function DialogsPage() {
     { id: 'plugin:平台发布助手', label: '平台发布', group: '插件', on: false },
     { id: 'plugin:定时发布编排', label: '定时发布', group: '插件', on: false },
   ];
+  const [installedAbilities, setInstalledAbilities] = useState<Array<{ id: string; label: string; group: '技能' | 'MCP' | '插件'; on: boolean }>>([]);
   const [selPartner, setSelPartner] = useState('青鸾');
   const [abilities, setAbilities] = useState<string[]>(ABILITIES.filter((a) => a.on).map((a) => a.id));
   const [showAbilities, setShowAbilities] = useState(false);
+
+  // v1.42.9：能力市场安装并启用的能力动态并入对话面板（与内置场景组一起展示、可开关、随消息注入）
+  useEffect(() => {
+    api
+      .request('/abilities')
+      .then((r: any) => {
+        const map: Record<string, string> = { skill: '技能', plugin: '插件', mcp: 'MCP' };
+        const rows: Array<{ id: string; label: string; group: '技能' | 'MCP' | '插件'; on: boolean }> = [];
+        for (const t of ['skill', 'plugin', 'mcp']) {
+          for (const a of (r?.[t] || [])) {
+            if (!a?.id || !a?.enabled) continue;
+            const id = `${t}:${a.id}`;
+            if (ABILITIES.some((b) => b.id === id || b.label === (a.name || a.id))) continue;
+            rows.push({ id, label: a.name || a.id, group: map[t] as '技能' | 'MCP' | '插件', on: false });
+          }
+        }
+        setInstalledAbilities(rows);
+      })
+      .catch(() => { /* 已安装能力加载失败不阻塞（仅显示内置场景组） */ });
+  }, []);
 
   // 版本历史 / 回滚
   const [showVersions, setShowVersions] = useState(false);
@@ -346,12 +367,14 @@ export default function DialogsPage() {
     if (!intent) return;
     setIntentBusy(true);
     setIntentResult(null);
+    setError(null);
     try {
-      const r = await api.executeIntent({ project_id: projectId, intent: intent });
+      const r = await api.executeIntent({ project_id: projectId, intent: intent }, 120000);
       setIntentResult(r);
       setError(null);
     } catch (e: any) {
-      setError(e.message || '意图执行失败');
+      setError('意图执行失败：' + (e.message || e));
+      setIntentResult(null);
     } finally {
       setIntentBusy(false);
     }
@@ -556,7 +579,7 @@ export default function DialogsPage() {
                         <div key={g} style={{ marginBottom: 8 }}>
                           <p style={{ margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: '#9ca3af' }}>{g}</p>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {ABILITIES.filter((a) => a.group === g).map((a) => {
+                            {[...ABILITIES, ...installedAbilities].filter((a) => a.group === g).map((a) => {
                               const on = abilities.includes(a.id);
                               return (
                                 <button key={a.id} onClick={() => setAbilities((prev) => on ? prev.filter((x) => x !== a.id) : [...prev, a.id])}

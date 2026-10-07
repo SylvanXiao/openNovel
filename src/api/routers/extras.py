@@ -244,11 +244,13 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
 
 def _resolve_abilities(abilities: Optional[List[str]] = None) -> list:
     """v1.42.4：把前端能力面板启用项（skill:能力名 / plugin:能力名 / mcp:能力名）解析为注册表能力。
-    未注册项忽略（不影响对话），返回 {name, kind, desc, side_effect, target} 列表。"""
+    v1.42.9：未注册项继续查「已安装能力」（能力市场安装并启用的技能/插件/MCP），命中则并入。
+    未命中项忽略（不影响对话），返回 {name, kind, desc, side_effect, target} 列表。"""
     if not abilities:
         return []
     from src.core.capability_registry import CAPABILITY_REGISTRY
     resolved = []
+    pending = []
     for item in abilities:
         name = item
         if ":" in item:
@@ -256,6 +258,31 @@ def _resolve_abilities(abilities: Optional[List[str]] = None) -> list:
         cap = CAPABILITY_REGISTRY.get(name)
         if cap:
             resolved.append(cap)
+        else:
+            pending.append((name, item))
+    if pending:
+        try:
+            from src.core import platform_store
+            from src.api.routers.abilities import NS as AB_NS
+            installed = platform_store.list_all(AB_NS)
+        except Exception:  # noqa: BLE001
+            installed = {}
+        for name, raw in pending:
+            if name not in installed:
+                continue
+            it = installed[name]
+            if not it.get("enabled"):
+                continue
+            perm = it.get("permissions") or {}
+            # side_effect 按能力声明权限范围推断：外部副作用→L2（逐次确认）；写入→L1（确认）；只读→L0（自动）
+            se = "L2_external" if (perm.get("external") or "").strip() else ("L1_write" if (perm.get("write") or "").strip() else "L0_read")
+            resolved.append({
+                "name": it.get("name", name),
+                "kind": it.get("type", "mcp"),
+                "desc": it.get("description", ""),
+                "side_effect": se,
+                "target": "安装能力·按权限范围执行",
+            })
     return resolved
 
 

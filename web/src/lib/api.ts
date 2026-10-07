@@ -197,6 +197,29 @@ class ApiClient {
       },
     };
 
+    // v1.42.9：支持超时（默认不限制；长任务如意图执行/章节生成可显式传 timeout）
+    let controller: AbortController | null = null;
+    const t = (options as any)?.timeout;
+    if (t && t > 0) {
+      controller = new AbortController();
+      const timer = setTimeout(() => controller!.abort(), t);
+      config.signal = controller.signal;
+      const onEnd = () => clearTimeout(timer);
+      try {
+        const response = await fetch(url, config);
+        onEnd();
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+          throw new Error(error.detail || `HTTP ${response.status}`);
+        }
+        return response.json();
+      } catch (e: any) {
+        onEnd();
+        if (e?.name === 'AbortError') throw new Error('请求超时（模型响应过慢，请重试或检查模型配置）');
+        throw e;
+      }
+    }
+
     const response = await fetch(url, config);
     
     if (!response.ok) {
@@ -562,7 +585,7 @@ class ApiClient {
   async executeIntent(data: {
     project_id?: string;
     intent: Record<string, unknown>;
-  }): Promise<{
+  }, timeout?: number): Promise<{
     success: boolean;
     action: string;
     skill_used?: string | null;
@@ -574,6 +597,7 @@ class ApiClient {
     return this.request('/intent/execute', {
       method: 'POST',
       body: JSON.stringify(data),
+      timeout,
     });
   }
 

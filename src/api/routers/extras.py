@@ -191,8 +191,11 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
         body_content = body_content.split("---")[0]
     body_content = body_content.strip()
     
+    # v1.45：项目设定库 / 前文章节注入（与用户附加资料并列，真实参与生成）
+    setting_ctx = _load_project_setting_context(project_id)
+    merged_context = "\n\n".join(x for x in (setting_ctx, request.context or "") if x.strip())
     # 构建对话提示
-    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, request.context, request.scope)
+    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope)
 
     try:
         if request.model:
@@ -284,6 +287,54 @@ def _resolve_abilities(abilities: Optional[List[str]] = None) -> list:
                 "target": "安装能力·按权限范围执行",
             })
     return resolved
+
+
+def _load_project_setting_context(project_id: str, budget_chars: int = 2600) -> str:
+    """v1.45：加载项目设定库与最近章节前文，供章节对话 / 章节生成真实注入。
+    - 设定库：projects/<pid>/设定库/{世界观,角色,大纲}.md（存在才读，各按比例截断）
+    - 前文：章节/卷N/第NNN章.md 最近 2 章（各约 1/4 预算）
+    返回拼接文本（无数据返回空串）；失败静默降级为空。"""
+    import os
+    try:
+        from src.api.deps import project_manager
+        root = os.path.join(project_manager.projects_root, project_id)
+        if not os.path.isdir(root):
+            return ""
+        chunks = []
+        remain = budget_chars
+        setting_dir = os.path.join(root, "设定库")
+        for fname, label in (("世界观.md", "世界观设定"), ("角色.md", "角色档案"), ("大纲.md", "故事大纲")):
+            p = os.path.join(setting_dir, fname)
+            if os.path.exists(p):
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        txt = f.read().strip()
+                except Exception:  # noqa: BLE001
+                    continue
+                if txt:
+                    part = txt[: max(200, remain // 3)]
+                    chunks.append(f"【{label}】\n{part}")
+        # 最近 2 章前文
+        chap_dir = os.path.join(root, "章节")
+        if os.path.isdir(chap_dir):
+            files = []
+            for vol in sorted(os.listdir(chap_dir)):
+                vdir = os.path.join(chap_dir, vol)
+                if os.path.isdir(vdir):
+                    for fn in sorted(os.listdir(vdir)):
+                        if fn.endswith(".md"):
+                            files.append(os.path.join(vdir, fn))
+            for p in files[-2:]:
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        txt = f.read().strip()
+                except Exception:  # noqa: BLE001
+                    continue
+                if txt:
+                    chunks.append(f"【前文章节 {os.path.basename(p)}】\n{txt[: max(200, remain // 5)]}")
+        return "\n\n".join(chunks)[: budget_chars * 2]
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optional[List[str]] = None,
@@ -399,7 +450,10 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
             body_content = body_content.split("---")[0]
         body_content = body_content.strip()
 
-        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, request.context, request.scope)
+        # v1.45：项目设定库 / 前文章节注入（与用户附加资料并列，真实参与生成）
+        setting_ctx = _load_project_setting_context(project_id)
+        merged_context = "\n\n".join(x for x in (setting_ctx, request.context or "") if x.strip())
+        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope)
         chapter_id = f"{volume}-{chapter_num}"
 
         yield sse({"type": "start", "chapter_id": chapter_id})

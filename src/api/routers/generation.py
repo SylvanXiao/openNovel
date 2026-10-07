@@ -1266,6 +1266,47 @@ def _backup_version(project_id: str, volume: int, chapter: int, content: str) ->
     return vid
 
 
+def _load_project_setting_context(pid: str, budget_chars: int = 2400) -> str:
+    """v1.45：加载项目设定库（世界观/角色/大纲）+ 最近章节前文，供章节写入 prompt 注入。
+    与 extras._load_project_setting_context 同构；失败静默降级为空串。"""
+    try:
+        root = os.path.join(project_manager.projects_root, pid)
+        if not os.path.isdir(root):
+            return ""
+        chunks = []
+        setting_dir = os.path.join(root, "设定库")
+        for fname, label in (("世界观.md", "世界观设定"), ("角色.md", "角色档案"), ("大纲.md", "故事大纲")):
+            p = os.path.join(setting_dir, fname)
+            if os.path.exists(p):
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        txt = f.read().strip()
+                except Exception:  # noqa: BLE001
+                    continue
+                if txt:
+                    chunks.append(f"【{label}】\n{txt[: max(200, budget_chars // 3)]}")
+        chap_dir = os.path.join(root, "章节")
+        if os.path.isdir(chap_dir):
+            files = []
+            for vol in sorted(os.listdir(chap_dir)):
+                vdir = os.path.join(chap_dir, vol)
+                if os.path.isdir(vdir):
+                    for fn in sorted(os.listdir(vdir)):
+                        if fn.endswith(".md"):
+                            files.append(os.path.join(vdir, fn))
+            for p in files[-2:]:
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        txt = f.read().strip()
+                except Exception:  # noqa: BLE001
+                    continue
+                if txt:
+                    chunks.append(f"【前文章节 {os.path.basename(p)}】\n{txt[: max(200, budget_chars // 5)]}")
+        return "\n\n".join(chunks)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 async def _llm(prompt: str, task_type: str = "intent_parse", max_tokens: int = 900) -> str:
     """调模型路由（tokenhub / 用户配置）。"""
     from src.core.model_router import ModelRouter
@@ -1337,11 +1378,15 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             meta = _project_meta(pid)
             ch_path = _project_chapter_path(pid, volume, chapter)
             instruction = params.get("instruction", "")
+            # v1.45：设定库 / 前文章节真实注入（无设定库时自动降级为仅 meta）
+            setting_ctx = _load_project_setting_context(pid)
+            setting_block = f"\n\n## 项目设定库与已写前文\n{setting_ctx}" if setting_ctx else ""
             if action == "write":
                 # 新章节（已存在则视为续写覆写）
+                inst = f"\n本章情节要求（用户指令）：{instruction}" if instruction else ""
                 prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {volume} 卷第 {chapter} 章的正文。
-设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。
-要求：约 800 字，情节推进自然，保留悬念；只输出正文，不要标题与解释。"""
+设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。{setting_block}{inst}
+要求：严格遵循设定库（世界观 / 角色 / 大纲的专有名词与规则必须落到行文），保持人物性格 / 主线一致，情节推进自然，保留悬念；约 800 字，只输出正文，不要标题与解释。"""
             else:
                 old = ""
                 if os.path.exists(ch_path):
@@ -1349,8 +1394,8 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                         old = f.read()[:1200]
                 prompt = f"""你是小说平台主笔「青鸾」。用户要求修订第 {volume} 卷第 {chapter} 章。
 修订指令：{instruction or '优化文笔与节奏'}
-现章节开头：{old or '（章节不存在，将新建）'}
-输出修订后正文（约 800 字），只输出正文。"""
+现章节开头：{old or '（章节不存在，将新建）'}{setting_block}
+输出修订后正文（约 800 字），严格遵循设定库，只输出正文。"""
             content = await _llm(prompt, task_type="chapter_write", max_tokens=1400)
             if not content:
                 return {"success": False, "action": action, "result_text": "模型未返回内容（请检查模型配置）", "skill_used": skill_used}

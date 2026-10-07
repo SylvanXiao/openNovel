@@ -240,7 +240,8 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
             "success": True,
             "response": content,
             "annotations": annotations,
-            "chapter_id": f"{volume}-{chapter_num}"
+            "chapter_id": f"{volume}-{chapter_num}",
+            "injected": _inject_summary(project_id)
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -333,6 +334,36 @@ def _load_project_setting_context(project_id: str, budget_chars: int = 2600) -> 
                 if txt:
                     chunks.append(f"【前文章节 {os.path.basename(p)}】\n{txt[: max(200, remain // 5)]}")
         return "\n\n".join(chunks)[: budget_chars * 2]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _inject_summary(project_id: str) -> str:
+    """v1.46：本次注入的设定上下文摘要（供前端展示「设定参与生成」感知徽标）。"""
+    try:
+        from src.api.deps import project_manager
+        root = os.path.join(project_manager.projects_root, project_id)
+        parts = []
+        setting_dir = os.path.join(root, "设定库")
+        for fname, label in (("世界观.md", "世界观"), ("角色.md", "角色"), ("大纲.md", "大纲")):
+            p = os.path.join(setting_dir, fname)
+            if os.path.exists(p):
+                try:
+                    n = len(open(p, "r", encoding="utf-8").read().strip())
+                except Exception:  # noqa: BLE001
+                    continue
+                if n:
+                    parts.append(f"{label}.md({n // 1000}.{n % 1000 // 100}k)")
+        chap_dir = os.path.join(root, "章节")
+        nprev = 0
+        if os.path.isdir(chap_dir):
+            for vol in sorted(os.listdir(chap_dir)):
+                vdir = os.path.join(chap_dir, vol)
+                if os.path.isdir(vdir):
+                    nprev += len([f for f in os.listdir(vdir) if f.endswith(".md")])
+        if nprev:
+            parts.append(f"前文{min(nprev, 2)}章")
+        return " · ".join(parts) or ""
     except Exception:  # noqa: BLE001
         return ""
 
@@ -455,8 +486,9 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
         merged_context = "\n\n".join(x for x in (setting_ctx, request.context or "") if x.strip())
         chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope)
         chapter_id = f"{volume}-{chapter_num}"
+        injected_summary = _inject_summary(project_id)
 
-        yield sse({"type": "start", "chapter_id": chapter_id})
+        yield sse({"type": "start", "chapter_id": chapter_id, "injected": injected_summary})
 
         full_content = ""
         try:

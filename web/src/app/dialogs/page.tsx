@@ -253,6 +253,12 @@ export default function DialogsPage() {
         current.project_id,
         chatBody,
         {
+          onStart: (info) => {
+            // v1.46：注入设定摘要 → 对话流顶部感知气泡（仅当确有注入）
+            if (info?.injected) {
+              setMessages((m) => [...m, { role: 'assistant', content: `📎 本次对话注入设定：${info.injected}` }]);
+            }
+          },
           onDelta: (_d, acc) => {
             full = acc;
             setMessages((m) => {
@@ -369,7 +375,7 @@ export default function DialogsPage() {
     setIntentResult(null);
     setError(null);
     try {
-      const r = await api.executeIntent({ project_id: projectId, intent: intent }, 120000);
+      const r = await api.executeIntent({ project_id: projectId, intent: intent });
       setIntentResult(r);
       setError(null);
     } catch (e: any) {

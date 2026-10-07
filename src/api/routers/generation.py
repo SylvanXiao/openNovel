@@ -1412,6 +1412,50 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 "detail": content.strip()[:220],
             }
 
+        if action == "batch_write":
+            # 批量写作：按 start_chapter + count 顺序生成 N 章（v1.46），每章与前文衔接并注入设定库
+            if not pid:
+                return {"success": False, "action": action, "result_text": "执行批量写作需指定项目（project_id）", "skill_used": skill_used}
+            meta = _project_meta(pid)
+            volume = int(params.get("volume") or 1)
+            start = int(params.get("start_chapter") or 1)
+            count = min(max(int(params.get("count") or 3), 1), 10)
+            inst = params.get("instruction", "")
+            setting_ctx = _load_project_setting_context(pid)
+            setting_block = f"\n\n## 项目设定库与已写前文\n{setting_ctx}" if setting_ctx else ""
+            inst_block = f"\n本章情节要求（用户指令）：{inst}" if inst else ""
+            results: List[str] = []
+            written = 0
+            for i in range(count):
+                ch = start + i
+                ch_path = _project_chapter_path(pid, volume, ch)
+                prev = ""
+                if ch > 1:
+                    pp = _project_chapter_path(pid, volume, ch - 1)
+                    if os.path.exists(pp):
+                        prev = open(pp, "r", encoding="utf-8").read()[:900]
+                prev_block = f"\n上一章末尾：{prev}" if prev else ""
+                prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {volume} 卷第 {ch} 章的正文。
+设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。{setting_block}{prev_block}{inst_block}
+要求：严格遵循设定库，与上一章情节自然衔接，保持人物性格 / 世界观 / 大纲主线一致，保留章节悬念；约 800 字，只输出正文，不要标题与解释。"""
+                content = (await _llm(prompt, task_type="chapter_write", max_tokens=1400)).strip()
+                if not content:
+                    results.append(f"第{ch}章生成失败（模型无返回）")
+                    continue
+                existed = os.path.exists(ch_path)
+                if existed:
+                    _backup_version(pid, volume, ch, open(ch_path, "r", encoding="utf-8").read())
+                os.makedirs(os.path.dirname(ch_path), exist_ok=True)
+                with open(ch_path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                written += 1
+                results.append(f"第{ch}章{'重写' if existed else '新建'}（{len(content)}字）")
+            return {
+                "success": written > 0, "action": action, "skill_used": skill_used,
+                "result_text": f"批量写作完成：{written}/{count} 章成功（{'; '.join(results)}）",
+                "detail": f"卷{volume} 第{start}-{start + count - 1}章 · 成功 {written} 章" if written else "全部失败，请检查模型配置",
+            }
+
         if action == "review":
             if not pid:
                 return {"success": False, "action": action, "result_text": "审校需指定项目", "skill_used": skill_used}

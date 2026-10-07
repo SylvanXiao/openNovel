@@ -3694,6 +3694,7 @@ export default function WorkspacePage() {
               projectId={currentProject.project_id}
               projectName={currentProject.name}
               chapters={chaptersList as unknown as WorkspaceChapter[]}
+              onChaptersChanged={() => loadChaptersList(currentProject.project_id)}
               onChapterChat={async (chapterId, message) => {
                 addMessage({
                   id: generateMessageId(),
@@ -3722,10 +3723,22 @@ export default function WorkspacePage() {
                 };
 
                 try {
+                  // v1.46：start 事件携带注入设定摘要 → 插入「设定参与生成」感知气泡
                   await api.chapterChatStream(
                     currentProject.project_id,
                     { chapter_id: chapterId, message, abilities: CHAPTER_CHAT_ABILITIES },
                     {
+                      onStart: (info) => {
+                        if (info?.injected) {
+                          addMessage({
+                            id: generateMessageId(),
+                            fromAgent: '设定注入',
+                            content: `📎 本次对话已注入项目设定：${info.injected}`,
+                            timestamp: new Date(),
+                            type: 'chat',
+                          });
+                        }
+                      },
                       onDelta: (_delta, full) => ensureAssistantMessage(full),
                     }
                   );

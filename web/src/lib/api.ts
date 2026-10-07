@@ -585,7 +585,7 @@ class ApiClient {
   async executeIntent(data: {
     project_id?: string;
     intent: Record<string, unknown>;
-  }, timeout?: number): Promise<{
+  }): Promise<{
     success: boolean;
     action: string;
     skill_used?: string | null;
@@ -593,11 +593,11 @@ class ApiClient {
     chapter_ref?: string;
     task_id?: string;
     detail?: string;
+    error?: string;
   }> {
     return this.request('/intent/execute', {
       method: 'POST',
       body: JSON.stringify(data),
-      timeout,
     });
   }
 
@@ -821,16 +821,19 @@ class ApiClient {
     handlers: {
       onDelta?: (delta: string, full: string) => void;
       onModel?: (model: string) => void;
+      onStart?: (data: { chapter_id: string; injected?: string }) => void;
       signal?: AbortSignal;
     } = {}
   ): Promise<{
     response: string;
     annotations: Array<{ id: string; type: string; start: number; end: number; content: string }>;
     chapter_id: string;
+    injected?: string;
   }> {
     let full = '';
     let annotations: Array<{ id: string; type: string; start: number; end: number; content: string }> = [];
     let chapterId = data.chapter_id;
+    let injected: string | undefined;
 
     for await (const event of this.streamSSE(
       `/projects/${projectId}/chapter-chat/stream`,
@@ -838,7 +841,11 @@ class ApiClient {
       handlers.signal
     )) {
       const type = event.type as string;
-      if (type === 'delta') {
+      if (type === 'start') {
+        chapterId = (event.chapter_id as string) || chapterId;
+        injected = (event.injected as string) || undefined;
+        handlers.onStart?.({ chapter_id: chapterId, injected });
+      } else if (type === 'delta') {
         const chunk = (event.content as string) || '';
         full += chunk;
         handlers.onDelta?.(chunk, full);
@@ -854,7 +861,7 @@ class ApiClient {
       }
     }
 
-    return { response: full, annotations, chapter_id: chapterId };
+    return { response: full, annotations, chapter_id: chapterId, injected };
   }
 
   async chapterApply(

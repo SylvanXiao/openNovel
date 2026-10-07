@@ -148,13 +148,24 @@ class ModelManager:
         """
         if self.enable_router and self.router:
             max_tokens = kwargs.pop("max_tokens", 4096)
+            got_delta = False
             async for event in self.router.call_stream(
                 prompt=prompt,
                 preferred_model=model_name,
                 max_tokens=max_tokens,
                 **kwargs
             ):
+                if event.get("type") == "delta":
+                    got_delta = True
                 yield event
+            # v1.46：部分供应商（如 deepseek 经代理）SSE 流式可能返回空内容；
+            # 零 delta 时降级为非流式调用补发一次完整响应，避免对话/写作静默失败。
+            if not got_delta:
+                result = await self.call_model(model_name, prompt, max_tokens=max_tokens, **kwargs)
+                if result.get("success") and result.get("response"):
+                    yield {"type": "delta", "content": result["response"]}
+                else:
+                    yield {"type": "error", "error": result.get("error", "流式调用无返回且非流式降级失败")}
             return
 
         # 未启用路由器：没有可复用的直连流式实现，降级为一次性返回

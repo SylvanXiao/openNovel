@@ -18,6 +18,8 @@ interface NewWorkspaceLayoutProps {
   onChapterChat?: (chapterId: string, message: string) => Promise<string>;
   onChapterReview?: (volume: number, chapter: number) => Promise<ReviewData | null>;
   onApplySuggestion?: (chapterId: string, suggestion: string, original: string) => Promise<boolean>;
+  /** v1.46：生成设定 / 大纲 / 章节后刷新章节与设定数据 */
+  onChaptersChanged?: () => void;
 }
 
 type RightTab = "chapter" | "team";
@@ -34,6 +36,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   onChapterChat,
   onChapterReview,
   onApplySuggestion,
+  onChaptersChanged,
 }) => {
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState<boolean>(() => typeof window !== "undefined" && window.innerWidth < 1280);
   const [activeTab, setActiveTab] = useState<RightTab>("chapter");
@@ -66,6 +69,47 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [ttsRole, setTtsRole] = useState<"narration" | "male" | "female">("narration");
+
+  // v1.46：工作台直接发起「生成设定 / 大纲 / 章节 / 批量章节」
+  const [genOpen, setGenOpen] = useState(false);
+  const [genDialog, setGenDialog] = useState<null | "setting" | "chapter" | "batch">(null);
+  const [genKind, setGenKind] = useState<"worldview" | "character" | "outline">("worldview");
+  const [genVolume, setGenVolume] = useState(1);
+  const [genChapter, setGenChapter] = useState(1);
+  const [genStart, setGenStart] = useState(1);
+  const [genCount, setGenCount] = useState(3);
+  const [genInstruction, setGenInstruction] = useState("");
+  const [genLoading, setGenLoading] = useState(false);
+  const [genMsg, setGenMsg] = useState<string | null>(null);
+
+  const runGen = async () => {
+    setGenLoading(true);
+    setGenMsg(null);
+    try {
+      if (genDialog === "setting") {
+        const res = await api.executeIntent({ project_id: projectId, intent: { action: genKind, params: {} } });
+        setGenMsg(res?.result_text || res?.error || "已执行");
+      } else if (genDialog === "chapter") {
+        const res = await api.executeIntent({
+          project_id: projectId,
+          intent: { action: "write", params: { volume: genVolume, chapter: genChapter, instruction: genInstruction || "自然推进剧情，保持设定一致" } },
+        });
+        setGenMsg(res?.result_text || res?.error || "已执行");
+        if (res?.success) onChaptersChanged?.();
+      } else if (genDialog === "batch") {
+        const res = await api.executeIntent({
+          project_id: projectId,
+          intent: { action: "batch_write", params: { volume: genVolume, start_chapter: genStart, count: genCount, instruction: genInstruction || "自然推进剧情，保持设定一致" } },
+        });
+        setGenMsg(res?.result_text || res?.error || "已执行");
+        if (res?.success) onChaptersChanged?.();
+      }
+    } catch (e: any) {
+      setGenMsg(`执行失败：${e?.message || String(e)}`);
+    } finally {
+      setGenLoading(false);
+    }
+  };
 
   // 版本对比 / 采纳（章节编辑面板内）
   const [showVersionsPanel, setShowVersionsPanel] = useState(false);
@@ -547,6 +591,41 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="relative">
+              <button
+                onClick={() => setGenOpen(!genOpen)}
+                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
+              >
+                <Sparkles size={14} />
+                生成
+              </button>
+              {genOpen && (
+                <div
+                  className="absolute right-0 top-full mt-1 z-50 w-44 rounded-lg border shadow-lg bg-background overflow-hidden"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  {([
+                    ["世界观", "setting", "worldview"],
+                    ["角色档案", "setting", "character"],
+                    ["故事大纲", "setting", "outline"],
+                    ["章节", "chapter", null],
+                    ["批量章节", "batch", null],
+                  ] as const).map(([label, dlg, kind]) => (
+                    <button
+                      key={label}
+                      className="w-full text-left px-3 py-2 text-sm hover:bg-[var(--muted)]"
+                      onClick={() => {
+                        setGenDialog(dlg);
+                        setGenKind((kind as any) || genKind);
+                        setGenOpen(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               onClick={handleContinue}
               disabled={!selectedChapter || assistLoading || contentLoading}
@@ -1103,6 +1182,126 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           </>
         )}
       </aside>
+
+      {/* v1.46：生成设定 / 大纲 / 章节 / 批量章节 弹窗 */}
+      {genDialog && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40" onClick={() => { if (!genLoading) setGenDialog(null); }}>
+          <div
+            className="w-[420px] rounded-xl border shadow-xl p-5 bg-background"
+            style={{ borderColor: "var(--border)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-medium">
+                {genDialog === "setting"
+                  ? `生成${genKind === "worldview" ? "世界观" : genKind === "character" ? "角色档案" : "故事大纲"}`
+                  : genDialog === "chapter" ? "生成章节" : "批量生成章节"}
+              </h3>
+              <button onClick={() => setGenDialog(null)} className="opacity-60 hover:opacity-100">
+                <X size={16} />
+              </button>
+            </div>
+
+            {genDialog === "setting" && (
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  {(["worldview", "character", "outline"] as const).map((k) => (
+                    <button
+                      key={k}
+                      onClick={() => setGenKind(k)}
+                      className={`flex-1 px-2 py-1.5 text-xs rounded-lg border ${genKind === k ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "hover:bg-[var(--muted)]"}`}
+                    >
+                      {k === "worldview" ? "世界观" : k === "character" ? "角色档案" : "故事大纲"}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs opacity-60">
+                  由伙伴「墨渊」真实生成并落盘到项目设定库（设定库/世界观.md · 角色.md · 大纲.md），后续章节生成自动注入遵循。
+                </p>
+              </div>
+            )}
+
+            {genDialog === "chapter" && (
+              <div className="space-y-3">
+                <div className="flex gap-3">
+                  <label className="flex-1 text-xs">
+                    卷
+                    <input type="number" min={1} value={genVolume} onChange={(e) => setGenVolume(Math.max(1, +e.target.value || 1))} className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border" />
+                  </label>
+                  <label className="flex-1 text-xs">
+                    章
+                    <input type="number" min={1} value={genChapter} onChange={(e) => setGenChapter(Math.max(1, +e.target.value || 1))} className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border" />
+                  </label>
+                </div>
+                <label className="block text-xs">
+                  情节要求（可选）
+                  <textarea
+                    value={genInstruction}
+                    onChange={(e) => setGenInstruction(e.target.value)}
+                    rows={3}
+                    placeholder="如：承接上一章，主角踏上驿道远行，遇到问路宗弟子，首次凝练路印"
+                    className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border resize-none"
+                  />
+                </label>
+                <p className="text-xs opacity-60">由伙伴「青鸾」生成并写入章节（旧版自动备份可回滚）；设定库与上一章前文自动注入。</p>
+              </div>
+            )}
+
+            {genDialog === "batch" && (
+              <div className="space-y-3">
+                <div className="flex gap-3">
+                  <label className="flex-1 text-xs">
+                    卷
+                    <input type="number" min={1} value={genVolume} onChange={(e) => setGenVolume(Math.max(1, +e.target.value || 1))} className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border" />
+                  </label>
+                  <label className="flex-1 text-xs">
+                    起始章
+                    <input type="number" min={1} value={genStart} onChange={(e) => setGenStart(Math.max(1, +e.target.value || 1))} className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border" />
+                  </label>
+                  <label className="flex-1 text-xs">
+                    数量（≤10）
+                    <input type="number" min={1} max={10} value={genCount} onChange={(e) => setGenCount(Math.min(10, Math.max(1, +e.target.value || 1)))} className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border" />
+                  </label>
+                </div>
+                <label className="block text-xs">
+                  情节要求（可选，各章通用）
+                  <textarea
+                    value={genInstruction}
+                    onChange={(e) => setGenInstruction(e.target.value)}
+                    rows={3}
+                    placeholder="如：主角沿驿道西行，途中结识问路宗弟子，逐步揭开身世"
+                    className="mt-1 w-full px-2 py-1.5 text-sm rounded-lg border resize-none"
+                  />
+                </label>
+                <p className="text-xs opacity-60">逐章生成（每章约 800 字），每章衔接上一章结尾并注入设定库；已存在的章节自动备份可回滚。</p>
+              </div>
+            )}
+
+            {genMsg && (
+              <p className="mt-3 text-xs rounded-lg p-2 break-all" style={{ background: "var(--muted)" }}>
+                {genMsg}
+              </p>
+            )}
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                onClick={() => setGenDialog(null)}
+                disabled={genLoading}
+                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                onClick={runGen}
+                disabled={genLoading}
+                className="px-3 py-1.5 text-sm rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
+              >
+                {genLoading ? "生成中..." : "开始生成"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

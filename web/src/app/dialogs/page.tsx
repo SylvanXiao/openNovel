@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { MessageSquare, Plus, RefreshCw, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X } from 'lucide-react';
+import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X } from 'lucide-react';
 
 type Dialog = {
   id: string;
@@ -157,21 +157,6 @@ export default function DialogsPage() {
     }
   };
 
-  const regen = async (d: Dialog) => {
-    const ctx = prompt('上下文引用卡 id（逗号分隔，可留空）：');
-    const model = prompt('模型（留空=自动调度）：') || '自动调度';
-    try {
-      const r = await api.regenDialog(d.id, d.project_id, {
-        context_ids: ctx ? ctx.split(',').map((s) => s.trim()).filter(Boolean) : [],
-        model,
-      });
-      setError(r.message || null);
-      await refreshStatus(d);
-    } catch (e: any) {
-      setError(e.message || '重新生成失败');
-    }
-  };
-
   const removeLocal = (id: string) => {
     persist(known.filter((k) => k.id !== id));
     if (current?.id === id) { setCurrent(null); setMessages([]); }
@@ -181,13 +166,18 @@ export default function DialogsPage() {
     if (!current || !input.trim() || streaming) return;
     const msg = input.trim();
     setInput('');
+    await streamReply(msg);
+  };
+
+  // 流式生成一条回复（发送与「重新生成」共用）；意图识别在对话中进行
+  const streamReply = async (msg: string, appendUser = true) => {
+    if (!current) return;
     const chapterId = parseChapterRef(current.chapter_ref)
       ? `${parseChapterRef(current.chapter_ref)!.vol}-${parseChapterRef(current.chapter_ref)!.ch}`
       : current.id;
-    setMessages((m) => [...m, { role: 'user', content: msg }]);
+    if (appendUser) setMessages((m) => [...m, { role: 'user', content: msg }]);
     setStreaming(true);
     let full = '';
-    // 意图识别在对话中进行：发送同时并行识别（参考 AI 编码工具，识别结果内联在回复流）
     setIntent(null); setIntentResult(null);
     api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
       setIntent(r);
@@ -214,12 +204,10 @@ export default function DialogsPage() {
         }
       );
       setLastReply(full);
-      // 记录最近消息到状态卡（last_user_msg / last_short）
       setCurrent((c) => (c ? { ...c, last_user_msg: msg, last_short: full.slice(0, 120) } : c));
       const s = await api.dialogStatus(current.id).catch(() => null);
       if (s) setCurrent((c) => (c ? { ...c, ...s } : c));
     } catch (e: any) {
-      // 降级：非流式接口
       try {
         const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel });
         if (r.error) throw new Error(r.error);
@@ -236,6 +224,20 @@ export default function DialogsPage() {
     }
   };
 
+  // 重新生成：落在最后一条 AI 回复下方，按当前伙伴/模型重跑上一次用户消息
+  const regenLast = async () => {
+    if (!current || streaming) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+    if (!lastUser) return;
+    setLastReply('');
+    setMessages((prev) => {
+      const arr = [...prev];
+      while (arr.length && arr[arr.length - 1].role === 'assistant') arr.pop();
+      return arr;
+    });
+    await streamReply(lastUser.content, false);
+  };
+
   const writeChapter = async () => {
     if (!current || !lastReply) return;
     const ref = parseChapterRef(current.chapter_ref);
@@ -249,13 +251,15 @@ export default function DialogsPage() {
     }
   };
 
-  const openVersions = async () => {
-    if (!current) return;
-    const ref = parseChapterRef(current.chapter_ref);
+  const [verDialog, setVerDialog] = useState<Dialog | null>(null);
+
+  const openVersions = async (d: Dialog) => {
+    const ref = parseChapterRef(d.chapter_ref);
     if (!ref) { setError('该会话未绑定章节引用（请新建会话时填 卷N-第N章）'); return; }
+    setVerDialog(d);
     setVMsg(null); setViewContent(null); setVLoading(true); setShowVersions(true);
     try {
-      const r = await api.listVersions(current.project_id, ref.vol, ref.ch);
+      const r = await api.listVersions(d.project_id, ref.vol, ref.ch);
       setVersions(r.versions || []);
     } catch (e: any) {
       setVMsg('版本列表读取失败：' + (e.message || e));
@@ -265,12 +269,12 @@ export default function DialogsPage() {
   };
 
   const viewVersion = async (vid: string) => {
-    if (!current) return;
-    const ref = parseChapterRef(current.chapter_ref);
+    if (!verDialog) return;
+    const ref = parseChapterRef(verDialog.chapter_ref);
     if (!ref) return;
     setVMsg(null);
     try {
-      const r = await api.getVersionContent(current.project_id, ref.vol, ref.ch, vid);
+      const r = await api.getVersionContent(verDialog.project_id, ref.vol, ref.ch, vid);
       setViewContent(r.content || '（空内容）');
     } catch (e: any) {
       setVMsg('版本内容读取失败：' + (e.message || e));
@@ -278,15 +282,15 @@ export default function DialogsPage() {
   };
 
   const restoreVer = async (vid: string) => {
-    if (!current) return;
-    const ref = parseChapterRef(current.chapter_ref);
+    if (!verDialog) return;
+    const ref = parseChapterRef(verDialog.chapter_ref);
     if (!ref) return;
     if (!confirm(`确认恢复到版本 ${vid}？当前正文会先自动备份为 *_backup 版本。`)) return;
     try {
-      const r = await api.restoreVersion(current.project_id, ref.vol, ref.ch, vid);
+      const r = await api.restoreVersion(verDialog.project_id, ref.vol, ref.ch, vid);
       setVMsg((r as any).message || `已恢复到版本 ${vid}`);
       setViewContent(null);
-      const list = await api.listVersions(current.project_id, ref.vol, ref.ch);
+      const list = await api.listVersions(verDialog.project_id, ref.vol, ref.ch);
       setVersions(list.versions || []);
     } catch (e: any) {
       setVMsg('恢复失败：' + (e.message || e));
@@ -346,13 +350,25 @@ export default function DialogsPage() {
           {known.map((d) => (
             <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); setLastReply(''); refreshStatus(d); }}
               style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fff', cursor: 'pointer' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 13 }}>{d.title || d.id}</strong>
-                {d.streaming && <span style={{ fontSize: 11, color: '#2563eb', background: '#eff6ff', padding: '1px 6px', borderRadius: 999 }}>流式中</span>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title || d.id}</strong>
+                {d.streaming && <span style={{ fontSize: 11, color: '#2563eb', background: '#eff6ff', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>流式中</span>}
               </div>
-              <p style={{ fontSize: 11, color: '#999', margin: '4px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <p style={{ fontSize: 11, color: '#999', margin: '4px 0 6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {d.project_id}{d.chapter_ref ? ` · ${d.chapter_ref}` : ''} · {new Date(d.updated_at).toLocaleString('zh-CN')}
               </p>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button onClick={(e) => { e.stopPropagation(); openVersions(d); }}
+                  title="该会话章节的版本历史与回滚"
+                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #e5e7eb', background: '#f9fafb', color: '#4b5563', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <History size={11} /> 版本历史
+                </button>
+                <button onClick={(e) => { e.stopPropagation(); if (confirm(`确认移除会话「${d.title || d.id}」的记录？仅移除本地会话列表，不影响章节内容。`)) removeLocal(d.id); }}
+                  title="移除本地会话记录"
+                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #fecaca', background: '#fff', color: '#dc2626', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <Trash2 size={11} /> 移除记录
+                </button>
+              </div>
             </div>
           ))}
           {known.length === 0 && <p style={{ color: '#999', fontSize: 12 }}>暂无会话记录（新建后自动保存于此浏览器）</p>}
@@ -374,14 +390,24 @@ export default function DialogsPage() {
 
               <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
                 {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>直接输入创作指令即可——AI 自动回复并识别意图（如写章节 / 查设定 / 生成大纲 / 发布等），需要确认的动作会在此展示</p>}
-                {messages.map((m, i) => (
-                  <p key={i} style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap',
-                    alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                    background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#2d2d2d',
-                    padding: '8px 12px', borderRadius: 10, maxWidth: '85%', border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
-                    {m.content}
-                  </p>
-                ))}
+                {messages.map((m, i) => {
+                  const isLastAssistant = m.role === 'assistant' && i === messages.length - 1 && !streaming && !m.content.startsWith('（生成失败');
+                  return (
+                    <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
+                      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap',
+                        background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#2d2d2d',
+                        padding: '8px 12px', borderRadius: 10, border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
+                        {m.content}
+                      </p>
+                      {isLastAssistant && (
+                        <button onClick={regenLast} title="按当前伙伴 / 模型重新生成这条回复"
+                          style={{ padding: '3px 10px', borderRadius: 6, border: '1px solid #e5e7eb', background: '#fff', color: '#6b7280', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <RotateCcw size={11} /> 重新生成
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
                 {streaming && <p style={{ margin: 0, fontSize: 12, color: '#2563eb' }}>正在生成…</p>}
                 {intent && (
                   <div style={{ marginTop: 2, fontSize: 13, background: '#faf5ff', border: '1px solid #e9d5ff', padding: 12, borderRadius: 10, display: 'grid', gap: 6, alignSelf: 'flex-start', width: '92%' }}>
@@ -473,12 +499,12 @@ export default function DialogsPage() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()}
-                  placeholder={`向 ${selPartner} 输入创作指令，如：写第3章开头，要有悬念…`} disabled={streaming}
+                <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
+                  placeholder={streaming ? '正在生成…（点击右侧按钮停止）' : `向 ${selPartner} 输入创作指令，如：写第3章开头，要有悬念…`} disabled={streaming}
                   style={{ flex: 1, padding: '11px 14px', borderRadius: 22, border: '1px solid #ddd', fontSize: 13, outline: 'none' }} />
-                <button onClick={send} disabled={streaming || !input.trim()} title="发送"
-                  style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#c7d2fe' : '#6366f1', color: '#fff', cursor: streaming || !input.trim() ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Send size={18} />
+                <button onClick={streaming ? () => stop(current) : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
+                  style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#dc2626' : '#6366f1', color: '#fff', cursor: (!streaming && !input.trim()) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  {streaming ? <Square size={16} /> : <Send size={18} />}
                 </button>
               </div>
 
@@ -493,22 +519,6 @@ export default function DialogsPage() {
                     <FileDown size={12} /> 写入章节
                   </button>
                 )}
-                <button onClick={openVersions}
-                  style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <History size={12} /> 版本历史
-                </button>
-                <button onClick={() => stop(current)} disabled={!streaming} style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: streaming ? '#dc2626' : '#e5e7eb', color: '#fff', cursor: streaming ? 'pointer' : 'not-allowed', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Square size={12} /> 停止生成
-                </button>
-                <button onClick={() => regen(current)} style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <RotateCcw size={12} /> 重新生成
-                </button>
-                <button onClick={() => refreshStatus(current)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <RefreshCw size={12} /> 刷新
-                </button>
-                <button onClick={() => removeLocal(current.id)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                  <Trash2 size={12} /> 移除记录
-                </button>
               </div>
             </>
           ) : (
@@ -524,7 +534,7 @@ export default function DialogsPage() {
             onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <History size={16} color="#6366f1" /> 版本历史 · 卷{parseChapterRef(current?.chapter_ref)?.vol} 第{parseChapterRef(current?.chapter_ref)?.ch}章
+                <History size={16} color="#6366f1" /> 版本历史 · 卷{parseChapterRef(verDialog?.chapter_ref)?.vol} 第{parseChapterRef(verDialog?.chapter_ref)?.ch}章 · {verDialog?.title || verDialog?.id}
               </h3>
               <button onClick={() => setShowVersions(false)} style={{ border: 'none', background: '#f3f4f6', borderRadius: 8, padding: '6px 10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
                 <X size={13} /> 关闭

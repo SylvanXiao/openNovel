@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X } from 'lucide-react';
+import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu } from 'lucide-react';
 
 type Dialog = {
   id: string;
@@ -52,6 +52,24 @@ export default function DialogsPage() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  const [plusMenu, setPlusMenu] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(false);
+  const [ctxScope, setCtxScope] = useState<'project' | 'all'>('project');
+  const [execMode, setExecMode] = useState<'auto' | 'confirm'>('confirm');
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const menuItem: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: 'none', background: 'transparent', color: '#374151', cursor: 'pointer', fontSize: 12.5, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 };
+  const onFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const txt = String(rd.result || '').slice(0, 4000);
+      setInput((prev) => (prev ? prev + '\n\n' : '') + `[本地资料·${f.name}]\n${txt}`);
+      setError(null);
+    };
+    rd.readAsText(f);
+    e.target.value = '';
+  };
   const [lastReply, setLastReply] = useState('');
   const msgEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -110,6 +128,17 @@ export default function DialogsPage() {
   useEffect(() => {
     msgEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // 菜单外部点击关闭（+ 更多 / …）
+  useEffect(() => {
+    if (!plusMenu && !moreMenu) return;
+    const h = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest?.('button')) { setPlusMenu(false); setMoreMenu(false); }
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [plusMenu, moreMenu]);
 
   const persist = (list: Dialog[]) => {
     setKnown(list);
@@ -500,11 +529,57 @@ export default function DialogsPage() {
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
-                  placeholder={streaming ? '正在生成…（点击右侧按钮停止）' : `向 ${selPartner} 输入创作指令，如：写第3章开头，要有悬念…`} disabled={streaming}
+                  placeholder={streaming ? '正在生成…（点击右侧按钮停止）' : `向 ${selPartner} 发消息或创建任务… ｜ 使用技能 @ 添加资料`} disabled={streaming}
                   style={{ flex: 1, padding: '11px 14px', borderRadius: 22, border: '1px solid #ddd', fontSize: 13, outline: 'none' }} />
                 <button onClick={streaming ? () => stop(current) : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
                   style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#dc2626' : '#6366f1', color: '#fff', cursor: (!streaming && !input.trim()) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   {streaming ? <Square size={16} /> : <Send size={18} />}
+                </button>
+              </div>
+
+              {/* 输入区功能栏（参考豆包工作：+ / 本地电脑 / 平台 / 按需确认 / … / 自动调度） */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, padding: '5px 8px', border: '1px solid #eef0f4', borderRadius: 12, background: '#f8fafc', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative' }}>
+                  <button onClick={() => setPlusMenu(!plusMenu)} title="更多操作"
+                    style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#4b5563', cursor: 'pointer', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Plus size={15} /> 更多
+                  </button>
+                  {plusMenu && (
+                    <div style={{ position: 'absolute', bottom: 30, left: 0, zIndex: 40, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 6, width: 180, boxShadow: '0 10px 28px rgba(0,0,0,.12)', display: 'grid', gap: 2 }}>
+                      <button onClick={() => { setPlusMenu(false); setShowNew(true); }} style={menuItem}>新建会话</button>
+                      {lastReply && <button onClick={() => { setPlusMenu(false); writeChapter(); }} style={menuItem}>写入章节</button>}
+                      <button onClick={() => { setPlusMenu(false); if (current) openVersions(current); }} style={menuItem}>版本历史</button>
+                    </div>
+                  )}
+                </div>
+                <input ref={fileRef} type="file" accept=".md,.txt,.docx" style={{ display: 'none' }} onChange={onFilePick} />
+                <button onClick={() => fileRef.current?.click()} title="添加本地资料作为上下文"
+                  style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <HardDrive size={13} /> 本地电脑
+                </button>
+                <button onClick={() => setCtxScope(ctxScope === 'project' ? 'all' : 'project')} title="上下文来源：OpenNovel 平台知识"
+                  style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Library size={13} /> OpenNovel · {ctxScope === 'project' ? '当前项目' : '全平台'}
+                </button>
+                <button onClick={() => setExecMode(execMode === 'confirm' ? 'auto' : 'confirm')} title="执行模式：只读能力自动执行；写入 / 外部副作用需确认"
+                  style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: execMode === 'confirm' ? '#eef2ff' : '#fff', color: execMode === 'confirm' ? '#3730a3' : '#6b7280', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <ShieldCheck size={13} /> {execMode === 'confirm' ? '按需确认' : '自动执行'}
+                </button>
+                <div style={{ position: 'relative' }}>
+                  <button onClick={() => setMoreMenu(!moreMenu)} title="更多选项"
+                    style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#4b5563', cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Ellipsis size={14} />
+                  </button>
+                  {moreMenu && (
+                    <div style={{ position: 'absolute', bottom: 30, left: 0, zIndex: 40, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 6, width: 200, boxShadow: '0 10px 28px rgba(0,0,0,.12)', display: 'grid', gap: 2 }}>
+                      <button onClick={() => { setMoreMenu(false); setShowAbilities(!showAbilities); }} style={menuItem}>能力面板（技能 / 插件 / MCP）</button>
+                      <button onClick={() => { setMoreMenu(false); if (current) refreshStatus(current); }} style={menuItem}>刷新会话状态</button>
+                    </div>
+                  )}
+                </div>
+                <button onClick={() => setSelModel(selModel === '自动调度' ? (modelList[0] || '自动调度') : '自动调度')} title="模型调度：点击切换自动调度 / 指定模型"
+                  style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#6b7280', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                  <Cpu size={13} /> 自动 · {selModel}
                 </button>
               </div>
 

@@ -1540,6 +1540,17 @@ body.plat #tabs{display:none}
             </aside>
             <section class="nbody">
               <div class="nbhd"><h2 id="nvTitle">第 5 章 · 星际快递风波</h2><span class="tag ok">初稿中</span><span class="cnt" id="nvWords">1,240 / 2,600 字</span><span class="sp"></span>
+                <span class="cmodel" id="nvGenWrap" style="position:relative">
+                  <button id="nvGenBtn" class="btn sm" style="gap:6px">✦ 生成<svg class="ic" width="11" height="11" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66a8,8,0,0,1-11.32,0L128,27.31,53.66,101.66a8,8,0,0,1-11.32-11.32l80-80a8,8,0,0,1,11.32,0l80,80A8,8,0,0,1,213.66,101.66Zm0,53.32-80,80a8,8,0,0,1-11.32,0l-80-80a8,8,0,0,1,11.32-11.32L128,228.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></button>
+                  <div class="cmmenu" id="nvGenMenu" style="position:absolute;min-width:220px">
+                    <div class="hd">生成设定 / 大纲 / 章节（伙伴真实生成 · 落盘设定库）</div>
+                    <div class="cmi" data-toast="生成世界观：真实生成并落盘 设定库/世界观.md（演示）"><b>世界观</b><small>设定库 · 世界观.md</small></div>
+                    <div class="cmi" data-toast="生成角色档案：真实生成并落盘 设定库/角色.md（演示）"><b>角色档案</b><small>设定库 · 角色.md</small></div>
+                    <div class="cmi" data-toast="生成故事大纲：真实生成并落盘 设定库/大纲.md（演示）"><b>故事大纲</b><small>设定库 · 大纲.md</small></div>
+                    <div class="cmi" data-toast="生成章节：可填卷 / 章 / 情节要求，设定库与前文自动注入，旧版自动备份（演示）"><b>章节</b><small>单章 · 设定库+前文注入</small></div>
+                    <div class="cmi" data-toast="批量生成章节：卷 / 起始章 / 数量（≤10）/ 通用要求，逐章衔接前文并注入设定库（演示）"><b>批量章节</b><small>≤10 章 · 逐章衔接+备份</small></div>
+                  </div>
+                </span>
                 <button class="btn sm" id="nvVerBtn">v5 · 版本</button>
                 <button class="btn primary" data-toast="继续创作：按大纲接续本章，由主笔执行">继续创作</button>
                 <button class="btn" data-toast="审校本章：交予拾光，完成后回到本章">审校</button></div>
@@ -1553,6 +1564,7 @@ body.plat #tabs{display:none}
             <aside class="nchat">
               <header><h2>章节对话</h2><span class="cnt">上下文已注入：第 5 章草稿 + 大纲 + 设定库</span></header>
               <div class="nmsgs">
+                <div class="msg them" style="border-left:2px solid var(--accent)"><b>设定注入</b><span>📎 本次对话已注入项目设定：世界观.md(0.7k) · 角色.md(0.5k) · 大纲.md(0.8k) · 前文2章</span></div>
                 <div class="msg them"><b>主笔 · 青鸾</b><span>第 5 章从「星际快递延误」切入，悬念已埋好。要我把开篇再压缩 80 字，让悬念更早出现吗？</span></div>
                 <div class="msg me"><b>我</b><span>好，压缩一下，结尾翻包袱的节奏保持。</span></div>
                 <div class="msg them"><b>主笔 · 青鸾</b><span>已按你的要求调整开篇 3 段，进度同步到本章正文。继续往下写「橘猫抢舱」桥段？</span></div>
@@ -2692,6 +2704,27 @@ document.querySelectorAll('.nci').forEach(ci=>ci.addEventListener('click',()=>{
 }));
 
 /* ── 章节对话：模型切换（cmodel2） ── */
+/* v1.46：正文区「生成」下拉（nvGen）——设定 / 大纲 / 章节 / 批量章节 */
+const nvGenBtn=document.getElementById('nvGenBtn'),nvGenMenu=document.getElementById('nvGenMenu');
+if(nvGenBtn){
+  nvGenBtn.onclick=e=>{
+    e.stopPropagation();
+    const open=nvGenMenu.style.display==='block';
+    if(open){nvGenMenu.style.display='none';return;}
+    const r=nvGenBtn.getBoundingClientRect();
+    nvGenMenu.style.left=Math.max(8,Math.min(r.left,window.innerWidth-232))+'px';
+    if(r.top-196-8>=8){nvGenMenu.style.top=(r.top-196-8)+'px';}
+    else{nvGenMenu.style.top=(r.bottom+8)+'px';}
+    nvGenMenu.style.display='block';
+  };
+  document.querySelectorAll('#nvGenMenu .cmi').forEach(mi=>mi.onclick=e=>{
+    e.stopPropagation();
+    nvGenMenu.style.display='none';
+  });
+  document.addEventListener('click',e=>{
+    if(!nvGenWrap.contains(e.target))nvGenMenu.style.display='none';
+  });
+}
 const cmBtn2=document.getElementById('cmBtn2'),cmMenu2=document.getElementById('cmMenu2'),cmCur2=document.getElementById('cmCur2');
 if(cmBtn2){
   cmBtn2.onclick=e=>{

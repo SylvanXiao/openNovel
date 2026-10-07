@@ -712,7 +712,7 @@ class ApiClient {
 
   async chapterChat(
     projectId: string,
-    data: { chapter_id: string; message: string; model?: string; abilities?: string[] }
+    data: { chapter_id: string; message: string; model?: string; abilities?: string[]; context?: string; scope?: 'project' | 'all' }
   ): Promise<{ response?: string; annotations?: Array<{ id: string; type: string; start: number; end: number; content: string }>; error?: string }> {
     return this.request(`/projects/${projectId}/chapter-chat`, {
       method: 'POST',
@@ -793,7 +793,7 @@ class ApiClient {
    */
   async chapterChatStream(
     projectId: string,
-    data: { chapter_id: string; message: string; model?: string; abilities?: string[] },
+    data: { chapter_id: string; message: string; model?: string; abilities?: string[]; context?: string; scope?: 'project' | 'all' },
     handlers: {
       onDelta?: (delta: string, full: string) => void;
       onModel?: (model: string) => void;
@@ -854,6 +854,25 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ content, reason }),
     });
+  }
+
+  /** v1.42.5：定时任务执行结果推送到对话流（对话页「定时任务产出」区块） */
+  async dialogFeed(
+    projectId?: string
+  ): Promise<Array<{
+    id: string;
+    schedule_id: string;
+    project_id: string | null;
+    title: string;
+    action: string;
+    phase: string;
+    chapter_ref: string | null;
+    preview: string;
+    note: string;
+    at: string;
+  }>> {
+    const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return this.request(`/dialog-feed${q}`);
   }
 
   // ============== 媒体生成（Agnes 图像 / 视频） ==============

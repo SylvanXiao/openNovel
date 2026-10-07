@@ -137,6 +137,7 @@ class ChapterChatRequest(BaseModel):
     chapter_num: Optional[int] = None
     message: str
     context: Optional[str] = None
+    scope: Optional[str] = None  # v1.42.5：知识范围 project（当前项目，默认）| all（全平台）
     model: Optional[str] = None  # 显式指定模型；缺省用角色绑定模型
     abilities: Optional[List[str]] = None  # v1.42.4：本条消息启用的能力（skill:/plugin:/mcp: 前缀 + 能力名），注入提示词
 
@@ -191,7 +192,7 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
     body_content = body_content.strip()
     
     # 构建对话提示
-    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities)
+    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, request.context, request.scope)
 
     try:
         if request.model:
@@ -258,8 +259,10 @@ def _resolve_abilities(abilities: Optional[List[str]] = None) -> list:
     return resolved
 
 
-def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optional[List[str]] = None) -> str:
-    """构建章节对话提示（流式/非流式接口共用）"""
+def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optional[List[str]] = None,
+                               context: Optional[str] = None, scope: Optional[str] = None) -> str:
+    """构建章节对话提示（流式/非流式接口共用）。
+    v1.42.5：context 为用户附加资料（本地电脑上传），独立于消息注入；scope 标注知识范围（当前项目 / 全平台）。"""
     prompt = f"""## 章节内容
 {body_content[:3000]}
 
@@ -273,6 +276,17 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
 2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
 3. 如有问题，用【疑问】标注
 4. 如需参考其他内容，用【参考】标注"""
+    if context and context.strip():
+        prompt += f"""
+
+## 用户附加资料（本地电脑上传，与消息内容并列，回答时可优先参考）
+{context.strip()[:4000]}"""
+    if scope:
+        scope_note = "全平台（可参考平台上所有项目 / 设定 / 公开内容）" if scope == "all" else "当前项目（仅本项目章节 / 设定库，不引用其他项目内容）"
+        prompt += f"""
+
+## 知识范围
+本次对话的检索 / 参考范围为：{scope_note}。回答时不要引用范围之外的内容。"""
     caps = _resolve_abilities(abilities)
     if caps:
         lines = "\n".join(
@@ -358,7 +372,7 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
             body_content = body_content.split("---")[0]
         body_content = body_content.strip()
 
-        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities)
+        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, request.context, request.scope)
         chapter_id = f"{volume}-{chapter_num}"
 
         yield sse({"type": "start", "chapter_id": chapter_id})

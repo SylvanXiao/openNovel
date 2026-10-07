@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu } from 'lucide-react';
+import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock } from 'lucide-react';
 
 type Dialog = {
   id: string;
@@ -57,6 +57,11 @@ export default function DialogsPage() {
   const [ctxScope, setCtxScope] = useState<'project' | 'all'>('project');
   const [execMode, setExecMode] = useState<'auto' | 'confirm'>('confirm');
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // v1.42.5：本地电脑资料作为独立 context 注入（不再拼进消息文本）
+  const [attach, setAttach] = useState<{ name: string; text: string } | null>(null);
+  // v1.42.5：定时任务执行结果推送到对话流
+  const [feed, setFeed] = useState<Array<Record<string, any>>>([]);
+  const [selFeed, setSelFeed] = useState<Record<string, any> | null>(null);
   const menuItem: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: 'none', background: 'transparent', color: '#374151', cursor: 'pointer', fontSize: 12.5, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 };
   const onFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -64,7 +69,7 @@ export default function DialogsPage() {
     const rd = new FileReader();
     rd.onload = () => {
       const txt = String(rd.result || '').slice(0, 4000);
-      setInput((prev) => (prev ? prev + '\n\n' : '') + `[本地资料·${f.name}]\n${txt}`);
+      setAttach({ name: f.name, text: txt });
       setError(null);
     };
     rd.readAsText(f);
@@ -211,10 +216,19 @@ export default function DialogsPage() {
     api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
       setIntent(r);
     }).catch(() => { /* 识别失败不阻塞对话 */ });
+    const chatBody = {
+      chapter_id: chapterId,
+      message: msg,
+      model: selModel === '自动调度' ? undefined : selModel,
+      partner: selPartner,
+      abilities: abilities,
+      context: attach?.text || undefined,  // v1.42.5：本地资料独立 context 注入
+      scope: ctxScope,                     // v1.42.5：知识范围（当前项目 / 全平台）
+    };
     try {
       await api.chapterChatStream(
         current.project_id,
-        { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, partner: selPartner, abilities: abilities },
+        chatBody,
         {
           onDelta: (_d, acc) => {
             full = acc;
@@ -238,7 +252,7 @@ export default function DialogsPage() {
       if (s) setCurrent((c) => (c ? { ...c, ...s } : c));
     } catch (e: any) {
       try {
-        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, abilities });
+        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, abilities, context: attach?.text || undefined, scope: ctxScope });
         if (r.error) throw new Error(r.error);
         const resp = r.response || '';
         full = resp;
@@ -341,6 +355,23 @@ export default function DialogsPage() {
     }
   };
 
+  // v1.42.5：自动执行模式——只读动作（无需前端确认）到达后自动执行；写入 / 外部副作用仍需逐次确认
+  useEffect(() => {
+    if (intent && execMode === 'auto' && !intent.need_frontend_action && !intentBusy && !intentResult) {
+      confirmExecute();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intent, execMode]);
+
+  // v1.42.5：定时任务执行结果推送到对话流（左侧「定时任务产出」区块）
+  const loadFeed = async () => {
+    try {
+      const items = await api.dialogFeed(projectId);
+      setFeed(items || []);
+    } catch { /* 拉取失败不阻塞对话 */ }
+  };
+  useEffect(() => { loadFeed(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId]);
+
   return (
     <main style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
@@ -401,6 +432,26 @@ export default function DialogsPage() {
             </div>
           ))}
           {known.length === 0 && <p style={{ color: '#999', fontSize: 12 }}>暂无会话记录（新建后自动保存于此浏览器）</p>}
+
+          {/* v1.42.5：定时任务执行结果推送到对话流 */}
+          <div style={{ marginTop: 8 }}>
+            <p style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 700, color: '#7c3aed', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Clock size={13} /> 定时任务产出
+              <button onClick={loadFeed} title="刷新" style={{ border: 'none', background: 'transparent', color: '#9ca3af', cursor: 'pointer', fontSize: 11 }}>刷新</button>
+            </p>
+            {feed.length === 0 && <p style={{ color: '#bbb', fontSize: 11, margin: 0 }}>暂无（定时任务执行后自动出现在这里）</p>}
+            {feed.slice(0, 6).map((f) => (
+              <div key={f.id} onClick={() => setSelFeed(selFeed?.id === f.id ? null : f)}
+                style={{ border: selFeed?.id === f.id ? '1px solid #7c3aed' : '1px solid #e9d5ff', borderRadius: 10, padding: 8, background: '#faf5ff', cursor: 'pointer', marginBottom: 6 }}>
+                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#4c1d95', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {f.title || '定时任务'} {f.chapter_ref && <span style={{ color: '#92400e', fontSize: 11 }}>· {f.chapter_ref}</span>}
+                </p>
+                <p style={{ margin: '2px 0 0', fontSize: 11, color: '#9ca3af' }}>
+                  {f.action} · {f.phase || '—'} · {new Date(f.at).toLocaleString('zh-CN')}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff', minHeight: 300 }}>
@@ -449,9 +500,11 @@ export default function DialogsPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
                       <button onClick={confirmExecute} disabled={intentBusy}
                         style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: intent.need_frontend_action ? '#7c3aed' : '#059669', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
-                        {intentBusy ? '执行中…' : intent.need_frontend_action ? '确认执行' : '自动执行（只读）'}
+                        {intentBusy ? '执行中…' : intent.need_frontend_action ? '确认执行' : execMode === 'auto' ? '自动执行（只读）' : '执行（只读）'}
                       </button>
-                      <span style={{ fontSize: 12, color: '#6b7280' }}>只读自动执行；写入 / 外部副作用需确认</span>
+                      <span style={{ fontSize: 12, color: '#6b7280' }}>
+                        {execMode === 'auto' && !intent.need_frontend_action ? '只读动作已自动执行；' : ''}写入 / 外部副作用需确认
+                      </span>
                     </div>
                     {intentResult && (
                       <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
@@ -536,6 +589,12 @@ export default function DialogsPage() {
                   {streaming ? <Square size={16} /> : <Send size={18} />}
                 </button>
               </div>
+              {attach && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '4px 10px', borderRadius: 999, alignSelf: 'flex-start' }}>
+                  <Paperclip size={12} /> 已附加本地资料：{attach.name}（{attach.text.length} 字，随下一条消息注入）
+                  <button onClick={() => setAttach(null)} title="移除资料" style={{ border: 'none', background: 'transparent', color: '#1e40af', cursor: 'pointer', fontSize: 12, padding: 0 }}>✕</button>
+                </div>
+              )}
 
               {/* 输入区功能栏（参考豆包工作：+ / 本地电脑 / 平台 / 按需确认 / … / 自动调度） */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, padding: '5px 8px', border: '1px solid #eef0f4', borderRadius: 12, background: '#f8fafc', flexWrap: 'wrap' }}>
@@ -596,8 +655,31 @@ export default function DialogsPage() {
                 )}
               </div>
             </>
+          ) : selFeed ? (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Clock size={15} color="#7c3aed" />
+                <h2 style={{ fontSize: 16, margin: 0 }}>{selFeed.title || '定时任务产出'}</h2>
+                {selFeed.chapter_ref && <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 999 }}>{selFeed.chapter_ref}</span>}
+              </div>
+              <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>
+                动作：{selFeed.action}｜阶段：{selFeed.phase || '—'}｜{selFeed.project_id ? `项目 ${selFeed.project_id}` : '平台级'}｜{new Date(selFeed.at).toLocaleString('zh-CN')}
+              </p>
+              {selFeed.note && <p style={{ margin: 0, fontSize: 13, color: '#374151', background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10 }}>{selFeed.note}</p>}
+              {selFeed.preview && (
+                <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12 }}>
+                  <p style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 700, color: '#6b7280' }}>产出预览</p>
+                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#2d2d2d' }}>{selFeed.preview}</p>
+                </div>
+              )}
+              {selFeed.chapter_ref && (
+                <a href={`/workspace?project=${encodeURIComponent(selFeed.project_id || '')}`} style={{ fontSize: 13, color: '#6366f1', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <FileDown size={13} /> 打开项目查看章节
+                </a>
+              )}
+            </div>
           ) : (
-            <p style={{ color: '#999', fontSize: 13 }}>从左侧选择会话查看状态与操作，或新建一个会话</p>
+            <p style={{ color: '#999', fontSize: 13 }}>从左侧选择会话查看状态与操作，或新建一个会话；定时任务执行结果会出现在「定时任务产出」中</p>
           )}
         </div>
       </div>

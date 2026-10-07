@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["定时任务"])
 
 NS = "schedules"
+NS_RUNS = "schedule_runs"
+NS_DIALOG_FEED = "dialog_feed"  # v1.42.5：定时任务执行结果推送到对话流（前端对话页展示产出卡片）
 
 
 class ScheduleFreq(str, Enum):
@@ -99,6 +101,18 @@ async def list_schedule_runs(schedule_id: Optional[str] = None,
     return runs
 
 
+@router.get("/dialog-feed")
+async def list_dialog_feed(project_id: Optional[str] = None,
+                           user: dict = Depends(require_auth)):
+    """v1.42.5：定时任务执行结果推送到对话流——传 project_id 仅返回该项目（含平台级产出）；否则全部（倒序）。
+    每条产出：{id, schedule_id, project_id, title, action, phase, chapter_ref, preview, at}。"""
+    items = list(platform_store.list_all(NS_DIALOG_FEED).values())
+    if project_id:
+        items = [it for it in items if it.get("project_id") == project_id or not it.get("project_id")]
+    items.sort(key=lambda r: r.get("at", ""), reverse=True)
+    return items
+
+
 @router.post("/schedules", response_model=ScheduleOut)
 async def create_schedule(payload: ScheduleCreate, user: dict = Depends(require_auth)):
     sid = f"S{uuid.uuid4().hex[:8]}"
@@ -161,7 +175,6 @@ async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
 
 
 # ── 后台调度线程：每 10s 扫描到期任务，到期执行真实动作 ──
-NS_RUNS = "schedule_runs"
 
 
 async def execute_action(schedule_id: str, data: dict) -> dict:
@@ -282,6 +295,20 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
     import uuid
     run_key = f"{schedule_id}#{uuid.uuid4().hex[:4]}"
     platform_store.put(NS_RUNS, run_key, result)
+    # v1.42.5：执行结果推送到对话流（前端对话页「定时任务产出」区块展示）
+    feed_item = {
+        "id": f"D{uuid.uuid4().hex[:8]}",
+        "schedule_id": schedule_id,
+        "project_id": data.get("project_id"),
+        "title": data.get("title", "定时任务"),
+        "action": action,
+        "phase": data.get("phase", ""),
+        "chapter_ref": result.get("chapter_ref"),
+        "preview": result.get("preview", result.get("idea", "")),
+        "note": (result.get("note") or (outputs[0] if outputs else "")),
+        "at": datetime.utcnow().isoformat(),
+    }
+    platform_store.put(NS_DIALOG_FEED, feed_item["id"], feed_item)
     return result
 
 

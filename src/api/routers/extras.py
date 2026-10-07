@@ -138,6 +138,7 @@ class ChapterChatRequest(BaseModel):
     message: str
     context: Optional[str] = None
     model: Optional[str] = None  # 显式指定模型；缺省用角色绑定模型
+    abilities: Optional[List[str]] = None  # v1.42.4：本条消息启用的能力（skill:/plugin:/mcp: 前缀 + 能力名），注入提示词
 
 @router.post("/projects/{project_id}/chapter-chat")
 async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
@@ -190,19 +191,7 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
     body_content = body_content.strip()
     
     # 构建对话提示
-    chat_prompt = f"""## 章节内容
-{body_content[:3000]}
-
-## 用户问题
-{request.message}
-
-请根据章节内容回答用户的问题。如果有修改建议，请明确指出原文位置和修改建议。
-
-回答格式：
-1. 直接回答问题
-2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
-3. 如有问题，用【疑问】标注
-4. 如需参考其他内容，用【参考】标注"""
+    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities)
 
     try:
         if request.model:
@@ -252,9 +241,26 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
     except Exception as e:
         return {"success": False, "error": str(e)}
 
-def _build_chapter_chat_prompt(body_content: str, message: str) -> str:
+def _resolve_abilities(abilities: Optional[List[str]] = None) -> list:
+    """v1.42.4：把前端能力面板启用项（skill:能力名 / plugin:能力名 / mcp:能力名）解析为注册表能力。
+    未注册项忽略（不影响对话），返回 {name, kind, desc, side_effect, target} 列表。"""
+    if not abilities:
+        return []
+    from src.core.capability_registry import CAPABILITY_REGISTRY
+    resolved = []
+    for item in abilities:
+        name = item
+        if ":" in item:
+            name = item.split(":", 1)[1]
+        cap = CAPABILITY_REGISTRY.get(name)
+        if cap:
+            resolved.append(cap)
+    return resolved
+
+
+def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optional[List[str]] = None) -> str:
     """构建章节对话提示（流式/非流式接口共用）"""
-    return f"""## 章节内容
+    prompt = f"""## 章节内容
 {body_content[:3000]}
 
 ## 用户问题
@@ -267,6 +273,19 @@ def _build_chapter_chat_prompt(body_content: str, message: str) -> str:
 2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
 3. 如有问题，用【疑问】标注
 4. 如需参考其他内容，用【参考】标注"""
+    caps = _resolve_abilities(abilities)
+    if caps:
+        lines = "\n".join(
+            f"- {c['name']}（{c['kind']}）：{c['desc']}｜影响级别 {c['side_effect']}｜作用对象 {c['target']}"
+            for c in caps
+        )
+        prompt += f"""
+
+## 本次启用能力（用户已在对话能力面板勾选）
+{lines}
+
+请结合以上启用能力回答：需要用到某项能力时，用【能力：能力名】标注；只读能力可直接说明可执行结果，写入 / 外部副作用能力需说明操作目标与影响，交由用户确认。"""
+    return prompt
 
 def _parse_chat_annotations(content: str) -> list:
     """从AI回复中提取【建议】/【疑问】标注（流式/非流式接口共用）"""
@@ -339,7 +358,7 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
             body_content = body_content.split("---")[0]
         body_content = body_content.strip()
 
-        chat_prompt = _build_chapter_chat_prompt(body_content, request.message)
+        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities)
         chapter_id = f"{volume}-{chapter_num}"
 
         yield sse({"type": "start", "chapter_id": chapter_id})

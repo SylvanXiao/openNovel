@@ -214,7 +214,7 @@ export default function DialogsPage() {
     try {
       await api.chapterChatStream(
         current.project_id,
-        { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, partner: selPartner },
+        { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, partner: selPartner, abilities: abilities },
         {
           onDelta: (_d, acc) => {
             full = acc;
@@ -238,7 +238,7 @@ export default function DialogsPage() {
       if (s) setCurrent((c) => (c ? { ...c, ...s } : c));
     } catch (e: any) {
       try {
-        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel });
+        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, abilities });
         if (r.error) throw new Error(r.error);
         const resp = r.response || '';
         full = resp;

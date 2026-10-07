@@ -1007,7 +1007,6 @@ body.plat #tabs{display:none}
       <button class="on" data-v="dash"><svg class="ic ic-article" viewBox="0 0 256 256" fill="currentColor"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,160H40V56H216V200ZM184,96a8,8,0,0,1-8,8H80a8,8,0,0,1,0-16h96A8,8,0,0,1,184,96Zm0,32a8,8,0,0,1-8,8H80a8,8,0,0,1,0-16h96A8,8,0,0,1,184,128Zm0,32a8,8,0,0,1-8,8H80a8,8,0,0,1,0-16h96A8,8,0,0,1,184,160Z"/></svg>工作台</button>
       <button data-v="tasks"><svg class="ic ic-list-checks" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128Zm-8-56H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Zm-88,104h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm-84-56a12,12,0,1,0,12,12A12,12,0,0,0,52,120Zm0-56a12,12,0,1,0,12,12A12,12,0,0,0,52,64Zm0,112a12,12,0,1,0,12,12A12,12,0,0,0,52,176Zm160,0h-88a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Z"/></svg>任务</button>
       <button data-v="novel"><svg class="ic ic-book-open" viewBox="0 0 256 256" fill="currentColor"><path d="M224,48a32,32,0,0,0-32-32H80A40,40,0,0,0,40,56V224a8,8,0,0,0,13.66,5.66L80,203.31l26.34,26.34A8,8,0,0,0,120,224V72a24,24,0,0,1,24-24h48a16,16,0,0,1,16,16v48a8,8,0,0,0,16,0ZM56,200.69V56A24,24,0,0,1,80,32h86.44A31.9,31.9,0,0,0,160,48v0H96a8,8,0,0,0-8,8v97.69L56,200.69ZM224,122.09a8,8,0,0,1-16,0V64a16,16,0,0,0-16-16H136a8,8,0,0,0-8,8v84.69l26.34-26.35a8,8,0,0,1,11.32,0L176,120.69V96a8,8,0,0,1,16,0v32a8,8,0,0,0,2.34,5.66l8,8Z"/></svg>小说内容</button>
-      <button data-v="dialog"><svg class="ic ic-chat-text" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48H40A16,16,0,0,0,24,64V224a15.85,15.85,0,0,0,9.24,14.5A16.13,16.13,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM40,224h0ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216ZM88,112a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H96A8,8,0,0,1,88,112Zm0,32a8,8,0,0,1,8-8h64a8,8,0,1,1,0,16H96A8,8,0,0,1,88,144Z"/></svg>对话</button>
       <button data-v="publish"><svg class="ic ic-rocket" viewBox="0 0 256 256" fill="currentColor"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></svg>发布</button>
       <button data-v="sched" id="schedTab"><svg class="ic ic-clock" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></svg>定时任务</button>
     </nav>
@@ -1571,6 +1570,19 @@ body.plat #tabs{display:none}
                   </div>
                 </div>
                 <input id="nmsg" placeholder="在章节中对话：调整内容 / 续写 / 提问…">
+                <button class="iconbtn" id="skBtn2" title="能力：技能 / 插件 / MCP（章节对话 · 编辑审校组）">✦</button>
+                <div class="dlgskpanel" id="skPanelNovel">
+                  <p style="margin:0 0 8px;font-size:11.5px;color:var(--fg3)">章节对话默认启用「编辑审校组」（单章调整 / 润色 / 查重 / 统计）；批量、规划与发布类默认关闭，可手动开启</p>
+                  <div class="skg"><b>技能</b><div>
+                    <button class="skchip on" data-sk="叙事引擎">叙事引擎</button><button class="skchip" data-sk="书籍规划">书籍规划</button><button class="skchip" data-sk="章节管理">章节管理</button><button class="skchip on" data-sk="敏感词查重">敏感词查重</button><button class="skchip on" data-sk="伏笔管理">伏笔管理</button><button class="skchip" data-sk="灵感策划">灵感策划</button>
+                  </div></div>
+                  <div class="skg"><b>MCP</b><div>
+                    <button class="skchip on" data-sk="设定库查询">设定库查询</button><button class="skchip on" data-sk="章节统计">章节统计</button>
+                  </div></div>
+                  <div class="skg"><b>插件</b><div>
+                    <button class="skchip on" data-sk="灵感宝库">灵感宝库</button><button class="skchip" data-sk="平台发布">平台发布</button><button class="skchip" data-sk="定时发布">定时发布</button>
+                  </div></div>
+                </div>
                 <button class="sendbtn" data-toast="消息已发送 · 主笔将据此调整本章（演示）"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M200,32a8,8,0,0,0-8,8V72H56a16,16,0,0,0-16,16v32a8,8,0,0,0,16,0V88H192v32a8,8,0,0,0,13.66,5.66l48-48a8,8,0,0,0,0-11.32l-48-48A8,8,0,0,0,200,32Z" transform="translate(256) rotate(180)"/></svg></button>
               </div>
             </aside>
@@ -3108,6 +3120,16 @@ if(skBtn){
     toast((c.classList.contains('on')?'已启用':'已停用')+'能力：'+c.dataset.sk);
   });
   document.addEventListener('click',e=>{if(!e.target.closest('#skPanelDlg')&&e.target.id!=='skBtn')skPanel.style.display='none';});
+}
+/* ── 章节对话能力面板：编辑审校组（v1.42.6） ── */
+const skBtn2=document.getElementById('skBtn2'),skPanel2=document.getElementById('skPanelNovel');
+if(skBtn2&&skPanel2){
+  skBtn2.onclick=e=>{e.stopPropagation();skPanel2.style.display=skPanel2.style.display==='block'?'none':'block';};
+  skPanel2.querySelectorAll('.skchip').forEach(c=>c.onclick=()=>{
+    c.classList.toggle('on');
+    toast((c.classList.contains('on')?'已启用':'已停用')+'能力：'+c.dataset.sk);
+  });
+  document.addEventListener('click',e=>{if(!e.target.closest('#skPanelNovel')&&e.target.id!=='skBtn2')skPanel2.style.display='none';});
 }
 /* ── 对话：发送消息（v2 闭环：思考态 → 流式回复 → 产物卡片） ── */
 function dlgSend(){

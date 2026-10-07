@@ -3542,11 +3542,10 @@ export default function WorkspacePage() {
                 { key: 'workbench', label: '工作台', href: `/workspace?project=${encodeURIComponent(currentProject?.project_id || '')}` },
                 { key: 'tasks', label: '任务', href: `/tasks?project=${encodeURIComponent(currentProject?.project_id || '')}` },
                 { key: 'content', label: '小说内容', href: `/workspace?project=${encodeURIComponent(currentProject?.project_id || '')}` },
-                { key: 'dialogs', label: '对话', href: `/dialogs` },
                 { key: 'publish', label: '发布', href: `/market?project=${encodeURIComponent(currentProject?.project_id || '')}` },
                 { key: 'schedules', label: '定时任务', href: `/schedules?project=${encodeURIComponent(currentProject?.project_id || '')}` },
               ].map((t) => {
-                const active = t.key === 'workbench' || t.key === 'content' || t.key === 'tasks' || t.key === 'dialogs' || t.key === 'publish' || t.key === 'schedules'
+                const active = t.key === 'workbench' || t.key === 'content' || t.key === 'tasks' || t.key === 'publish' || t.key === 'schedules'
                   ? (t.key === 'workbench' || t.key === 'content') ? pathname === '/workspace' : pathname.startsWith(`/${t.key === 'publish' ? 'market' : t.key}`)
                   : false;
                 return (

@@ -28,11 +28,31 @@ export function PlatformSidebar() {
   const [acctOpen, setAcctOpen] = useState(false);
   // 通知未读角标（后端实时拉取 + 30s 轮询 + 窗口聚焦刷新）
   const [unread, setUnread] = useState(0);
+  // 桌面推送真实化：任意页面消费 desktop_state=trigger 事件 → 浏览器 Notification API 弹窗（本地记已弹防重）
+  const fireDesktop = (list: any[]) => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    let fired: string[] = [];
+    try { fired = JSON.parse(localStorage.getItem('opennovel-desktop-fired') || '[]'); } catch { /* ignore */ }
+    let changed = false;
+    for (const n of list) {
+      if (n.desktop_state === 'trigger' && !n.read && !fired.includes(n.id)) {
+        try {
+          new Notification(`OpenNovel · ${n.title}`, { body: n.body, tag: n.id });
+          fired.push(n.id);
+          changed = true;
+        } catch { /* 单条失败不阻塞 */ }
+      }
+    }
+    if (changed) {
+      try { localStorage.setItem('opennovel-desktop-fired', JSON.stringify(fired)); } catch { /* ignore */ }
+    }
+  };
   useEffect(() => {
     const refresh = () => {
       api.listNotifications().then((l: any[]) => {
         const n = l.filter((x) => !x.read).length;
         setUnread(n);
+        fireDesktop(l);
         try { localStorage.setItem('opennovel_unread', String(n)); } catch { /* ignore */ }
       }).catch(() => {});
     };

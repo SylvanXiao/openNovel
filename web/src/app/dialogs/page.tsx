@@ -45,7 +45,6 @@ export default function DialogsPage() {
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState({ chapter_ref: '', title: '' });
 
-  const [intentText, setIntentText] = useState('');
   const [intent, setIntent] = useState<any>(null);
   const [intentResult, setIntentResult] = useState<any>(null);
   const [intentBusy, setIntentBusy] = useState(false);
@@ -55,6 +54,33 @@ export default function DialogsPage() {
   const [streaming, setStreaming] = useState(false);
   const [lastReply, setLastReply] = useState('');
   const msgEndRef = useRef<HTMLDivElement | null>(null);
+
+  // 对话框内可操作：伙伴 / 能力（技能·插件·MCP）/ 模型（参考 AI 编码工具与豆包工作）
+  const PARTNERS = [
+    { name: '青鸾', role: '主笔', color: '#6366f1' },
+    { name: '墨渊', role: '设定', color: '#0d9488' },
+    { name: '拾光', role: '审校', color: '#b45309' },
+    { name: '流萤', role: '文风', color: '#db2777' },
+    { name: '夜枭', role: '伏笔', color: '#4f46e5' },
+    { name: '白泽', role: '查重', color: '#0891b2' },
+    { name: '星尘', role: '灵感', color: '#7c3aed' },
+  ];
+  const ABILITIES = [
+    { id: 'skill:叙事引擎技能', label: '叙事引擎', group: '技能', on: true },
+    { id: 'skill:书籍规划与润色技能', label: '书籍规划', group: '技能', on: true },
+    { id: 'skill:章节管理技能', label: '章节管理', group: '技能', on: true },
+    { id: 'skill:敏感词查重', label: '敏感词查重', group: '技能', on: true },
+    { id: 'skill:伏笔管理', label: '伏笔管理', group: '技能', on: true },
+    { id: 'skill:灵感策划', label: '灵感策划', group: '技能', on: true },
+    { id: 'mcp:设定库查询', label: '设定库查询', group: 'MCP', on: true },
+    { id: 'mcp:章节统计', label: '章节统计', group: 'MCP', on: true },
+    { id: 'plugin:灵感宝库', label: '灵感宝库', group: '插件', on: true },
+    { id: 'plugin:平台发布助手', label: '平台发布', group: '插件', on: false },
+    { id: 'plugin:定时发布编排', label: '定时发布', group: '插件', on: false },
+  ];
+  const [selPartner, setSelPartner] = useState('青鸾');
+  const [abilities, setAbilities] = useState<string[]>(ABILITIES.filter((a) => a.on).map((a) => a.id));
+  const [showAbilities, setShowAbilities] = useState(false);
 
   // 版本历史 / 回滚
   const [showVersions, setShowVersions] = useState(false);
@@ -161,10 +187,15 @@ export default function DialogsPage() {
     setMessages((m) => [...m, { role: 'user', content: msg }]);
     setStreaming(true);
     let full = '';
+    // 意图识别在对话中进行：发送同时并行识别（参考 AI 编码工具，识别结果内联在回复流）
+    setIntent(null); setIntentResult(null);
+    api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
+      setIntent(r);
+    }).catch(() => { /* 识别失败不阻塞对话 */ });
     try {
       await api.chapterChatStream(
         current.project_id,
-        { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel },
+        { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, partner: selPartner },
         {
           onDelta: (_d, acc) => {
             full = acc;
@@ -262,17 +293,6 @@ export default function DialogsPage() {
     }
   };
 
-  const recognize = async () => {
-    if (!intentText.trim()) return;
-    try {
-      setIntent(await api.recognizeIntent({ user_input: intentText, project_id: projectId }));
-      setIntentResult(null);
-      setIntentBusy(false);
-    } catch (e: any) {
-      setError(e.message || '意图识别失败');
-    }
-  };
-
   const confirmExecute = async () => {
     if (!intent) return;
     setIntentBusy(true);
@@ -294,7 +314,7 @@ export default function DialogsPage() {
         <MessageSquare size={26} color="#6366f1" />
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>对话控制 · 章节会话</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>发送消息 → 流式生成章节正文 → 可整章写入 · 停止 / 重新生成 · 意图识别（半自动）</p>
+          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>直接在对话中输入创作指令 → AI 流式回复并自动识别意图 · 伙伴 / 技能 / 插件 / MCP / 模型在对话框内操作</p>
         </div>
         <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4 }}>
           <History size={13} /> 项目版本
@@ -342,14 +362,18 @@ export default function DialogsPage() {
           {current ? (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff',
+                  background: (PARTNERS.find((p) => p.name === selPartner) || PARTNERS[0]).color }} title="当前对话伙伴">
+                  {selPartner[0]}
+                </span>
                 <h2 style={{ fontSize: 17, margin: 0 }}>{current.title || current.id}</h2>
                 <span style={{ fontSize: 11, background: '#eef2ff', color: '#3730a3', padding: '2px 8px', borderRadius: 999 }}>{current.project_id}</span>
                 {current.chapter_ref && <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 999 }}>{current.chapter_ref}</span>}
                 <span style={{ fontSize: 11, color: streaming ? '#2563eb' : '#6b7280' }}>{streaming ? '● 生成中' : '○ 空闲'}</span>
               </div>
 
-              <div style={{ minHeight: 140, maxHeight: 300, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
-                {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>发送消息开始章节生成（绑定章节 {parseChapterRef(current.chapter_ref) ? `卷${parseChapterRef(current.chapter_ref)!.vol} 第${parseChapterRef(current.chapter_ref)!.ch}章` : '（未绑定）'}）</p>}
+              <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
+                {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>直接输入创作指令即可——AI 自动回复并识别意图（如写章节 / 查设定 / 生成大纲 / 发布等），需要确认的动作会在此展示</p>}
                 {messages.map((m, i) => (
                   <p key={i} style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap',
                     alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
@@ -359,34 +383,102 @@ export default function DialogsPage() {
                   </p>
                 ))}
                 {streaming && <p style={{ margin: 0, fontSize: 12, color: '#2563eb' }}>正在生成…</p>}
+                {intent && (
+                  <div style={{ marginTop: 2, fontSize: 13, background: '#faf5ff', border: '1px solid #e9d5ff', padding: 12, borderRadius: 10, display: 'grid', gap: 6, alignSelf: 'flex-start', width: '92%' }}>
+                    <p style={{ margin: 0 }}><b>意图：</b>{intent.intent}（置信度 {Math.round((intent.confidence || 0) * 100)}%）</p>
+                    <p style={{ margin: 0 }}><b>动作：</b>{intent.action} {intent.need_frontend_action ? '· 需前端确认后执行' : '· 可自动执行'}</p>
+                    {intent.params && Object.keys(intent.params).length > 0 && (
+                      <p style={{ margin: 0 }}><b>参数：</b>{JSON.stringify(intent.params)}</p>
+                    )}
+                    <p style={{ margin: 0, color: '#555' }}>{intent.reply}</p>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+                      <button onClick={confirmExecute} disabled={intentBusy}
+                        style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: intent.need_frontend_action ? '#7c3aed' : '#059669', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
+                        {intentBusy ? '执行中…' : intent.need_frontend_action ? '确认执行' : '自动执行（只读）'}
+                      </button>
+                      <span style={{ fontSize: 12, color: '#6b7280' }}>只读自动执行；写入 / 外部副作用需确认</span>
+                    </div>
+                    {intentResult && (
+                      <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
+                        <p style={{ margin: 0 }}><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
+                          {intentResult.skill_used && <span style={{ color: '#7c3aed', fontSize: 12, marginLeft: 8 }}>技能：{intentResult.skill_used}</span>}
+                          {intentResult.capability && <span style={{ color: '#0f766e', fontSize: 12, marginLeft: 8 }}>能力：{intentResult.capability}</span>}
+                        </p>
+                        {intentResult.policy && (
+                          <p style={{ margin: 0, fontSize: 12 }}>
+                            <b style={{ color: intentResult.policy === 'auto' ? '#059669' : intentResult.policy === 'confirm' ? '#b45309' : '#dc2626' }}>
+                              {intentResult.policy === 'auto' ? '● 自动执行（只读能力，无需确认）' : intentResult.policy === 'confirm' ? '● 需确认（外部副作用 / 写入）' : '● 已拒绝（高风险）'}
+                            </b>
+                          </p>
+                        )}
+                        <p style={{ margin: 0 }}>{intentResult.result_text}</p>
+                        {intentResult.preview && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>{intentResult.preview}</p>}
+                        {intentResult.chapter_ref && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>章节：{intentResult.chapter_ref}</p>}
+                        {intentResult.task_id && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>任务：{intentResult.task_id}</p>}
+                        {intentResult.detail && (
+                          <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 12, lineHeight: 1.6, color: '#374151', maxHeight: 180, overflow: 'auto', fontFamily: 'inherit', background: '#fafafa', padding: 8, borderRadius: 8 }}>{intentResult.detail}</pre>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div ref={msgEndRef} />
               </div>
 
-              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              {/* 对话框工具条：伙伴 / 能力（技能·插件·MCP）/ 模型 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
+                  title="当前对话伙伴（默认青鸾·主笔）"
+                  style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
+                  {PARTNERS.map((p) => (
+                    <option key={p.name} value={p.name}>{p.name} · {p.role}</option>
+                  ))}
+                </select>
+                <div style={{ position: 'relative' }}>
+                  <button onClick={() => setShowAbilities(!showAbilities)} disabled={streaming}
+                    style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Sparkles size={13} /> 能力 {abilities.length > 0 ? `(${abilities.length})` : ''}
+                  </button>
+                  {showAbilities && (
+                    <div style={{ position: 'absolute', top: 38, left: 0, zIndex: 30, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, width: 300, boxShadow: '0 12px 32px rgba(0,0,0,.12)' }}>
+                      <p style={{ margin: '0 0 6px', fontSize: 12, color: '#6b7280' }}>对话将自动调用启用的能力（技能 / 插件 / MCP）；外部副作用动作仍需逐次确认</p>
+                      {(['技能', 'MCP', '插件'] as const).map((g) => (
+                        <div key={g} style={{ marginBottom: 8 }}>
+                          <p style={{ margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: '#9ca3af' }}>{g}</p>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {ABILITIES.filter((a) => a.group === g).map((a) => {
+                              const on = abilities.includes(a.id);
+                              return (
+                                <button key={a.id} onClick={() => setAbilities((prev) => on ? prev.filter((x) => x !== a.id) : [...prev, a.id])}
+                                  style={{ padding: '4px 10px', borderRadius: 999, border: on ? '1px solid #6366f1' : '1px solid #d1d5db', background: on ? '#eef2ff' : '#fff', color: on ? '#3730a3' : '#6b7280', cursor: 'pointer', fontSize: 12 }}>
+                                  {a.label}{on ? ' ✓' : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <select value={selModel} onChange={(e) => setSelModel(e.target.value)} disabled={streaming}
                   title="模型切换：自动调度或指定模型"
-                  style={{ padding: '9px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13, background: '#fff', color: '#333', outline: 'none' }}>
+                  style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
                   <option value="自动调度">⚙ 自动调度</option>
                   {modelList.map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>伙伴 · {PARTNERS.find((p) => p.name === selPartner)?.role}｜模型 · {selModel}</span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()}
-                  placeholder="输入创作指令，如：写第3章开头，要有悬念…" disabled={streaming}
-                  style={{ flex: 1, padding: '9px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-                <button onClick={send} disabled={streaming || !input.trim()}
-                  style={{ padding: '9px 16px', borderRadius: 8, border: 'none', background: streaming ? '#c7d2fe' : '#6366f1', color: '#fff', cursor: streaming ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Send size={14} /> 发送
-                </button>
-                {lastReply && (
-                  <button onClick={writeChapter}
-                    style={{ padding: '9px 14px', borderRadius: 8, border: '1px solid #059669', background: '#ecfdf5', color: '#065f46', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <FileDown size={14} /> 写入章节
-                  </button>
-                )}
-                <button onClick={openVersions}
-                  style={{ padding: '9px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <History size={14} /> 版本历史
+                  placeholder={`向 ${selPartner} 输入创作指令，如：写第3章开头，要有悬念…`} disabled={streaming}
+                  style={{ flex: 1, padding: '11px 14px', borderRadius: 22, border: '1px solid #ddd', fontSize: 13, outline: 'none' }} />
+                <button onClick={send} disabled={streaming || !input.trim()} title="发送"
+                  style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#c7d2fe' : '#6366f1', color: '#fff', cursor: streaming || !input.trim() ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Send size={18} />
                 </button>
               </div>
 
@@ -395,6 +487,16 @@ export default function DialogsPage() {
                 <p style={{ margin: 0, color: '#999', fontSize: 12 }}>更新时间：{new Date(current.updated_at).toLocaleString('zh-CN')}</p>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {lastReply && (
+                  <button onClick={writeChapter}
+                    style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #059669', background: '#ecfdf5', color: '#065f46', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <FileDown size={12} /> 写入章节
+                  </button>
+                )}
+                <button onClick={openVersions}
+                  style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <History size={12} /> 版本历史
+                </button>
                 <button onClick={() => stop(current)} disabled={!streaming} style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: streaming ? '#dc2626' : '#e5e7eb', color: '#fff', cursor: streaming ? 'pointer' : 'not-allowed', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Square size={12} /> 停止生成
                 </button>
@@ -466,57 +568,6 @@ export default function DialogsPage() {
         </div>
       )}
 
-      <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff', marginTop: 20 }}>
-        <h3 style={{ fontSize: 15, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Sparkles size={15} color="#6366f1" /> 意图识别（半自动 · 只读自动执行 / 写入与外部副作用需确认）
-        </h3>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input value={intentText} onChange={(e) => setIntentText(e.target.value)} placeholder="输入一句话，如：帮我写第3章开头…"
-            style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <button onClick={recognize} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#8b5cf6', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
-            识别
-          </button>
-        </div>
-        {intent && (
-          <div style={{ marginTop: 12, fontSize: 13, background: '#faf5ff', padding: 12, borderRadius: 10, display: 'grid', gap: 6 }}>
-            <p style={{ margin: 0 }}><b>意图：</b>{intent.intent}（置信度 {Math.round((intent.confidence || 0) * 100)}%）</p>
-            <p style={{ margin: 0 }}><b>动作：</b>{intent.action} {intent.need_frontend_action ? '· 需前端确认后执行' : '· 可自动执行'}</p>
-            {intent.params && Object.keys(intent.params).length > 0 && (
-              <p style={{ margin: 0 }}><b>参数：</b>{JSON.stringify(intent.params)}</p>
-            )}
-            <p style={{ margin: 0, color: '#555' }}>{intent.reply}</p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-              <button onClick={confirmExecute} disabled={intentBusy}
-                style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: intent.need_frontend_action ? '#7c3aed' : '#059669', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
-                {intentBusy ? '执行中…' : intent.need_frontend_action ? '确认执行' : '自动执行（只读）'}
-              </button>
-              <span style={{ fontSize: 12, color: '#6b7280' }}>执行将按动作自动调用匹配能力（写入 / 修订 / 审校 / 建任务 / 插件 / MCP）；只读自动执行，外部副作用逐次确认</span>
-            </div>
-            {intentResult && (
-              <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
-                <p style={{ margin: 0 }}><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
-                  {intentResult.skill_used && <span className="ml-2" style={{ color: '#7c3aed', fontSize: 12 }}>技能：{intentResult.skill_used}</span>}
-                  {intentResult.capability && <span className="ml-2" style={{ color: '#0f766e', fontSize: 12 }}>能力：{intentResult.capability}</span>}
-                </p>
-                {intentResult.policy && (
-                  <p style={{ margin: 0, fontSize: 12 }}>
-                    <b style={{ color: intentResult.policy === 'auto' ? '#059669' : intentResult.policy === 'confirm' ? '#b45309' : '#dc2626' }}>
-                      {intentResult.policy === 'auto' ? '● 自动执行（只读能力，无需确认）' : intentResult.policy === 'confirm' ? '● 需确认（外部副作用 / 写入）' : '● 已拒绝（高风险）'}
-                    </b>
-                  </p>
-                )}
-                <p style={{ margin: 0 }}>{intentResult.result_text}</p>
-                {intentResult.preview && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>{intentResult.preview}</p>}
-                {intentResult.chapter_ref && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>章节：{intentResult.chapter_ref}</p>}
-                {intentResult.task_id && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>任务：{intentResult.task_id}</p>}
-                {intentResult.detail && (
-                  <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 12, lineHeight: 1.6, color: '#374151', maxHeight: 180, overflow: 'auto', fontFamily: 'inherit', background: '#fafafa', padding: 8, borderRadius: 8 }}>{intentResult.detail}</pre>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
     </main>
   );
 }

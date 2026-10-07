@@ -349,6 +349,12 @@ td .op:hover{color:var(--accent)}
 .ichip.on{border-color:var(--accent);color:var(--accent);background:rgba(22,108,107,.08)}
 .atchips{display:flex;flex-wrap:wrap;gap:4px;padding:0 16px 4px;min-height:0}
 .skillchip{display:inline-block;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:2px 10px;font-size:12px;color:var(--accent);cursor:pointer}
+.skg{margin-bottom:8px}
+.skg b{display:block;font-size:11px;color:var(--fg3);margin-bottom:4px}
+.skg>div{display:flex;flex-wrap:wrap;gap:6px}
+.skchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--bg2);color:var(--fg2);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.skchip.on{border-color:var(--accent);color:var(--accent);background:rgba(22,108,107,.08);font-weight:600}
+.intentcard{margin-top:8px;border-left:3px solid #2E8B57;background:rgba(46,139,87,.07);border-radius:0 10px 10px 0;padding:10px 12px;font-size:12px;line-height:1.8;color:var(--fg)}
 .composer{flex-wrap:wrap}
 .composer textarea{flex:1;border:1px solid var(--border);border-radius:18px;padding:9px 16px;font:inherit;color:var(--fg);background:var(--bg2);resize:none;min-height:38px;max-height:120px;line-height:1.45}
 .composer textarea:focus{outline:none;border-color:var(--accent)}
@@ -1306,6 +1312,19 @@ body.plat #tabs{display:none}
             </div>
             <div class="atchips" id="atChips"></div>
             <div class="composer">
+              <div class="cmodel" id="cpartner">
+                <button id="cpBtn"><span class="av" id="cpAv" style="width:20px;height:20px;font-size:11px;background:#6366f1">青</span><span id="cpCur">青鸾 · 主笔</span><svg class="ic" width="11" height="11" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66a8,8,0,0,1-11.32,0L128,27.31,53.66,101.66a8,8,0,0,1-11.32-11.32l80-80a8,8,0,0,1,11.32,0l80,80A8,8,0,0,1,213.66,101.66Zm0,53.32-80,80a8,8,0,0,1-11.32,0l-80-80a8,8,0,0,1,11.32-11.32L128,228.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></button>
+                <div class="cmmenu" id="cpMenu">
+                  <div class="hd">当前对话伙伴（可 @伙伴 转派任务）</div>
+                  <div class="cmi on" data-cp="青鸾"><i style="background:#6366f1"></i>青鸾<small>主笔</small></div>
+                  <div class="cmi" data-cp="墨渊"><i style="background:#0d9488"></i>墨渊<small>设定</small></div>
+                  <div class="cmi" data-cp="拾光"><i style="background:#b45309"></i>拾光<small>审校</small></div>
+                  <div class="cmi" data-cp="流萤"><i style="background:#db2777"></i>流萤<small>文风</small></div>
+                  <div class="cmi" data-cp="夜枭"><i style="background:#4f46e5"></i>夜枭<small>伏笔</small></div>
+                  <div class="cmi" data-cp="白泽"><i style="background:#0891b2"></i>白泽<small>查重</small></div>
+                  <div class="cmi" data-cp="星尘"><i style="background:#7c3aed"></i>星尘<small>灵感</small></div>
+                </div>
+              </div>
               <div class="cmodel" id="cmodel">
                 <button id="cmBtn"><i style="background:#176C6B"></i><span id="cmCur">自动调度</span><svg class="ic" width="11" height="11" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66a8,8,0,0,1-11.32,0L128,27.31,53.66,101.66a8,8,0,0,1-11.32-11.32l80-80a8,8,0,0,1,11.32,0l80,80A8,8,0,0,1,213.66,101.66Zm0,53.32-80,80a8,8,0,0,1-11.32,0l-80-80a8,8,0,0,1,11.32-11.32L128,228.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></button>
                 <div class="cmmenu" id="cmMenu">
@@ -1318,8 +1337,20 @@ body.plat #tabs{display:none}
                 </div>
               </div>
               <button class="iconbtn" id="attBtn" title="挂素材：章节 / 大纲 / 角色卡 / 图片">＋</button>
-              <button class="iconbtn" id="skBtn" title="技能：作用于本条消息">✦</button>
-              <textarea id="msginput" rows="1" placeholder="给主笔发消息，@伙伴 转派任务；输入 / 查看指令…"></textarea>
+              <button class="iconbtn" id="skBtn" title="能力：技能 / 插件 / MCP 开关">✦</button>
+              <div class="skpanel" id="skPanel" style="display:none;position:absolute;bottom:56px;right:8px;width:320px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);z-index:40">
+                <p style="margin:0 0 8px;font-size:11.5px;color:var(--fg3)">对话自动调用启用的能力；外部副作用（发布等）仍需逐次确认</p>
+                <div class="skg"><b>技能</b><div>
+                  <button class="skchip on" data-sk="叙事引擎">叙事引擎</button><button class="skchip on" data-sk="书籍规划">书籍规划</button><button class="skchip on" data-sk="章节管理">章节管理</button><button class="skchip on" data-sk="敏感词查重">敏感词查重</button><button class="skchip on" data-sk="伏笔管理">伏笔管理</button><button class="skchip on" data-sk="灵感策划">灵感策划</button>
+                </div></div>
+                <div class="skg"><b>MCP</b><div>
+                  <button class="skchip on" data-sk="设定库查询">设定库查询</button><button class="skchip on" data-sk="章节统计">章节统计</button>
+                </div></div>
+                <div class="skg"><b>插件</b><div>
+                  <button class="skchip on" data-sk="灵感宝库">灵感宝库</button><button class="skchip" data-sk="平台发布">平台发布</button><button class="skchip" data-sk="定时发布">定时发布</button>
+                </div></div>
+              </div>
+              <textarea id="msginput" rows="1" placeholder="给青鸾（主笔）发消息，@伙伴 转派任务；输入 / 查看指令…"></textarea>
               <button class="sendbtn" id="send"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M200,32a8,8,0,0,0-8,8V72H56a16,16,0,0,0-16,16v32a8,8,0,0,0,16,0V88H192v32a8,8,0,0,0,13.66,5.66l48-48a8,8,0,0,0,0-11.32l-48-48A8,8,0,0,0,200,32Z" transform="translate(256) rotate(180)"/></svg></button>
             </div>
           </div>
@@ -3011,14 +3042,52 @@ if(cmBtn){
     else{cmMenu.style.top=(r.bottom+8)+'px';}
     cmMenu.style.display='block';
   };
-  document.querySelectorAll('.cmi').forEach(m=>m.onclick=()=>{
-    document.querySelectorAll('.cmi').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('#cmMenu .cmi').forEach(m=>m.onclick=()=>{
+    document.querySelectorAll('#cmMenu .cmi').forEach(x=>x.classList.remove('on'));
     m.classList.add('on');
     cmCur.textContent=m.dataset.cm;
     cmMenu.style.display='none';
     toast('对话模型切换为「'+m.dataset.cm+'」');
   });
   document.addEventListener('click',e=>{if(!e.target.closest('#cmodel'))cmMenu.style.display='none';});
+}
+/* ── 伙伴切换（对话框中直接操作，参考 AI 编码工具 / 豆包伙伴） ── */
+const cpBtn=document.getElementById('cpBtn'),cpMenu=document.getElementById('cpMenu'),cpCur=document.getElementById('cpCur'),cpAv=document.getElementById('cpAv');
+const CP_COLORS={青鸾:'#6366f1',墨渊:'#0d9488',拾光:'#b45309',流萤:'#db2777',夜枭:'#4f46e5',白泽:'#0891b2',星尘:'#7c3aed'};
+const CP_ROLES={青鸾:'主笔',墨渊:'设定',拾光:'审校',流萤:'文风',夜枭:'伏笔',白泽:'查重',星尘:'灵感'};
+if(cpBtn){
+  cpBtn.onclick=e=>{
+    e.stopPropagation();
+    const open=cpMenu.style.display==='block';
+    if(open){cpMenu.style.display='none';return;}
+    const r=cpBtn.getBoundingClientRect();
+    const estH=300;
+    cpMenu.style.left=Math.max(8,Math.min(r.left,window.innerWidth-200))+'px';
+    if(r.top-estH-8>=8){cpMenu.style.top=(r.top-estH-8)+'px';}
+    else{cpMenu.style.top=(r.bottom+8)+'px';}
+    cpMenu.style.display='block';
+  };
+  document.querySelectorAll('#cpMenu .cmi').forEach(m=>m.onclick=()=>{
+    document.querySelectorAll('#cpMenu .cmi').forEach(x=>x.classList.remove('on'));
+    m.classList.add('on');
+    const n=m.dataset.cp;
+    cpCur.textContent=n+' · '+CP_ROLES[n];
+    cpAv.textContent=n[0];cpAv.style.background=CP_COLORS[n];
+    cpMenu.style.display='none';
+    const mi=document.getElementById('msginput');if(mi)mi.placeholder='给'+n+'（'+CP_ROLES[n]+'）发消息，@伙伴 转派任务；输入 / 查看指令…';
+    toast('当前对话伙伴：'+n+'（'+CP_ROLES[n]+'）');
+  });
+  document.addEventListener('click',e=>{if(!e.target.closest('#cpartner'))cpMenu.style.display='none';});
+}
+/* ── 能力面板：技能 / 插件 / MCP 开关（对话框中直接操作） ── */
+const skBtn=document.getElementById('skBtn'),skPanel=document.getElementById('skPanel');
+if(skBtn){
+  skBtn.onclick=e=>{e.stopPropagation();skPanel.style.display=skPanel.style.display==='block'?'none':'block';};
+  skPanel.querySelectorAll('.skchip').forEach(c=>c.onclick=()=>{
+    c.classList.toggle('on');
+    toast((c.classList.contains('on')?'已启用':'已停用')+'能力：'+c.dataset.sk);
+  });
+  document.addEventListener('click',e=>{if(!e.target.closest('#skPanel')&&e.target.id!=='skBtn')skPanel.style.display='none';});
 }
 /* ── 对话：发送消息（v2 闭环：思考态 → 流式回复 → 产物卡片） ── */
 function dlgSend(){
@@ -3267,14 +3336,10 @@ function refreshIntents(){
   if(runBtn)runBtn.onclick=()=>{
     const act=pendingIntents[0]||'⚡ 技能自动匹配';
     const skill=act.indexOf('查重')>=0?'敏感词查重（白泽 · 平台自研）':act.indexOf('润色')>=0?'文风润色（流萤 · 平台自研）':act.indexOf('伏笔')>=0?'伏笔管理（夜枭 · 平台自研）':'叙事引擎技能（规划→编排→写作→审计→修订）';
-    let result=document.getElementById('intentResult');
-    if(!result){result=document.createElement('div');result.id='intentResult';result.className='intentbar';intentBar.after(result);}
-    result.classList.add('on');
-    result.style.cssText='margin-top:6px;border-left:3px solid #2E8B57;background:rgba(46,139,87,.08);padding:10px 12px;font-size:12px;line-height:1.7;';
     const pol=act.indexOf('发布')>=0?'confirm':(act.indexOf('查重')>=0?'auto':'confirm');
-    result.innerHTML='<b style="color:#2E8B57">✓ 执行成功</b>　能力：'+skill
-      +'<br><span style="color:'+(pol==='auto'?'#059669':(pol==='confirm'?'#b45309':'#dc2626'))+'">'+(pol==='auto'?'● 自动执行（只读能力，无需确认）':'● 需确认（外部副作用 / 写入）')+'</span>'
-      +'<br>已确认动作「'+act+'」→ 调用匹配能力真实执行（写入 / 修订 / 审校 / 建任务 / 插件 / MCP）；只读自动执行、外部副作用逐次确认、高风险默认拒绝；失败时显示 ✗ 执行失败 + 原因，可重试。';
+    const polTxt=pol==='auto'?'● 自动执行（只读能力，无需确认）':'● 需确认（外部副作用 / 写入）';
+    const polCol=pol==='auto'?'#059669':'#b45309';
+    dlgAdd('<div class="intentcard"><b style="color:#2E8B57">✓ 执行成功</b>　意图：'+act+'<br>能力：'+skill+'<br><span style="color:'+polCol+'">'+polTxt+'</span><br><span style="color:var(--fg3)">已确认动作 → 调用匹配能力真实执行（写入 / 修订 / 审校 / 建任务 / 插件 / MCP）；只读自动执行、外部副作用逐次确认、高风险默认拒绝；失败时显示 ✗ 执行失败 + 原因，可重试。</span></div>','');
     pendingIntents=[];refreshIntents();toast('已确认执行：'+act);
   };
   intentBar.querySelectorAll('.ichip').forEach(b=>{
@@ -3285,6 +3350,7 @@ function refreshIntents(){
       const idx=pendingIntents.indexOf(i);
       if(idx>=0){pendingIntents.splice(idx,1);b.classList.remove('on');toast('已取消：'+i);}
       else{pendingIntents.push(i);b.classList.add('on');toast('已确认：'+i+'（点击「⚡ 确认执行」执行）');}
+      refreshIntents();
     };
   });
 }
@@ -3294,26 +3360,30 @@ function runPendingIntents(){
   const acts=pendingIntents.slice();
   pendingIntents=[];
   intentBar.classList.remove('on');intentBar.innerHTML='';
-  dlgAdd('<div class="msys"><span class="syschip">已执行：'+acts.join(' · ')+'（产物卡片可打开审阅）</span></div>','');
+  // 意图执行结果内联进对话消息流（参考 AI 编码工具：识别与执行都在对话中）
+  const skill=acts[0].indexOf('查重')>=0?'敏感词查重（白泽 · 平台自研）':acts[0].indexOf('润色')>=0?'文风润色（流萤 · 平台自研）':acts[0].indexOf('伏笔')>=0?'伏笔管理（夜枭 · 平台自研）':'叙事引擎技能（规划→编排→写作→审计→修订）';
+  const pol=acts[0].indexOf('发布')>=0?'confirm':(acts[0].indexOf('查重')>=0?'auto':'confirm');
+  const polTxt=pol==='auto'?'● 自动执行（只读能力，无需确认）':'● 需确认（外部副作用 / 写入）';
+  const polCol=pol==='auto'?'#059669':'#b45309';
+  dlgAdd('<div class="intentcard"><b style="color:#2E8B57">✓ 执行成功</b>　意图：'+acts.join(' · ')+'<br>能力：'+skill+'<br><span style="color:'+polCol+'">'+polTxt+'</span><br><span style="color:var(--fg3)">已确认动作 → 调用匹配能力真实执行（写入 / 修订 / 审校 / 建任务 / 插件 / MCP）；只读自动执行、外部副作用逐次确认、高风险默认拒绝；失败时显示 ✗ 执行失败 + 原因，可重试。</span></div>','');
   toast('已执行：'+acts.join(' · '));
 }
-/* 7. 附件 / 技能 */
+/* 7. 附件（挂素材） */
 document.getElementById('attBtn').onclick=()=>{
   const chips=document.getElementById('atChips');
   const c=document.createElement('span');c.className='skillchip';c.textContent='📎 挂素材 · 第 5 章章节大纲 ×';c.onclick=()=>c.remove();
   chips.appendChild(c);toast('已挂素材：第 5 章章节大纲（本条消息上下文）');
 };
-document.getElementById('skBtn').onclick=e=>{e.stopPropagation();
-  menuAt([['冲突设计',0,()=>pickSkill('冲突设计')],['文风润色',0,()=>pickSkill('文风润色')],['伏笔核对',0,()=>pickSkill('伏笔核对')],['查重预检',0,()=>pickSkill('查重预检')]],e.clientX,e.clientY);
-};
 function pickSkill(s){const c=document.createElement('span');c.className='skillchip';c.textContent='✦ '+s+' ×';c.onclick=()=>c.remove();document.getElementById('atChips').appendChild(c);toast('技能已启用：'+s+'（仅本条消息）');}
-/* 8. newConversation 增强：上下文按钮同步 */
-const _newConversation=newConversation;
-function newConversation(prj,title,partner){
-  _newConversation(prj,title,partner);
-  dlgPartner=partner||'青鸾';
-  const cb=document.getElementById('ctxBtn');if(cb)cb.textContent='🧩 上下文 · 设定库 + 大纲 + 第 5 章 ▾';
-}
+/* 8. newConversation 增强：伙伴/上下文按钮同步（直接扩展原函数，避免重载递归） */
+(function(){
+  const _orig=newConversation.bind(this);
+  window.newConversation=function(prj,title,partner){
+    _orig(prj,title,partner);
+    window.dlgPartner=partner||'青鸾';
+    const cb=document.getElementById('ctxBtn');if(cb)cb.textContent='🧩 上下文 · 设定库 + 大纲 + 第 5 章 ▾';
+  };
+})();
 
 /* hash 路由：便于无头截图逐状态验收 */
 

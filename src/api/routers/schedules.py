@@ -183,7 +183,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         tid = f"T{uuid.uuid4().hex[:4].upper()}"
         now = datetime.utcnow().isoformat()
         # 阶段映射：任务 phase → 工作流阶段（调度触发即进入执行流）
-        _PHASE_MAP = {"章节": Phase.WRITING, "大纲": Phase.OUTLINE, "设定": Phase.CHARACTER_DESIGN,
+        _PHASE_MAP = {"章节": Phase.WRITING, "大纲": Phase.OUTLINE, "设定": Phase.WORLD_BUILDING,
                       "审校": Phase.REVIEW, "人物": Phase.CHARACTER_DESIGN, "复盘": Phase.INIT}
         phase = data.get("phase", "章节")
         phase_cfg = WorkflowEngine.PHASE_CONFIGS.get(_PHASE_MAP.get(phase, Phase.WRITING))
@@ -220,7 +220,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                 else:
                     outputs.append("模型未返回内容（请检查模型配置），任务仅落库")
             else:
-                # 大纲 / 设定 / 人物 / 审校：真实生成内容附任务 outputs（暂不落盘，等待设定库落盘链路）
+                # 大纲 / 设定 / 人物 / 审校：真实生成内容并落盘项目设定库（v1.41）
                 meta = _project_meta(pid) if pid else {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴"}
                 prompt_map = {
                     "大纲": f"你是大纲策划「墨渊」。为《{meta['name'] or '未命名'}》（主角 {meta['protagonist']} / 女主 {meta['heroine']}）生成三卷式大纲：卷名、主线、关键事件、结尾钩子。",
@@ -228,9 +228,15 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                     "人物": f"你是角色设计师「墨渊」。为《{meta['name'] or '未命名'}》设计主角团角色卡：姓名 / 定位 / 动机 / 弧光，每条一人。",
                     "审校": "你是审校「拾光」。输出 3-5 条章节审校意见（问题｜建议），聚焦逻辑 / 一致性 / 文笔。",
                 }
-                content = (await _llm(prompt_map.get(phase, prompt_map["大纲"]), task_type="chapter_write", max_tokens=2500)).strip()
-                outputs.append(f"已按阶段「{phase_cfg.name}」生成内容（{len(content) or 0} 字，暂附任务产物，待设定库落盘链路接入）")
-                detail.update({"preview": content[:160]})
+                content = (await _llm(prompt_map.get(phase, prompt_map["大纲"]), task_type="chapter_write", max_tokens=4000)).strip()
+                if content and pid:
+                    from src.api.routers.generation import _persist_setting
+                    file_ref = _persist_setting(pid, phase, content, append=(phase == "审校"))
+                    outputs.append(f"已按阶段「{phase_cfg.name}」生成并落盘（{file_ref}）" if file_ref else f"已按阶段「{phase_cfg.name}」生成 {len(content)} 字（落盘失败，检查项目目录权限）")
+                    detail.update({"file_ref": file_ref, "preview": content[:160]})
+                else:
+                    outputs.append(f"已按阶段「{phase_cfg.name}」生成内容（{len(content) or 0} 字，待落盘或模型未返回）")
+                    detail.update({"preview": (content or "")[:160]})
         except Exception as e:  # noqa: BLE001
             outputs.append(f"真实产出失败：{str(e)}；任务仍落库")
         task = {

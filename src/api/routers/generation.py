@@ -1279,6 +1279,32 @@ async def _llm(prompt: str, task_type: str = "intent_parse", max_tokens: int = 9
     return result.content if result.success else ""
 
 
+_SETTING_FILE = {"大纲": "大纲.md", "设定": "世界观.md", "人物": "角色.md", "审校": "审校意见.md",
+                 "outline": "大纲.md", "worldview": "世界观.md", "character": "角色.md", "review": "审校意见.md"}
+
+
+def _persist_setting(pid: str, kind: str, content: str, append: bool = False) -> str:
+    """把生成内容落盘到项目设定库：projects/<pid>/设定库/<kind>.md（大纲/世界观/角色覆写最新；审校追加带时间戳）。
+    返回落盘相对路径；失败返回空串。"""
+    try:
+        from src.api.deps import project_manager
+        fname = _SETTING_FILE.get(kind)
+        if not fname:
+            return ""
+        d = os.path.join(project_manager.projects_root, pid, "设定库")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, fname)
+        if append:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"\n\n--- {datetime.now().strftime('%Y-%m-%d %H:%M')} ---\n{content.strip()}\n")
+        else:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content.strip())
+        return f"设定库/{fname}"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 class IntentExecuteRequest(BaseModel):
     project_id: Optional[str] = None
     intent: Dict[str, Any]   # recognize_intent 返回的 intent/action/params/reply
@@ -1364,18 +1390,34 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             tid = f"T{uuid.uuid4().hex[:4].upper()}"
             phase_label = {"outline": "大纲规划", "worldview": "世界观构建", "character": "角色设计"}[action]
             now = datetime.utcnow().isoformat()
+            # v1.41：真实生成内容并落盘项目设定库（大纲/世界观/角色）
+            meta = _project_meta(pid)
+            prompt_map = {
+                "outline": f"你是大纲策划「墨渊」。为《{meta['name'] or '未命名'}》（主角 {meta['protagonist']} / 女主 {meta['heroine']}）生成三卷式大纲：卷名、主线、关键事件、结尾钩子。",
+                "worldview": f"你是设定师「墨渊」。为《{meta['name'] or '未命名'}》构建世界观设定卡：力量体系 / 势力版图 / 核心规则，每条一行。",
+                "character": f"你是角色设计师「墨渊」。为《{meta['name'] or '未命名'}》设计主角团角色卡：姓名 / 定位 / 动机 / 弧光，每条一人。",
+            }
+            kind = {"outline": "大纲", "worldview": "设定", "character": "人物"}[action]
+            content = (await _llm(prompt_map[action], task_type="chapter_write", max_tokens=4000)).strip()
+            outputs: list = []
+            file_ref = ""
+            if content:
+                file_ref = _persist_setting(pid, kind, content)
+                outputs.append(f"已生成 {phase_label} 内容并落盘（{file_ref}）" if file_ref else "已生成内容但落盘失败（检查项目目录权限）")
+            else:
+                outputs.append("模型未返回内容（请检查模型配置），任务仅落库")
             task = {
                 "id": tid, "project_id": pid, "title": f"[意图] {params.get('instruction') or phase_label}",
                 "phase": phase_label, "status": "进行中", "brief": f"意图执行：{phase_label}（{reply or ''}）",
                 "assign_type": "伙伴", "assign_to": "墨渊", "assign_to_display": "墨渊 · 设定",
                 "model": "自动调度", "tier": "均衡", "created_at": now, "updated_at": now,
-                "due_at": None, "schedule_id": None, "outputs": [],
+                "due_at": None, "schedule_id": None, "outputs": outputs,
             }
             from src.core import platform_store
             platform_store.put("tasks", tid, task)
             return {
                 "success": True, "action": action, "skill_used": skill_used,
-                "result_text": f"已创建任务「{task['title']}」（{tid}），指派伙伴墨渊",
+                "result_text": f"已创建任务「{task['title']}」（{tid}），指派伙伴墨渊" + (f"；{outputs[0]}" if outputs else ""),
                 "task_id": tid,
             }
 

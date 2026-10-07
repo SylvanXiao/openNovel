@@ -2417,8 +2417,8 @@ function mkRowHTML(bid,mode){const b=MKT[bid];
   const isFollow=MKT_FOLLOW.includes(bid),isStar=MKT_STAR.includes(bid);
   const chs=b.chs.length;
   const sub=mode==='follow'
-    ? (chs?('已更新至 '+chs+' 章 · 最新章节：'+b.chs[chs-1][0].split(' · ')[1]):'尚未发布章节')
-    : (chs?('连载中 · 已发布 '+chs+' 章'):'审核中 · 暂未上架');
+    ? (chs?('已更新至 '+chs+' 章 · 最新章节：'+b.chs[chs-1][0].split(' · ')[1]+' · 更新于 '+(b.upd||'今天')):'尚未发布章节')
+    : (chs?('最新章节：'+b.chs[chs-1][0].split(' · ')[1]+' · 收藏于 '+(b.upd||'昨天')):'审核中 · 暂未上架');
   return '<div class="mkrow" data-bk="'+bid+'">'
     +'<div class="mkcover" style="background:'+b.grad+'">'+b.cover+'</div>'
     +'<div class="mkinfo"><b>'+b.title+'</b><p>'+b.author+' · '+sub+'</p></div>'

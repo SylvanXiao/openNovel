@@ -3220,6 +3220,8 @@ function convOps(conv){
    ['取消置顶',0,()=>{conv.classList.remove('pin');const pg=document.querySelector('#convs .pin-grp');if(pg&&!document.querySelectorAll('#convs .conv.pin').length)pg.remove();toast('已取消置顶「'+raw+'」');}],
    ['重命名',0,()=>{const t=prompt('新会话名称',raw);if(t){conv.querySelector('.meta b').innerHTML=t;toast('已重命名');}}],
    ['归档',0,()=>{conv.classList.add('muted');const gs=document.querySelectorAll('#convs .conv-grp');const last=gs[gs.length-1];if(last)last.insertAdjacentElement('afterend',conv);toast('已归档「'+raw+'」（归档组可查可恢复）');}],
+   ['版本历史',0,()=>{const t=dlgTitle();toast('打开「'+t+'」章节版本历史（每轮写入/恢复自动备份，可对比回滚）');}],
+   ['移除记录',1,()=>{if(confirm('确认移除会话「'+raw+'」的本地记录？仅移除列表，不影响章节内容。')){conv.remove();toast('已移除会话记录');}}],
    ['删除',1,()=>{if(confirm('删除后进入回收站，90 天后清空。确认删除「'+raw+'」？')){conv.remove();toast('已移入回收站');}}]],
    (document.getElementById('convs').getBoundingClientRect().right-150),conv.getBoundingClientRect().top);
 }

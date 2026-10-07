@@ -24,6 +24,18 @@ import { motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { ModelSettings } from '@/components/layout/ModelSettings';
+
+// 能力面板默认启用项（场景 B：小说内容 tab · 章节内对话 · 编辑审校组）
+// 编辑审校组：单章调整/润色/查重/统计/设定检索/灵感检索 默认开启；
+// 书籍规划与章节管理属批量/全局操作、灵感策划属新卡生成，与单章编辑偏离，默认关闭；发布类（外部副作用）始终默认关闭
+const CHAPTER_CHAT_ABILITIES = [
+  'skill:叙事引擎技能',
+  'skill:敏感词查重',
+  'skill:伏笔管理',
+  'mcp:设定库查询',
+  'mcp:章节统计',
+  'plugin:灵感宝库',
+];
 import { MediaStudio } from '@/components/MediaStudio/MediaStudio';
 
 import { useState, useEffect, useRef } from 'react';
@@ -3713,7 +3725,7 @@ export default function WorkspacePage() {
                 try {
                   await api.chapterChatStream(
                     currentProject.project_id,
-                    { chapter_id: chapterId, message },
+                    { chapter_id: chapterId, message, abilities: CHAPTER_CHAT_ABILITIES },
                     {
                       onDelta: (_delta, full) => ensureAssistantMessage(full),
                     }
@@ -3725,6 +3737,7 @@ export default function WorkspacePage() {
                     const data = await api.chapterChat(currentProject.project_id, {
                       chapter_id: chapterId,
                       message,
+                      abilities: CHAPTER_CHAT_ABILITIES,
                     });
                     ensureAssistantMessage(data.response || friendlyChatError(data.error || '处理失败'));
                   } catch (error) {

@@ -88,6 +88,8 @@ export default function DialogsPage() {
     { name: '白泽', role: '查重', color: '#0891b2' },
     { name: '星尘', role: '灵感', color: '#7c3aed' },
   ];
+  // 能力面板默认启用项（场景 A：对话页 · 章节会话 · 创作编排组）
+  // 创作编排组：写作/规划/管理/只读检索类能力默认开启；发布类（外部副作用）默认关闭，按需开启
   const ABILITIES = [
     { id: 'skill:叙事引擎技能', label: '叙事引擎', group: '技能', on: true },
     { id: 'skill:书籍规划与润色技能', label: '书籍规划', group: '技能', on: true },

@@ -362,6 +362,12 @@ td .op:hover{color:var(--accent)}
 .quote{display:inline-block;border-left:3px solid var(--accent);background:var(--bg2);padding:4px 10px;border-radius:0 8px 8px 0;font-size:12px;color:var(--fg2);margin-bottom:4px}
 .composer input{flex:1;border:1px solid var(--border);border-radius:var(--r-pill);padding:9px 16px;
   background:var(--bg);font-size:13px;color:var(--ink-1)}
+.cfbar{display:flex;align-items:center;gap:2px;flex-wrap:wrap;width:100%;padding:2px 4px 0}
+.cfbar button{display:flex;align-items:center;gap:4px;border:none;background:transparent;color:var(--ink-2);font-size:12px;padding:4px 8px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.cfbar button:hover{background:var(--bg2);color:var(--fg)}
+.cfbar button.tog{border:1px solid var(--border);background:var(--bg2)}
+.cfbar button.tog.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-soft)}
+.cfbar .cfr{margin-left:auto;display:flex;align-items:center;gap:2px}
 .sendbtn{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--on-accent);
   display:grid;place-items:center;flex:none;border:0;cursor:pointer;transition:transform .12s ease,box-shadow .12s ease}
 .sendbtn:hover{transform:scale(1.06);box-shadow:0 4px 12px rgba(23,108,107,.28)}
@@ -1351,8 +1357,18 @@ body.plat #tabs{display:none}
                   <button class="skchip on" data-sk="灵感宝库">灵感宝库</button><button class="skchip" data-sk="平台发布">平台发布</button><button class="skchip" data-sk="定时发布">定时发布</button>
                 </div></div>
               </div>
-              <textarea id="msginput" rows="1" placeholder="给青鸾（主笔）发消息，@伙伴 转派任务；输入 / 查看指令…"></textarea>
+              <textarea id="msginput" rows="1" placeholder="给青鸾（主笔）发消息或创建任务… ｜ 使用技能 @ 添加资料"></textarea>
               <button class="sendbtn" id="send"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M200,32a8,8,0,0,0-8,8V72H56a16,16,0,0,0-16,16v32a8,8,0,0,0,16,0V88H192v32a8,8,0,0,0,13.66,5.66l48-48a8,8,0,0,0,0-11.32l-48-48A8,8,0,0,0,200,32Z" transform="translate(256) rotate(180)"/></svg></button>
+              <div class="cfbar">
+                <button id="cfMore" title="更多操作">＋ 更多</button>
+                <button id="cfLocal" title="添加本地资料作为上下文">⌁ 本地电脑</button>
+                <button class="tog on" id="cfScope" title="上下文来源：OpenNovel 平台知识">📚 OpenNovel · 当前项目</button>
+                <button class="tog on" id="cfExec" title="执行模式：只读自动 / 写入与外部副作用需确认">🛡 按需确认</button>
+                <button id="cfDots" title="更多选项">…</button>
+                <div class="cfr">
+                  <button id="cfAuto" title="模型调度：自动 / 指定（联动模型下拉）">⚙ 自动 · <span id="cfAutoCur">自动调度</span></button>
+                </div>
+              </div>
             </div>
           </div>
             </div>
@@ -3117,6 +3133,29 @@ document.getElementById('send').onclick=dlgSend;
 document.getElementById('msginput').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();dlgSend();}
 });
+
+/* ── 输入区功能栏（v1.42.3，参考豆包工作：更多/本地电脑/OpenNovel/按需确认/…/自动调度） ── */
+const cfMore=document.getElementById('cfMore'),cfLocal=document.getElementById('cfLocal'),
+  cfScope=document.getElementById('cfScope'),cfExec=document.getElementById('cfExec'),
+  cfDots=document.getElementById('cfDots'),cfAuto=document.getElementById('cfAuto'),
+  cfAutoCur=document.getElementById('cfAutoCur');
+cfMore.onclick=e=>{e.stopPropagation();
+  menuAt([['新建会话',0,()=>toast('已新建会话，输入创作指令开始（或 @伙伴 转派任务）')],
+   ['写入章节',0,()=>toast('将最后生成内容整章覆写并自动版本备份（可回滚）')],
+   ['版本历史',0,()=>toast('打开当前会话章节版本历史，可对比回滚')]],
+   document.getElementById('convs').getBoundingClientRect().right-150,cfMore.getBoundingClientRect().bottom);
+};
+cfLocal.onclick=()=>toast('已选择本地资料（.md/.txt）作为对话上下文');
+cfScope.onclick=()=>{const all=cfScope.classList.toggle('on');cfScope.innerHTML='📚 OpenNovel · '+(all?'全平台':'当前项目');toast(all?'上下文来源：全平台知识库（跨项目检索）':'上下文来源：当前项目资料');};
+cfExec.onclick=()=>{const conf=cfExec.classList.toggle('on');cfExec.textContent='🛡 '+(conf?'按需确认':'自动执行');toast(conf?'执行模式：写入 / 外部副作用需逐次确认':'执行模式：只读能力自动执行');};
+cfDots.onclick=e=>{e.stopPropagation();
+  menuAt([['能力面板',0,()=>{const sb=document.getElementById('skBtn');sb&&sb.click();toast('能力面板：技能 / 插件 / MCP 开关');}],
+   ['刷新会话状态',0,()=>toast('会话状态已刷新（流式实时回传，无需手动刷新）')]],
+   document.getElementById('convs').getBoundingClientRect().right-150,cfDots.getBoundingClientRect().bottom);
+};
+cfAuto.onclick=()=>{cmBtn.click();};
+const _syncAuto=()=>{cfAutoCur.textContent=cmCur.textContent;};
+setInterval(()=>{if(cmCur&&cfAutoCur&&cfAutoCur.textContent!==cmCur.textContent)_syncAuto();},400);
 
 /* ── 四态切换（门会真的点） ── */
 function show(name){

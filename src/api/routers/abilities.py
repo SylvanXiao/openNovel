@@ -68,6 +68,12 @@ MARKET: List[Ability] = [
     Ability(id="mcp-fetch", name="资料检索", type=AbilityType.MCP, source="MCP 官方 fetch", description="网页 · 内容抓取与调研"),
     Ability(id="mcp-git", name="版本管理", type=AbilityType.MCP, source="MCP 官方 git", description="Git · 章节版本历史与回滚"),
     Ability(id="mcp-seqthink", name="深度推演", type=AbilityType.MCP, source="MCP 官方 sequential-thinking", description="推理 · 剧情逐步推演"),
+    # ── v1.42.8：GitHub 真实小说创作 MCP（搜索自 GitHub，来源/star 为真实数据） ──
+    Ability(id="mcp-ai-novelist", name="AI 小说家", type=AbilityType.MCP, source="GitHub FlickeringLamp/ai-novelist", stars=224, description="写作工作流 · function calling / RAG / MCP / skills / 人在回路"),
+    Ability(id="mcp-scrivener", name="Scrivener 手稿", type=AbilityType.MCP, source="GitHub writerslogic/scrivener-mcp", stars=63, description="手稿 · 53 工具：文档管理 / 写作分析 / 语义搜索 / 角色剧情追踪"),
+    Ability(id="mcp-novelclaude", name="网文生成框架", type=AbilityType.MCP, source="GitHub wzxsph/Novel-Claude", stars=12, description="长篇 · 微内核 + 插件架构 / 上下文隔离 / RAG 记忆 / MCP skills 百万字"),
+    Ability(id="mcp-bookwriter", name="书籍写作", type=AbilityType.MCP, source="GitHub arupmai1/book-writer-mcp", stars=5, description="成书 · story bible / 风格指南 / 一致性检查 / KDP 导出"),
+    Ability(id="mcp-storycraft", name="叙事结构", type=AbilityType.MCP, source="GitHub Mossworks-Labs/mcp-storytelling", description="技法 · 写作手艺 / 叙事结构 / 作者视角"),
 ]
 
 # ── 已安装能力：platform_store（namespace=abilities_installed） ──

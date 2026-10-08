@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
 import { StatusBar } from '@/components/layout/StatusBar';
-import { Sidebar } from '@/components/layout/Sidebar';
+import { ChapterCatalog } from '@/components/workspace/ChapterCatalog';
 import { ChapterReadingModal } from '@/components/ChapterReading/ChapterReadingModal';
 import { motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
@@ -3509,15 +3509,11 @@ export default function WorkspacePage() {
       <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
       {activeWorkTab !== 'workbench' && (
-      <Sidebar 
-        onOpenResourcePanel={fetchResource} 
+      <ChapterCatalog 
+        current={externalChapterRequest}
         onOpenChapter={(volume, chapter, title) => {
           // 对齐原型：目录点章节 → 右侧编辑区切换（不再弹阅读弹窗）
           setExternalChapterRequest({ volume, chapter, seq: Date.now() });
-        }}
-        onRenameChapter={(volume, chapter, currentTitle) => {
-          setRenameChapter({ volume, chapter, currentTitle });
-          setNewTitle(currentTitle);
         }}
       />
       )}

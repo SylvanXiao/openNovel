@@ -56,6 +56,7 @@ const WorkspaceDashboard = dynamic(
 import type { WorkspaceChapter } from '@/types/workspace';
 import { COORDINATOR, generateMessageId, API_URL } from '@/components/workspace/workspaceUtils';
 import { TruthFilePanel } from '@/components/workspace/TruthFilePanel';
+import { ProjectResourcePanel } from '@/components/layout/ProjectResourcePanel';
 
 
 /**
@@ -3509,6 +3510,25 @@ export default function WorkspacePage() {
       <PlatformSidebar />
       <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
+      {activeWorkTab === 'workbench' ? (
+        <ProjectResourcePanel
+          projectName={currentProject?.name}
+          genre={currentProject?.genre}
+          onOpenChapter={(volume, chapter, title) => {
+            // 工作台点章节 → 切「小说内容」Tab，NewWorkspaceLayout 挂载后按 localStorage 恢复选中并加载
+            setActiveWorkTab('content');
+            try {
+              localStorage.setItem(`opennovel-selected-${currentProject?.project_id}`, JSON.stringify({ volume, chapter }));
+            } catch { /* ignore */ }
+          }}
+          onOpenModelSettings={() => setShowModelSettings(true)}
+          onOpenVersions={() => {
+            setActiveWorkTab('content');
+            router.push(`/versions?project=${encodeURIComponent(currentProject?.project_id || '')}`);
+          }}
+        />
+      ) : (
+      <>
       <ActivityBar panel={workbenchPanel} onPanelChange={setWorkbenchPanel} />
       {workbenchPanel === 'chapters' ? (
       <Sidebar 
@@ -3527,6 +3547,8 @@ export default function WorkspacePage() {
         onOpenModelSettings={() => setShowModelSettings(true)}
       />
       )}
+      </>
+      )}
       
       <div className="flex-1 flex flex-col min-w-0">
         <header 
@@ -3540,6 +3562,19 @@ export default function WorkspacePage() {
             >
               {sidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
             </button>
+
+            {/* 项目名 + 类型（对齐原型 header） */}
+            <div className="flex items-center gap-2 mr-1">
+              <span className="font-medium text-sm truncate max-w-40" style={{ color: 'var(--foreground)' }}>
+                {currentProject?.name || '未命名项目'}
+              </span>
+              {currentProject?.genre && (
+                <span className="text-xs px-1.5 py-0.5 rounded hidden md:inline-block"
+                  style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
+                  {currentProject.genre}
+                </span>
+              )}
+            </div>
 
             {/* 项目内 Tab 导航（新架构：工作台/任务/小说内容/对话/发布/定时任务） */}
             <nav className="flex items-center gap-1 ml-1">

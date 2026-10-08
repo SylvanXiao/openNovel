@@ -48,6 +48,14 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
   const [selectedChapter, setSelectedChapter] = useState<WorkspaceChapter | null>(null);
   const [chatInput, setChatInput] = useState("");
+  const [chatModel, setChatModel] = useState("自动调度");
+  const [chatModelOpen, setChatModelOpen] = useState(false);
+  const [showChatSkills, setShowChatSkills] = useState(false);
+  const [skillChips, setSkillChips] = useState<Record<string, boolean>>({
+    叙事引擎: true, 书籍规划: false, 章节管理: false, 敏感词查重: true, 伏笔管理: true, 灵感策划: false,
+    灵感宝库: true, 平台发布: false, 定时发布: false,
+    设定库查询: true, 章节统计: true,
+  });
   const [teamInput, setTeamInput] = useState("");
   const [teamMessagesLocal, setTeamMessagesLocal] = useState<ChatMessage[]>([]);
   const [currentReview, setCurrentReview] = useState<ReviewData | null>(null);
@@ -581,25 +589,31 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       {/* 章节列表已并入左侧目录栏（Sidebar） */}
 
       <main className="flex-1 flex flex-col overflow-x-auto overflow-y-hidden" style={{ minWidth: 400 }}>
-        <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
+        <div className="p-3 border-b space-y-2" style={{ borderColor: "var(--border)" }}>
           <div className="flex items-center gap-2 min-w-0">
-            {/* 面包屑：项目 › 卷 › 章（AI 工作台结构） */}
-            {projectName && (
-              <span
-                className="text-sm opacity-60 truncate max-w-40"
-                style={{ fontFamily: "var(--font-serif)" }}
-              >
-                {projectName}
+            {/* 对齐原型 nbhd：第 N 章 · 标题 + 状态 tag + 字数 */}
+            {selectedChapter ? (
+              <>
+                <span className="font-medium shrink-0" style={{ fontFamily: "var(--font-serif)" }}>
+                  第 {selectedChapter.chapter} 章 · {selectedChapter.title}
+                </span>
+                <span
+                  className="text-[11px] px-1.5 py-0.5 rounded font-medium shrink-0"
+                  style={{
+                    backgroundColor: "color-mix(in_srgb, var(--primary) 12%, transparent)",
+                    color: "var(--primary)",
+                  }}
+                >
+                  {selectedChapter.word_count > 0 ? "初稿中" : "待写"}
+                </span>
+                <span className="text-xs opacity-60 shrink-0">
+                  {selectedChapter.word_count.toLocaleString()} 字
+                </span>
+              </>
+            ) : (
+              <span className="font-medium shrink-0" style={{ fontFamily: "var(--font-serif)" }}>
+                选择章节
               </span>
-            )}
-            {projectName && <span className="text-xs opacity-40">›</span>}
-            <span className="font-medium shrink-0" style={{ fontFamily: "var(--font-serif)" }}>
-              {selectedChapter
-                ? `第${selectedChapter.volume}卷 第${selectedChapter.chapter}章`
-                : "选择章节"}
-            </span>
-            {selectedChapter && (
-              <span className="text-sm opacity-60 truncate">{selectedChapter.title}</span>
             )}
           </div>
 
@@ -642,26 +656,28 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleContinue}
               disabled={!selectedChapter || assistLoading || contentLoading}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg text-white font-medium hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
+              style={{ backgroundColor: "var(--primary)" }}
             >
               <PenLine size={14} />
-              {assistLoading ? "生成中..." : "续写"}
+              {assistLoading ? "生成中..." : "继续创作"}
             </button>
             <button
-              onClick={handlePolish}
-              disabled={!selectedChapter || assistLoading || contentLoading}
+              onClick={handleStartReview}
+              disabled={!selectedChapter || reviewLoading}
               className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
             >
-              <Wand2 size={14} />
-              润色
+              <Sparkles size={14} />
+              {reviewLoading ? "审核中..." : "审校"}
             </button>
             <button
-              onClick={() => { setIdeasOpen(true); setIdeasError(null); }}
-              disabled={!selectedChapter || ideasLoading}
+              onClick={openVersionsPanel}
+              disabled={!selectedChapter}
               className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
+              title="版本历史 · 对比 · 采纳"
             >
-              <Lightbulb size={14} />
-              灵感
+              <GitCompareArrows size={14} />
+              版本
             </button>
             <div className="relative">
               <button
@@ -677,6 +693,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   className="absolute right-0 top-full mt-1 z-50 w-52 rounded-lg border shadow-lg bg-background overflow-hidden py-1"
                   style={{ borderColor: "var(--border)" }}
                 >
+                  <button onClick={() => { setToolMoreOpen(false); handlePolish(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
+                    <Wand2 size={14} /> 润色
+                  </button>
+                  <button onClick={() => { setToolMoreOpen(false); setIdeasOpen(true); setIdeasError(null); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
+                    <Lightbulb size={14} /> 灵感
+                  </button>
                   <button onClick={() => { setToolMoreOpen(false); handleOpenQuotes(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
                     <Bookmark size={14} /> 金句
                   </button>
@@ -712,21 +734,6 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                     className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
                   >
                     <Bookmark size={13} /> 收藏选中
-                  </button>
-                  <button
-                    onClick={() => { setToolMoreOpen(false); handleStartReview(); }}
-                    disabled={!selectedChapter || reviewLoading}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
-                  >
-                    <Sparkles size={14} /> {reviewLoading ? "审核中..." : "AI审核"}
-                  </button>
-                  <button
-                    onClick={() => { setToolMoreOpen(false); openVersionsPanel(); }}
-                    disabled={!selectedChapter}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
-                    title="版本对比 · 采纳历史版本"
-                  >
-                    <GitCompareArrows size={14} /> 版本对比
                   </button>
                 </div>
               )}
@@ -1162,29 +1169,118 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
             <div className="p-3 border-t" style={{ borderColor: "var(--border)" }}>
               {activeTab === "chapter" ? (
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendChat();
-                      }
-                    }}
-                    placeholder={selectedChapter ? "讨论当前章节..." : "先选择章节"}
-                    disabled={!selectedChapter || loading}
-                    className="flex-1 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                  />
-                  <button
-                    onClick={handleSendChat}
-                    disabled={!chatInput.trim() || !selectedChapter || loading}
-                    className="px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
-                  >
-                    <Send size={16} />
-                  </button>
-                </div>
+                <>
+                  <div className="flex gap-1.5">
+                    {/* 对齐原型 composer：模型选择（自动调度） */}
+                    <div className="relative flex-shrink-0">
+                      <button
+                        onClick={() => setChatModelOpen(!chatModelOpen)}
+                        className="px-2 py-2 text-xs rounded-lg border flex items-center gap-1 hover:bg-[var(--muted)]"
+                        style={{ borderColor: "var(--border)" }}
+                        title="对话模型"
+                      >
+                        {chatModel}
+                        <svg width="10" height="10" viewBox="0 0 256 256" fill="currentColor" className="opacity-60"><path d="M213.66,101.66a8,8,0,0,1-11.32,0L128,27.31,53.66,101.66a8,8,0,0,1-11.32-11.32l80-80a8,8,0,0,1,11.32,0l80,80A8,8,0,0,1,213.66,101.66Zm0,53.32-80,80a8,8,0,0,1-11.32,0l-80-80a8,8,0,0,1,11.32-11.32L128,228.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg>
+                      </button>
+                      {chatModelOpen && (
+                        <div
+                          className="absolute bottom-full left-0 mb-1 z-50 w-44 rounded-lg border shadow-lg bg-background overflow-hidden py-1"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          {["自动调度", "DeepSeek-V3", "DeepSeek-R1", "GPT-4o", "Gemini-2.5 Flash"].map((m) => (
+                            <button
+                              key={m}
+                              onClick={() => { setChatModel(m); setChatModelOpen(false); }}
+                              className="w-full text-left px-3 py-2 text-sm hover:bg-[var(--muted)]"
+                            >
+                              {m}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {/* ✦ 能力：技能 / 插件 / MCP（对齐原型 skBtn2 + skPanelNovel） */}
+                    <button
+                      onClick={() => setShowChatSkills(!showChatSkills)}
+                      className={`px-2 py-2 rounded-lg border flex-shrink-0 hover:bg-[var(--muted)] ${showChatSkills ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]" : ""}`}
+                      style={{ borderColor: "var(--border)" }}
+                      title="能力：技能 / 插件 / MCP"
+                    >
+                      ✦
+                    </button>
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendChat();
+                        }
+                      }}
+                      placeholder={selectedChapter ? "在章节中对话：调整内容 / 续写 / 提问…" : "先选择章节"}
+                      disabled={!selectedChapter || loading}
+                      className="flex-1 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+                    />
+                    <button
+                      onClick={handleSendChat}
+                      disabled={!chatInput.trim() || !selectedChapter || loading}
+                      className="px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Send size={16} />
+                    </button>
+                  </div>
+                  {showChatSkills && (
+                    <div className="mt-2 p-2 rounded-lg border" style={{ borderColor: "var(--border)" }}>
+                      <p className="text-[11px] mb-1.5" style={{ color: "var(--muted-foreground)" }}>章节对话默认启用「编辑审校组」（单章调整 / 润色 / 查重 / 统计）；批量、规划与发布类默认关闭，可手动开启</p>
+                      <div className="mb-1.5">
+                        <b className="text-[11px]">技能</b>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {["叙事引擎", "书籍规划", "章节管理", "敏感词查重", "伏笔管理", "灵感策划"].map((s) => (
+                            <button
+                              key={s}
+                              onClick={() => setSkillChips((p) => ({ ...p, [s]: !p[s] }))}
+                              className={`text-[11px] px-2 py-0.5 rounded-full border ${skillChips[s] ? "bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]" : "opacity-60"}`}
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="mb-1.5">
+                        <b className="text-[11px]">插件</b>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {["灵感宝库", "平台发布", "定时发布"].map((s) => (
+                            <button
+                              key={s}
+                              onClick={() => setSkillChips((p) => ({ ...p, [s]: !p[s] }))}
+                              className={`text-[11px] px-2 py-0.5 rounded-full border ${skillChips[s] ? "bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]" : "opacity-60"}`}
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <b className="text-[11px]">MCP</b>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {["设定库查询", "章节统计"].map((s) => (
+                            <button
+                              key={s}
+                              onClick={() => setSkillChips((p) => ({ ...p, [s]: !p[s] }))}
+                              className={`text-[11px] px-2 py-0.5 rounded-full border ${skillChips[s] ? "bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]" : "opacity-60"}`}
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
               ) : (
                 <div className="flex gap-2">
                   <input
@@ -1466,7 +1562,10 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
 
   return (
     <div className="space-y-3">
-      {messages.slice(-50).map((msg) => (
+      {messages.slice(-50).map((msg) => {
+        const contentText = typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content);
+        const isErrorLike = typeof msg.content === "string" && /expected .*got|NoneType|Traceback|Internal Server Error/.test(msg.content);
+        return (
         <div
           key={msg.id}
           className={`flex ${msg.type === "user" ? "justify-end" : "justify-start"}`}
@@ -1475,19 +1574,26 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
             className={`max-w-[85%] rounded-lg px-3 py-2 ${
               msg.type === "user"
                 ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                : isErrorLike
+                ? "bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs"
                 : msg.type === "system"
                 ? "bg-[var(--muted)] text-xs"
                 : "bg-[var(--muted)]"
             }`}
           >
             {msg.role && <div className="text-xs opacity-70 mb-1">{msg.role}</div>}
-            <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+            {isErrorLike ? (
+              <p className="text-xs text-red-600 dark:text-red-400">⚠ 该次调用未完成（后端返回异常，可重试或换一种说法）</p>
+            ) : (
+              <p className="text-sm whitespace-pre-wrap">{contentText}</p>
+            )}
             <span className="text-xs opacity-50 mt-1 block">
               {new Date(msg.timestamp).toLocaleTimeString()}
             </span>
           </div>
         </div>
-      ))}
+        );
+      })}
       {loading && (
         <div className="flex justify-start">
           <div className="bg-[var(--muted)] rounded-lg px-3 py-2">

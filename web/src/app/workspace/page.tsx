@@ -56,7 +56,6 @@ const WorkspaceDashboard = dynamic(
 import type { WorkspaceChapter } from '@/types/workspace';
 import { COORDINATOR, generateMessageId, API_URL } from '@/components/workspace/workspaceUtils';
 import { TruthFilePanel } from '@/components/workspace/TruthFilePanel';
-import { ProjectResourcePanel } from '@/components/layout/ProjectResourcePanel';
 
 
 /**
@@ -3510,24 +3509,7 @@ export default function WorkspacePage() {
       <PlatformSidebar />
       <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
-      {activeWorkTab === 'workbench' ? (
-        <ProjectResourcePanel
-          projectName={currentProject?.name}
-          genre={currentProject?.genre}
-          onOpenChapter={(volume, chapter, title) => {
-            // 工作台点章节 → 切「小说内容」Tab，NewWorkspaceLayout 挂载后按 localStorage 恢复选中并加载
-            setActiveWorkTab('content');
-            try {
-              localStorage.setItem(`opennovel-selected-${currentProject?.project_id}`, JSON.stringify({ volume, chapter }));
-            } catch { /* ignore */ }
-          }}
-          onOpenModelSettings={() => setShowModelSettings(true)}
-          onOpenVersions={() => {
-            setActiveWorkTab('content');
-            router.push(`/versions?project=${encodeURIComponent(currentProject?.project_id || '')}`);
-          }}
-        />
-      ) : (
+      {activeWorkTab !== 'workbench' && (
       <>
       <ActivityBar panel={workbenchPanel} onPanelChange={setWorkbenchPanel} />
       {workbenchPanel === 'chapters' ? (

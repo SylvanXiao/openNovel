@@ -49,6 +49,10 @@ const NewWorkspaceLayout = dynamic(
   () => import('@/components/workspace/NewWorkspaceLayout').then((m) => m.NewWorkspaceLayout),
   { ssr: true, loading: () => <div className="flex-1 flex items-center justify-center text-sm text-gray-500">加载工作台...</div> }
 );
+const WorkspaceDashboard = dynamic(
+  () => import('@/components/workspace/WorkspaceDashboard').then((m) => m.WorkspaceDashboard),
+  { ssr: true, loading: () => <div className="flex-1 flex items-center justify-center text-sm text-gray-500">加载工作台速览...</div> }
+);
 import type { WorkspaceChapter } from '@/types/workspace';
 import { COORDINATOR, generateMessageId, API_URL } from '@/components/workspace/workspaceUtils';
 import { TruthFilePanel } from '@/components/workspace/TruthFilePanel';
@@ -154,6 +158,7 @@ export default function WorkspacePage() {
   // 模型设置弹窗
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [workbenchPanel, setWorkbenchPanel] = useState<WorkbenchPanel>('chapters');
+  const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content'>('workbench');
   // 状态栏数据：总字数 / 当前模型
   const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
   const modelName = useAppStore(s => s.modelConfig)?.['笔墨']?.model || 'glm-5';
@@ -3538,26 +3543,39 @@ export default function WorkspacePage() {
 
             {/* 项目内 Tab 导航（新架构：工作台/任务/小说内容/对话/发布/定时任务） */}
             <nav className="flex items-center gap-1 ml-1">
-              {[
-                { key: 'workbench', label: '工作台', href: `/workspace?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+              {([
+                { key: 'workbench', label: '工作台' },
+                { key: 'content', label: '小说内容' },
                 { key: 'tasks', label: '任务', href: `/tasks?project=${encodeURIComponent(currentProject?.project_id || '')}` },
-                { key: 'content', label: '小说内容', href: `/workspace?project=${encodeURIComponent(currentProject?.project_id || '')}` },
                 { key: 'publish', label: '发布', href: `/market?project=${encodeURIComponent(currentProject?.project_id || '')}` },
                 { key: 'schedules', label: '定时任务', href: `/schedules?project=${encodeURIComponent(currentProject?.project_id || '')}` },
-              ].map((t) => {
-                const active = t.key === 'workbench' || t.key === 'content' || t.key === 'tasks' || t.key === 'publish' || t.key === 'schedules'
-                  ? (t.key === 'workbench' || t.key === 'content') ? pathname === '/workspace' : pathname.startsWith(`/${t.key === 'publish' ? 'market' : t.key}`)
-                  : false;
+              ] as { key: 'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'; label: string; href?: string }[]).map((t) => {
+                const active = t.key === 'workbench' || t.key === 'content'
+                  ? activeWorkTab === t.key
+                  : pathname.startsWith(`/${t.key === 'publish' ? 'market' : t.key}`);
+                const commonStyle = {
+                  color: active ? 'var(--primary)' : 'var(--foreground)',
+                  background: active ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent',
+                  fontWeight: active ? 600 : 400,
+                };
+                if (t.key === 'workbench' || t.key === 'content') {
+                  return (
+                    <button
+                      key={t.key}
+                      onClick={() => setActiveWorkTab(t.key as 'workbench' | 'content')}
+                      className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                      style={commonStyle}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                }
                 return (
                   <Link
                     key={t.key}
-                    href={t.href}
+                    href={t.href!}
                     className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                    style={{
-                      color: active ? 'var(--primary)' : 'var(--foreground)',
-                      background: active ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent',
-                      fontWeight: active ? 600 : 400,
-                    }}
+                    style={commonStyle}
                   >
                     {t.label}
                   </Link>
@@ -3690,6 +3708,14 @@ export default function WorkspacePage() {
         
         {currentProject ? (
           <div className="flex-1 flex overflow-hidden">
+            {activeWorkTab === 'workbench' ? (
+              <WorkspaceDashboard
+                projectId={currentProject.project_id}
+                projectName={currentProject.name}
+                chapters={chaptersList as unknown as WorkspaceChapter[]}
+                onContinue={() => setActiveWorkTab('content')}
+              />
+            ) : (
             <NewWorkspaceLayout
               projectId={currentProject.project_id}
               projectName={currentProject.name}
@@ -3820,6 +3846,7 @@ export default function WorkspacePage() {
               }))}
               teamMessages={[]}
             />
+            )}
           </div>
         ) : (
           <div className="flex-1 flex items-center justify-center">

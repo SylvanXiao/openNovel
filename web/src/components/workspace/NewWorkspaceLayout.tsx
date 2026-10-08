@@ -20,6 +20,8 @@ interface NewWorkspaceLayoutProps {
   onApplySuggestion?: (chapterId: string, suggestion: string, original: string) => Promise<boolean>;
   /** v1.46：生成设定 / 大纲 / 章节后刷新章节与设定数据 */
   onChaptersChanged?: () => void;
+  /** v1.53：外部（章节目录点击）请求切换章节 */
+  externalRequest?: { volume: number; chapter: number; seq: number } | null;
 }
 
 type RightTab = "chapter" | "team";
@@ -37,8 +39,9 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   onChapterReview,
   onApplySuggestion,
   onChaptersChanged,
+  externalRequest,
 }) => {
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState<boolean>(() => typeof window !== "undefined" && window.innerWidth < 1280);
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<RightTab>("chapter");
   const [rightWidth, setRightWidth] = useState(320);
   const [dragging, setDragging] = useState<"right" | null>(null);
@@ -141,6 +144,15 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       /* 忽略存储失败 */
     }
   }, [onChapterSelect, loadChapterContent, projectId]);
+
+  // v1.53：响应外部章节目录点击（对齐原型：目录点章节 → 编辑区切换）
+  useEffect(() => {
+    if (!externalRequest || !externalRequest.seq) return;
+    const match = chapters.find(
+      (c) => c.volume === externalRequest.volume && c.chapter === externalRequest.chapter
+    );
+    if (match) handleChapterClick(match);
+  }, [externalRequest, chapters, handleChapterClick]);
 
   // 初始加载团队对话（多设备同步）
   useEffect(() => {
@@ -1126,10 +1138,20 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           <>
             <div className="flex-1 overflow-y-auto p-3">
               {activeTab === "chapter" ? (
-                <ChapterChatView
-                  messages={externalChatMessages || []}
-                  loading={loading}
-                />
+                <>
+                  {/* v1.53：编辑审校组（对齐原型 nchat） */}
+                  <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+                    <span className="text-[11px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: "color-mix(in_srgb, var(--primary) 12%, transparent)", color: "var(--primary)" }}>编辑审校组</span>
+                    {["单章调整", "润色", "查重", "统计"].map((s) => (
+                      <span key={s} className="text-[11px] px-1.5 py-0.5 rounded-full border" style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}>{s}</span>
+                    ))}
+                  </div>
+                  <p className="text-[11px] mb-2" style={{ color: "var(--muted-foreground)" }}>默认启用；批量 / 规划 / 发布默认关闭，可手动开启</p>
+                  <ChapterChatView
+                    messages={externalChatMessages || []}
+                    loading={loading}
+                  />
+                </>
               ) : (
                 <TeamChatView
                   messages={teamMessagesLocal}

@@ -15,8 +15,6 @@ import {
   Clapperboard,
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
-import { ActivityBar, type WorkbenchPanel } from '@/components/layout/ActivityBar';
-import { ResourceSidebarPanel } from '@/components/layout/ResourceSidebarPanel';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { ChapterReadingModal } from '@/components/ChapterReading/ChapterReadingModal';
@@ -157,8 +155,9 @@ export default function WorkspacePage() {
   
   // 模型设置弹窗
   const [showModelSettings, setShowModelSettings] = useState(false);
-  const [workbenchPanel, setWorkbenchPanel] = useState<WorkbenchPanel>('chapters');
   const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content'>('workbench');
+  // v1.53：章节目录点击 → 通知编辑区切换章节
+  const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
   // 状态栏数据：总字数 / 当前模型
   const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
   const modelName = useAppStore(s => s.modelConfig)?.['笔墨']?.model || 'glm-5';
@@ -3510,26 +3509,17 @@ export default function WorkspacePage() {
       <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
       {activeWorkTab !== 'workbench' && (
-      <>
-      <ActivityBar panel={workbenchPanel} onPanelChange={setWorkbenchPanel} />
-      {workbenchPanel === 'chapters' ? (
       <Sidebar 
         onOpenResourcePanel={fetchResource} 
-        onOpenChapter={loadChapterContent}
+        onOpenChapter={(volume, chapter, title) => {
+          // 对齐原型：目录点章节 → 右侧编辑区切换（不再弹阅读弹窗）
+          setExternalChapterRequest({ volume, chapter, seq: Date.now() });
+        }}
         onRenameChapter={(volume, chapter, currentTitle) => {
           setRenameChapter({ volume, chapter, currentTitle });
           setNewTitle(currentTitle);
         }}
       />
-      ) : (
-      <ResourceSidebarPanel
-        panel={workbenchPanel}
-        projectName={currentProject?.name}
-        onOpenResourcePanel={fetchResource}
-        onOpenModelSettings={() => setShowModelSettings(true)}
-      />
-      )}
-      </>
       )}
       
       <div className="flex-1 flex flex-col min-w-0">
@@ -3737,6 +3727,7 @@ export default function WorkspacePage() {
               projectId={currentProject.project_id}
               projectName={currentProject.name}
               chapters={chaptersList as unknown as WorkspaceChapter[]}
+              externalRequest={externalChapterRequest}
               onChaptersChanged={() => loadChaptersList(currentProject.project_id)}
               onChapterChat={async (chapterId, message) => {
                 addMessage({

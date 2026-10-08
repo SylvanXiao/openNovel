@@ -1,0 +1,161 @@
+<title>OpenNovel AI 小说创作平台 · 功能测试用例与结果记录</title>
+<h1>一、测试说明</h1>
+<p><b>测试目的：</b>对 OpenNovel「AI 小说创作平台」（一个项目一部小说）全平台功能逐项验收，先写用例、再逐项测试、每次结果都记录到本文档。</p>
+<p><b>测试环境：</b>Web 前端 http://localhost:3001（Next.js 16.1.6）· 后端 http://localhost:8003（uvicorn）· 测试账号 demo / demo123456 · 测试项目 34c603d4《萧远行传奇》（科幻 · 轻松幽默，4 章 · 8,258 字）· 测试日期 2026-10-08 起 · 浏览器视口约 967×883。</p>
+<p><b>测试规则：</b>预期结果以产品原型（ui-design-runs/根据PRD设计产品界面-20260924-215352-84a5/console/index.html）与 PRD 为准；逐项执行并记录「实际结果 + 状态」；发现缺陷在「实际结果」列描述并标 [缺陷]；状态取值：通过 / 失败 / 未测。</p>
+<h1>二、平台框架与导航（A）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>A1</p></td><td><p>左侧导航渲染</p></td><td><p>登录进入任意页</p></td><td><ol><li>观察左侧栏全部入口</li><li>观察底部账号信息</li></ol></td><td><p>创作工具（新工作任务/新对话/定时任务/能力）、社区（小说市场）、我的项目（项目列表/新建项目）齐全；底部有账号信息入口</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>A2</p></td><td><p>顶部 Tab 切换</p></td><td><p>进入项目工作台</p></td><td><ol><li>依次点击 工作台/小说内容/任务/发布/定时任务</li></ol></td><td><p>每个 Tab 渲染对应内容区且高亮；项目保持选中</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>A3</p></td><td><p>项目选中态</p></td><td><p>项目列表含《萧远行传奇》</p></td><td><ol><li>点击项目进入工作台</li><li>切换 Tab 后观察项目列表</li></ol></td><td><p>当前项目在左侧持续高亮，不随 Tab 切换丢失</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>A4</p></td><td><p>底部账号信息展开</p></td><td><p>登录态</p></td><td><ol><li>点击左下角账号信息</li></ol></td><td><p>展开设置菜单（外观/通知/设置等），含退出入口</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>三、工作台（B）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>B1</p></td><td><p>两栏布局</p></td><td><p>项目工作台 Tab</p></td><td><ol><li>观察工作台结构</li></ol></td><td><p>左平台栏 + 右数据面板两栏，无中间栏</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>B2</p></td><td><p>KPI 数据卡</p></td><td><p>同上</p></td><td><ol><li>查看本周产出/日均/累计/目标 卡</li></ol></td><td><p>4 张 KPI 卡显示真实项目数据（非 mock）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>B3</p></td><td><p>任务/定时/模型卡</p></td><td><p>同上</p></td><td><ol><li>查看任务数、定时任务、模型调度三卡</li></ol></td><td><p>显示项目真实任务/定时任务/模型调度数据</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>B4</p></td><td><p>继续创作入口</p></td><td><p>同上</p></td><td><ol><li>点击「继续创作」卡</li></ol></td><td><p>跳转到小说内容 Tab 并打开当前写作章节</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>B5</p></td><td><p>创作流程 8 阶段</p></td><td><p>同上</p></td><td><ol><li>查看创作流程区</li></ol></td><td><p>展示 设定→世界观→角色→大纲→章节→审校→发布 流程阶段及当前进度</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>四、小说内容 Tab（C）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>C1</p></td><td><p>三栏结构</p></td><td><p>切到小说内容 Tab</p></td><td><ol><li>观察页面结构</li></ol></td><td><p>章节目录栏 + 正文编辑区 + 章节对话栏三栏</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C2</p></td><td><p>章节目录</p></td><td><p>同上</p></td><td><ol><li>查看目录栏</li></ol></td><td><p>仅「章节目录 N 章」+ 章节列表（第 X 章+标题+状态·字数）；无项目资源/待建/导出/设置等冗余</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C3</p></td><td><p>目录点章节切换</p></td><td><p>目录含多章</p></td><td><ol><li>点击第 2 章「玉玦藏秘」</li></ol></td><td><p>编辑区直接切到该章（不弹阅读窗）；目录高亮同步；当前章标「初稿中」</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C4</p></td><td><p>编辑区头部</p></td><td><p>已选中章节</p></td><td><ol><li>查看编辑区顶部</li></ol></td><td><p>「第 N 章 · 标题」+ 状态 tag（初稿中/待写）+ 字数</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C5</p></td><td><p>编辑区按钮组</p></td><td><p>同上</p></td><td><ol><li>查看按钮组</li><li>展开 ✦生成 下拉</li><li>展开 更多 下拉</li></ol></td><td><p>✦生成（世界观/角色档案/故事大纲/章节/批量章节）+ 继续创作（主色）+ 审校 + 版本 + 更多（润色/灵感/金句/看板/朗读/收藏/AI审核）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C6</p></td><td><p>正文渲染</p></td><td><p>已选中章节</p></td><td><ol><li>查看正文区</li></ol></td><td><p>章节标题+正文内容正常渲染</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C7</p></td><td><p>章节对话栏</p></td><td><p>同上</p></td><td><ol><li>查看右侧对话栏</li></ol></td><td><p>章节对话/团队对话切换；编辑审校组（单章调整/润色/查重/统计）chips；默认启用提示</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C8</p></td><td><p>对话输入区</p></td><td><p>同上</p></td><td><ol><li>查看输入区</li><li>点击模型选择</li><li>点击 ✦ 能力</li></ol></td><td><p>模型选择（自动调度/DeepSeek-V3/R1/GPT-4o/Gemini）；✦ 展开技能/插件/MCP 开关面板；占位「在章节中对话：调整内容 / 续写 / 提问…」</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C9</p></td><td><p>章节对话发送</p></td><td><p>后端就绪</p></td><td><ol><li>输入消息并发送</li></ol></td><td><p>消息出现在列表，AI 有回复（或明确失败提示）；无原始报错文本裸露</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>C10</p></td><td><p>团队对话切换</p></td><td><p>同上</p></td><td><ol><li>点击「团队对话」</li></ol></td><td><p>切换到团队对话视图，可发消息</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>五、任务中心（D）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>D1</p></td><td><p>任务列表</p></td><td><p>项目含任务</p></td><td><ol><li>切到任务 Tab</li><li>查看任务列表</li></ol></td><td><p>任务列表渲染（标题/状态/所属模块），无报错</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>D2</p></td><td><p>新建任务</p></td><td><p>任务中心页</p></td><td><ol><li>点击新建任务</li><li>填写并提交</li></ol></td><td><p>表单校验正常，提交后任务出现在列表</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>D3</p></td><td><p>任务状态流转</p></td><td><p>任务存在</p></td><td><ol><li>操作任务状态</li></ol></td><td><p>状态变更可见（进行中/完成等）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>六、发布市场（E）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>E1</p></td><td><p>发布列表</p></td><td><p>项目含发布记录</p></td><td><ol><li>切到发布 Tab</li><li>查看列表</li></ol></td><td><p>发布记录（书籍/章节/状态/平台）渲染</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>E2</p></td><td><p>发布操作反馈</p></td><td><p>发布页</p></td><td><ol><li>执行一次发布操作</li></ol></td><td><p>操作有反馈（成功/失败提示），状态更新</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>七、定时任务（F）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>F1</p></td><td><p>平台级入口</p></td><td><p>登录</p></td><td><ol><li>点击左侧「定时任务」</li></ol></td><td><p>进入平台级定时任务页（全部项目任务）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>F2</p></td><td><p>项目内定时任务</p></td><td><p>进入项目顶部「定时任务」Tab</p></td><td><ol><li>查看项目定时任务</li></ol></td><td><p>仅显示本项目相关定时任务，不跳转平台页</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>F3</p></td><td><p>新建定时任务</p></td><td><p>定时任务页</p></td><td><ol><li>新建定时任务</li><li>填写表达式并保存</li></ol></td><td><p>任务创建成功并显示在列表</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>F4</p></td><td><p>执行任务接真实生成</p></td><td><p>任务存在、后端就绪</p></td><td><ol><li>对章节生成类任务点「执行」</li></ol></td><td><p>任务执行并回写产物（章节生成），状态与产物可见</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>八、能力市场（G）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>G1</p></td><td><p>四 Tab 结构</p></td><td><p>左侧「能力」入口</p></td><td><ol><li>点击能力</li><li>切换 技能/插件/MCP/伙伴</li></ol></td><td><p>能力市场含四个 Tab，切换正常</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>G2</p></td><td><p>技能列表</p></td><td><p>能力→技能</p></td><td><ol><li>查看技能列表</li></ol></td><td><p>技能卡片（名称/说明/安装态），与小说创作相关（叙事引擎等）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>G3</p></td><td><p>插件列表</p></td><td><p>能力→插件</p></td><td><ol><li>查看插件列表</li></ol></td><td><p>插件卡片渲染，可安装/启用</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>G4</p></td><td><p>MCP 列表</p></td><td><p>能力→MCP</p></td><td><ol><li>查看 MCP 列表</li></ol></td><td><p>MCP 服务卡片渲染，可配置</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>G5</p></td><td><p>伙伴</p></td><td><p>能力→伙伴</p></td><td><ol><li>查看伙伴列表</li><li>新增伙伴</li></ol></td><td><p>伙伴为平台级（列表+新增），与项目无关</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>九、模型管理（H）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>H1</p></td><td><p>模型列表</p></td><td><p>进入模型管理</p></td><td><ol><li>查看模型列表</li></ol></td><td><p>模型列表（名称/类型/状态/配置入口）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>H2</p></td><td><p>模型管理纯净性</p></td><td><p>模型管理页</p></td><td><ol><li>查看页面内容</li></ol></td><td><p>只有模型管理内容，无「新增工作任务」等无关功能（参考 WorkBuddy）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>H3</p></td><td><p>模型配置</p></td><td><p>模型存在</p></td><td><ol><li>打开模型配置</li></ol></td><td><p>可配置 API Key/Base URL 等</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>十、设置（I）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>I1</p></td><td><p>设置页结构</p></td><td><p>登录</p></td><td><ol><li>进入设置</li></ol></td><td><p>外观（深浅主题合并于此）、通知渠道、免打扰时段等分组完整</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>I2</p></td><td><p>主题切换</p></td><td><p>设置→外观</p></td><td><ol><li>切换浅/深主题</li></ol></td><td><p>全站主题即时切换</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>I3</p></td><td><p>通知渠道/免打扰</p></td><td><p>设置→通知</p></td><td><ol><li>配置通知渠道</li><li>设置免打扰时段</li></ol></td><td><p>配置保存生效</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>十一、通知中心（J）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>J1</p></td><td><p>通知列表</p></td><td><p>底部账号栏右侧通知入口</p></td><td><ol><li>进入通知中心</li></ol></td><td><p>通知列表渲染（类型/时间/已读态）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>J2</p></td><td><p>未读/已读</p></td><td><p>通知存在</p></td><td><ol><li>查看未读标记</li><li>点击通知</li></ol></td><td><p>未读计数显示，点击后标记已读</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>J3</p></td><td><p>通知详情/跳转</p></td><td><p>通知存在</p></td><td><ol><li>打开通知详情</li></ol></td><td><p>详情可读，相关跳转正常</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>十二、小说市场（K）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>K1</p></td><td><p>市场发现页</p></td><td><p>左侧「小说市场」</p></td><td><ol><li>进入小说市场</li></ol></td><td><p>发现页：书籍卡片（封面/书名/作者/简介/标签/数据）渲染</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>K2</p></td><td><p>追更 Tab</p></td><td><p>市场页</p></td><td><ol><li>切到「追更」Tab</li></ol></td><td><p>显示我追更的书与更新进度</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>K3</p></td><td><p>收藏 Tab</p></td><td><p>市场页</p></td><td><ol><li>切到「收藏」Tab</li></ol></td><td><p>显示我收藏的书</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>K4</p></td><td><p>完整阅读体验</p></td><td><p>书籍存在</p></td><td><ol><li>打开一本书</li><li>查看章节目录</li><li>阅读正文</li><li>翻上下章</li></ol></td><td><p>章节目录 + 正文 + 上下章翻页完整阅读闭环</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>K5</p></td><td><p>返回上级</p></td><td><p>进入书籍详情</p></td><td><ol><li>点击返回</li></ol></td><td><p>可返回市场列表（无无法返回 bug）</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>十三、对话功能（L）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>L1</p></td><td><p>新对话创建</p></td><td><p>登录</p></td><td><ol><li>点击「新对话」</li></ol></td><td><p>弹出选择项目的弹窗，选定后进入该项目的对话</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>L2</p></td><td><p>对话列表</p></td><td><p>有历史对话</p></td><td><ol><li>查看左侧对话列表</li></ol></td><td><p>对话列表项有版本历史/移除记录入口</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>L3</p></td><td><p>重新生成</p></td><td><p>存在 AI 回复</p></td><td><ol><li>在某条 AI 生成内容下点「重新生成」</li></ol></td><td><p>重新生成入口在该条内容下方，点击重新生成</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>L4</p></td><td><p>停止生成</p></td><td><p>发送后生成中</p></td><td><ol><li>发送消息</li><li>观察发送按钮</li></ol></td><td><p>发送按钮变为停止（红色方形），点击停止生成</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>十四、项目管理（M）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>M1</p></td><td><p>新建项目</p></td><td><p>登录</p></td><td><ol><li>点击「新建项目」</li><li>填写信息提交</li></ol></td><td><p>项目创建成功并进入</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>M2</p></td><td><p>项目切换选中</p></td><td><p>多个项目</p></td><td><ol><li>切换项目</li></ol></td><td><p>选中态随项目切换更新</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>M3</p></td><td><p>项目编辑</p></td><td><p>项目存在</p></td><td><ol><li>打开项目编辑</li></ol></td><td><p>可编辑项目信息并保存</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>M4</p></td><td><p>删除项目→回收站</p></td><td><p>项目存在</p></td><td><ol><li>删除项目</li><li>确认弹窗</li></ol></td><td><p>删除需二次确认；确认后项目进入回收站（90 天后清空），页面不残留</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>
+<h1>十五、伙伴/小队（N，低优先级）</h1>
+<table>
+<colgroup><col width="60"/><col width="130"/><col width="150"/><col width="230"/><col width="230"/><col width="220"/><col width="70"/></colgroup>
+<thead><tr><th><p>编号</p></th><th><p>用例</p></th><th><p>前置条件</p></th><th><p>操作步骤</p></th><th><p>预期结果</p></th><th><p>实际结果</p></th><th><p>状态</p></th></tr></thead>
+<tbody>
+<tr><td><p>N1</p></td><td><p>伙伴平台级归属</p></td><td><p>登录</p></td><td><ol><li>查看伙伴列表</li></ol></td><td><p>伙伴为平台级（能力市场第 4 Tab），不挂在项目内</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>N2</p></td><td><p>小队创建/成员</p></td><td><p>伙伴存在</p></td><td><ol><li>新增小队</li><li>从小伙伴中选择成员</li></ol></td><td><p>默认小队 7 位伙伴；可新增小队并从伙伴选择成员</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+<tr><td><p>N3</p></td><td><p>小队组织架构</p></td><td><p>小队存在</p></td><td><ol><li>配置小队组织架构</li></ol></td><td><p>可配置小队组织架构</p></td><td><p>待测</p></td><td><p>未测</p></td></tr>
+</tbody>
+</table>

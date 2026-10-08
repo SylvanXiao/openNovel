@@ -3716,7 +3716,11 @@ export default function WorkspacePage() {
                 projectId={currentProject.project_id}
                 projectName={currentProject.name}
                 chapters={chaptersList as unknown as WorkspaceChapter[]}
-                onContinue={() => setActiveWorkTab('content')}
+                onContinue={(ch) => {
+                  setActiveWorkTab('content');
+                  // 继续创作：定位到记忆章节（localStorage 最近编辑 / 最后一章）
+                  if (ch) setExternalChapterRequest({ volume: ch.volume, chapter: ch.chapter, seq: Date.now() });
+                }}
               />
             ) : (
             <NewWorkspaceLayout

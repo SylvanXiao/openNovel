@@ -617,11 +617,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap min-w-0 justify-end">
+          <div className="flex items-center gap-1.5 flex-nowrap min-w-0 justify-end overflow-visible">
             <div className="relative">
               <button
                 onClick={() => setGenOpen(!genOpen)}
-                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
+                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1 shrink-0"
               >
                 <Sparkles size={14} />
                 生成
@@ -656,7 +656,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleContinue}
               disabled={!selectedChapter || assistLoading || contentLoading}
-              className="px-3 py-1.5 text-sm rounded-lg text-white font-medium hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg text-white font-medium hover:opacity-90 disabled:opacity-50 flex items-center gap-1 shrink-0"
               style={{ backgroundColor: "var(--primary)" }}
             >
               <PenLine size={14} />
@@ -665,7 +665,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={handleStartReview}
               disabled={!selectedChapter || reviewLoading}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1 shrink-0"
             >
               <Sparkles size={14} />
               {reviewLoading ? "审核中..." : "审校"}
@@ -673,7 +673,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <button
               onClick={openVersionsPanel}
               disabled={!selectedChapter}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1 shrink-0"
               title="版本历史 · 对比 · 采纳"
             >
               <GitCompareArrows size={14} />
@@ -682,7 +682,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="relative">
               <button
                 onClick={() => setToolMoreOpen(!toolMoreOpen)}
-                className="px-2.5 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
+                className="px-2.5 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1 shrink-0"
                 title="更多工具"
               >
                 <MoreHorizontal size={15} />

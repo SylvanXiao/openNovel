@@ -13,7 +13,7 @@ interface Props {
   projectId: string;
   projectName: string;
   chapters: WorkspaceChapter[];
-  onContinue: () => void;
+  onContinue: (chapter?: WorkspaceChapter) => void;
 }
 
 interface TaskItem {
@@ -124,7 +124,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                 ① 创建 / 选择项目 → ② 指派伙伴（默认创作团队）→ ③ 发起第一个任务；已有数据可从「设置 · 通用 → 导入数据」迁移。
               </span>
             </div>
-            <button onClick={onContinue} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90"
+            <button onClick={() => onContinue()} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90"
               style={{ backgroundColor: "var(--primary)" }}>开始创作</button>
             <button onClick={closeOnboard} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)]"
               style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>跳过</button>
@@ -226,7 +226,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                   <b>上次写到：</b>{lastChapter.title}（{lastChapter.word_count?.toLocaleString() || 0} 字）
                 </p>
                 <div className="mt-3 flex gap-2 flex-wrap">
-                  <button onClick={onContinue} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90 inline-flex items-center gap-1"
+                  <button onClick={() => onContinue(lastChapter)} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90 inline-flex items-center gap-1"
                     style={{ backgroundColor: "var(--primary)" }}><Play size={14} /> 继续创作</button>
                   <Link href={`/tasks?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>审校本章</Link>

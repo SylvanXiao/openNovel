@@ -47,6 +47,7 @@ for key, value in rows:
 conn.commit()
 print("PHASES:", dict(counts))
 print("MAPPED:", changed)
+# 剩余非法值
 remaining = []
 for key, value in rows:
     try:

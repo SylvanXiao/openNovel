@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X } from "lucide-react";
+import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -49,6 +49,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [teamMessagesLocal, setTeamMessagesLocal] = useState<ChatMessage[]>([]);
   const [currentReview, setCurrentReview] = useState<ReviewData | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [toolMoreOpen, setToolMoreOpen] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
   const [assistResult, setAssistResult] = useState<{ mode: "continue" | "polish"; text: string } | null>(null);
   const [assistLoading, setAssistLoading] = useState(false);
@@ -650,65 +651,74 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <Lightbulb size={14} />
               灵感
             </button>
-            <button
-              onClick={handleOpenQuotes}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
-            >
-              <Bookmark size={14} />
-              金句
-            </button>
-            <button
-              onClick={handleOpenDashboard}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
-            >
-              <BarChart3 size={14} />
-              看板
-            </button>
-            <button
-              onClick={handleSpeak}
-              disabled={!selectedChapter || !chapterContent}
-              className={`px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1 ${ttsPlaying ? "bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-700" : ""}`}
-            >
-              {ttsPlaying ? <Square size={14} /> : <Volume2 size={14} />}
-              {ttsPlaying ? "停止" : "朗读"}
-            </button>
-            <select
-              value={ttsRole}
-              onChange={(e) => setTtsRole(e.target.value as any)}
-              disabled={!selectedChapter || ttsPlaying}
-              className="px-1.5 py-1.5 text-xs rounded-lg border bg-transparent outline-none disabled:opacity-50"
-              style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
-              title="朗读音色"
-            >
-              <option value="narration">旁白</option>
-              <option value="male">男主</option>
-              <option value="female">女主</option>
-            </select>
-            <button
-              onClick={handleCollectSelection}
-              disabled={!selectedChapter}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
-            >
-              <Bookmark size={13} />
-              收藏选中
-            </button>
-            <button
-              onClick={handleStartReview}
-              disabled={!selectedChapter || reviewLoading}
-              className="px-3 py-1.5 text-sm rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
-            >
-              <Sparkles size={14} />
-              {reviewLoading ? "审核中..." : "AI审核"}
-            </button>
-            <button
-              onClick={openVersionsPanel}
-              disabled={!selectedChapter}
-              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1"
-              title="版本对比 · 采纳历史版本"
-            >
-              <GitCompareArrows size={14} />
-              版本
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setToolMoreOpen(!toolMoreOpen)}
+                className="px-2.5 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1"
+                title="更多工具"
+              >
+                <MoreHorizontal size={15} />
+                更多
+              </button>
+              {toolMoreOpen && (
+                <div
+                  className="absolute right-0 top-full mt-1 z-50 w-52 rounded-lg border shadow-lg bg-background overflow-hidden py-1"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <button onClick={() => { setToolMoreOpen(false); handleOpenQuotes(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
+                    <Bookmark size={14} /> 金句
+                  </button>
+                  <button onClick={() => { setToolMoreOpen(false); handleOpenDashboard(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
+                    <BarChart3 size={14} /> 看板
+                  </button>
+                  <button
+                    onClick={() => { setToolMoreOpen(false); handleSpeak(); }}
+                    disabled={!selectedChapter || !chapterContent}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
+                  >
+                    {ttsPlaying ? <Square size={14} /> : <Volume2 size={14} />}
+                    {ttsPlaying ? "停止朗读" : "朗读"}
+                  </button>
+                  <div className="flex items-center justify-between px-3 py-2 text-sm">
+                    <span className="flex items-center gap-2"><Volume2 size={14} /> 音色</span>
+                    <select
+                      value={ttsRole}
+                      onChange={(e) => setTtsRole(e.target.value as any)}
+                      disabled={!selectedChapter || ttsPlaying}
+                      className="px-1.5 py-1 text-xs rounded-lg border bg-transparent outline-none disabled:opacity-50"
+                      style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <option value="narration">旁白</option>
+                      <option value="male">男主</option>
+                      <option value="female">女主</option>
+                    </select>
+                  </div>
+                  <button
+                    onClick={() => { setToolMoreOpen(false); handleCollectSelection(); }}
+                    disabled={!selectedChapter}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
+                  >
+                    <Bookmark size={13} /> 收藏选中
+                  </button>
+                  <button
+                    onClick={() => { setToolMoreOpen(false); handleStartReview(); }}
+                    disabled={!selectedChapter || reviewLoading}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
+                  >
+                    <Sparkles size={14} /> {reviewLoading ? "审核中..." : "AI审核"}
+                  </button>
+                  <button
+                    onClick={() => { setToolMoreOpen(false); openVersionsPanel(); }}
+                    disabled={!selectedChapter}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
+                    title="版本对比 · 采纳历史版本"
+                  >
+                    <GitCompareArrows size={14} /> 版本对比
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

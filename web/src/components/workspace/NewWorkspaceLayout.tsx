@@ -564,10 +564,10 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   }, [dragging, handleMouseMove, handleMouseUp]);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-1 min-w-0">
       {/* 章节列表已并入左侧目录栏（Sidebar） */}
 
-      <main className="flex-1 flex flex-col overflow-hidden" style={{ minWidth: 400 }}>
+      <main className="flex-1 flex flex-col overflow-x-auto overflow-y-hidden" style={{ minWidth: 400 }}>
         <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: "var(--border)" }}>
           <div className="flex items-center gap-2 min-w-0">
             {/* 面包屑：项目 › 卷 › 章（AI 工作台结构） */}
@@ -590,7 +590,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0 justify-end">
             <div className="relative">
               <button
                 onClick={() => setGenOpen(!genOpen)}

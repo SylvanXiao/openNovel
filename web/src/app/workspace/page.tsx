@@ -7,7 +7,6 @@ import {
   Loader2,
   LogOut,
   User,
-  FolderPlus,
   Settings,
   Globe,
   Target,
@@ -428,6 +427,18 @@ export default function WorkspacePage() {
       loadChaptersList(currentProject.project_id);
     }
   }, [currentProject?.project_id, loadChaptersList]);
+
+  // 侧栏「我的项目」切换项目（PlatformSidebar 写 localStorage 后派发事件 → 页面重载项目数据）
+  useEffect(() => {
+    const onProjectChanged = () => {
+      try {
+        const id = localStorage.getItem('opennovel-selected-project');
+        if (id && id !== currentProject?.project_id) loadProject(id);
+      } catch (e) { /* 忽略存储失败 */ }
+    };
+    window.addEventListener('opennovel-project-changed', onProjectChanged);
+    return () => window.removeEventListener('opennovel-project-changed', onProjectChanged);
+  }, [currentProject?.project_id, loadProject]);
 
   // 项目加载后自动加载审核历史
   useEffect(() => {
@@ -3477,22 +3488,6 @@ export default function WorkspacePage() {
     router.push('/');
   };
 
-  // 选择项目
-  const handleSelectProject = async (project: Project) => {
-    try {
-      localStorage.setItem('opennovel-selected-project', project.project_id);
-    } catch (e) { /* 忽略存储失败 */ }
-    await loadProject(project.project_id);
-    setInitState('ready');
-    addMessage({
-      id: generateMessageId(),
-      fromAgent: COORDINATOR.name,
-      content: `已切换到项目「${project.name}」。有什么我可以帮助您的吗？`,
-      timestamp: new Date(),
-      type: 'notification',
-    });
-  };
-
   // 加载状态
   if (initState === 'auth-checking') {
     return (
@@ -3547,7 +3542,7 @@ export default function WorkspacePage() {
 
             {/* 项目名 + 类型（对齐原型 header） */}
             <div className="flex items-center gap-2 mr-1">
-              <span className="font-medium text-sm truncate max-w-40" style={{ color: 'var(--foreground)' }}>
+              <span className="font-semibold text-[15px]" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>
                 {currentProject?.name || '未命名项目'}
               </span>
               {currentProject?.genre && (
@@ -3600,107 +3595,32 @@ export default function WorkspacePage() {
                 );
               })}
             </nav>
+          </div>
             
-            <div className="relative">
-              <button
-                onClick={() => {
-                  const dropdown = document.getElementById('project-dropdown');
-                  if (dropdown) dropdown.classList.toggle('hidden');
-                }}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm transition-colors"
-                style={{ 
-                  backgroundColor: 'var(--muted)',
-                  color: 'var(--foreground)'
-                }}
-              >
-                <span className="text-lg">📚</span>
-                <span className="max-w-32 truncate">
-                  {currentProject?.name || '选择项目'}
-                </span>
-                <span className="text-xs opacity-50">▼</span>
-              </button>
-              
-              <div 
-                id="project-dropdown"
-                className="hidden absolute top-full left-0 mt-1 w-64 rounded-lg shadow-lg border z-50"
-                style={{ 
-                  backgroundColor: 'var(--card)', 
-                  borderColor: 'var(--border)' 
-                }}
-              >
-                <div className="p-2 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-xs uppercase tracking-wider opacity-50">切换项目</div>
-                </div>
-                <div className="max-h-64 overflow-y-auto">
-                  {projects.map((project) => (
-                    <button
-                      key={project.project_id}
-                      onClick={async () => {
-                        await handleSelectProject(project);
-                        const dropdown = document.getElementById('project-dropdown');
-                        if (dropdown) dropdown.classList.add('hidden');
-                      }}
-                      className={`w-full flex items-center gap-3 p-3 text-left hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors ${
-                        currentProject?.project_id === project.project_id ? 'bg-blue-50 dark:bg-blue-900/20' : ''
-                      }`}
-                    >
-                      <span className="text-lg">📖</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-sm truncate" style={{ color: 'var(--foreground)' }}>
-                          {project.name || '未命名项目'}
-                        </div>
-                        <div className="text-xs opacity-60" style={{ color: 'var(--muted-foreground)' }}>
-                          {project.genre || '未知类型'}
-                        </div>
-                      </div>
-                      {currentProject?.project_id === project.project_id && (
-                        <span className="text-green-500 text-sm">✓</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                <div className="p-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <button
-                    onClick={() => {
-                      const dropdown = document.getElementById('project-dropdown');
-                      if (dropdown) dropdown.classList.add('hidden');
-                      router.push('/projects');
-                    }}
-                    className="w-full flex items-center gap-2 p-2 rounded-lg text-sm hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                    style={{ color: 'var(--primary)' }}
+            <div className="flex items-center gap-3">
+              {/* 外观（深浅主题等合并到此处，对齐原型 iconbtn） */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowAppearance((v) => !v)}
+                  className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                  title="外观"
+                >
+                  <Palette size={18} style={{ color: 'var(--muted-foreground)' }} />
+                </button>
+                {showAppearance && (
+                  <div
+                    className="absolute top-full right-0 mt-1 w-56 rounded-lg shadow-lg border p-3 z-50"
+                    style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
                   >
-                    <FolderPlus size={16} />
-                    新建项目
-                  </button>
-                </div>
+                    <div className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--muted-foreground)' }}>
+                      外观 · 主题
+                    </div>
+                    <ThemeToggle />
+                  </div>
+                )}
               </div>
             </div>
-          </div>
-          
-          <div className="flex items-center gap-3">
-            {/* 外观（深浅主题等合并到此处，对齐原型 iconbtn） */}
-            <div className="relative">
-              <button
-                onClick={() => setShowAppearance((v) => !v)}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                title="外观"
-              >
-                <Palette size={18} style={{ color: 'var(--muted-foreground)' }} />
-              </button>
-              {showAppearance && (
-                <div
-                  className="absolute top-full right-0 mt-1 w-56 rounded-lg shadow-lg border p-3 z-50"
-                  style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <div className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--muted-foreground)' }}>
-                    外观 · 主题
-                  </div>
-                  <ThemeToggle />
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
+          </header>
         
         {currentProject ? (
           <div className="flex-1 flex overflow-hidden">

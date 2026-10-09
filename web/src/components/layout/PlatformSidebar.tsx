@@ -209,7 +209,11 @@ export function PlatformSidebar() {
             <div
               key={p.project_id}
               className="relative group flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors cursor-pointer"
-              onClick={() => router.push(`/workspace?project=${encodeURIComponent(p.project_id)}`)}
+              onClick={() => {
+                try { localStorage.setItem('opennovel-selected-project', p.project_id); } catch { /* ignore */ }
+                window.dispatchEvent(new Event('opennovel-project-changed'));
+                router.push(`/workspace?project=${encodeURIComponent(p.project_id)}`);
+              }}
               style={{
                 color: 'var(--foreground)',
                 background: pathname.includes(p.project_id) ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',

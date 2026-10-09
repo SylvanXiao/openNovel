@@ -40,6 +40,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   const [modelStats, setModelStats] = useState<{ available: number; keyOk: number; mapping: number }>({ available: 0, keyOk: 0, mapping: 0 });
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [taskSeg, setTaskSeg] = useState("全部");
 
   useEffect(() => {
     if (!projectId) return;
@@ -133,6 +134,9 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   }, [phase, completedPhases]);
 
   const inProgressTasks = tasks.filter((t) => ["running", "进行中", "pending", "in_progress"].includes((t.status || "").toLowerCase()));
+  const filteredTasks = taskSeg === "全部"
+    ? inProgressTasks
+    : inProgressTasks.filter((t) => (t.phase || "") === taskSeg);
 
   return (
     <div className="flex-1 overflow-y-auto" style={{ background: "var(--background)" }}>
@@ -206,6 +210,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
               <ListTodo size={13} /> 进行中任务
+              <span className="ml-auto">共 <b className="num">{tasks.length}</b> 个任务</span>
             </div>
             <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
               {stats.running}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个</em>
@@ -214,15 +219,15 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               <span className="flex items-center gap-1"><CheckCircle2 size={12} className="text-green-500" /> 已完成 {stats.done}</span>
               <span className="flex items-center gap-1"><AlertTriangle size={12} className="text-amber-500" /> 阻塞 {stats.blocked}</span>
             </div>
-            <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>共 {tasks.length} 个任务</div>
           </div>
 
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
               <Clock size={13} /> 定时任务
+              <span className="ml-auto">正在运行 <b className="num">{stats.schedRunning}</b> 个</span>
             </div>
             <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
-              {stats.schedRunning}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个运行中</em>
+              {stats.schedRunning}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个</em>
             </div>
             <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>共 {stats.schedTotal} 个任务计划</div>
             <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>
@@ -234,7 +239,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
 
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
-              <Sparkles size={13} /> 模型调度
+              <Sparkles size={13} /> 模型调度回退率
               <span className="ml-auto">自动命中</span>
             </div>
             <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
@@ -268,6 +273,8 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                     style={{ backgroundColor: "var(--primary)" }}><Play size={14} /> 继续创作</button>
                   <Link href={`/tasks?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>审校本章</Link>
+                  <Link href={`/novel?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
+                    style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>章节大纲</Link>
                 </div>
               </>
             ) : (
@@ -307,37 +314,81 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               );
             })}
           </div>
+          <div className="px-4 pb-4">
+            <div className="flex items-center gap-3">
+              <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>全书进度</span>
+              <div className="flex-1 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                <i className="block h-full rounded-full" style={{ width: `${Math.min(100, targetWords ? Math.round((totalWords / targetWords) * 100) : 0)}%`, backgroundColor: "var(--primary)" }} />
+              </div>
+              <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>{Math.min(100, targetWords ? Math.round((totalWords / targetWords) * 100) : 0)}%</span>
+            </div>
+          </div>
         </div>
 
         {/* 进行中任务表 + 创作小队（对齐原型 duo 双栏） */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 items-start">
           <div className="rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
-            <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
+            <div className="flex items-center gap-3 px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
               <h2 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>进行中任务</h2>
-              <Link href={`/tasks?project=${projectId}`} className="ml-auto text-xs hover:underline"
-                style={{ color: "var(--primary)" }}>查看全部</Link>
-            </div>
-            {inProgressTasks.length ? (
-              <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-                {inProgressTasks.map((t, idx) => (
-                  <div key={t.task_id || t.id || idx} className="flex items-center gap-3 px-4 py-3">
-                    <span className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: ["running", "进行中"].includes((t.status || "").toLowerCase()) ? "var(--primary)" : "var(--muted-foreground)" }} />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm truncate" style={{ color: "var(--foreground)" }}>{t.title || "未命名任务"}</div>
-                      {t.phase && <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>{t.phase}{t.assignee ? ` · ${t.assignee}` : ""}</div>}
-                    </div>
-                    <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "var(--muted)", color: "var(--muted-foreground)" }}>
-                      {t.status || "pending"}
-                    </span>
-                    {typeof t.progress === "number" && (
-                      <div className="w-20 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
-                        <i className="block h-full rounded-full" style={{ width: `${Math.min(100, t.progress)}%`, backgroundColor: "var(--primary)" }} />
-                      </div>
-                    )}
-                  </div>
+              <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: "var(--border)" }}>
+                {["全部", "章节", "审校", "设定"].map((s) => (
+                  <button key={s} onClick={() => setTaskSeg(s)} className="px-2.5 py-1 text-xs"
+                    style={taskSeg === s
+                      ? { backgroundColor: "var(--primary)", color: "#fff" }
+                      : { color: "var(--muted-foreground)", backgroundColor: "transparent" }}>
+                    {s}
+                  </button>
                 ))}
               </div>
+              <Link href={`/tasks?project=${projectId}`} className="ml-auto text-xs hover:underline"
+                style={{ color: "var(--primary)" }}>查看全部任务 →</Link>
+            </div>
+            {filteredTasks.length ? (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs" style={{ color: "var(--muted-foreground)" }}>
+                    <th className="px-4 py-2 font-medium" style={{ width: "36%" }}>任务</th>
+                    <th className="px-2 py-2 font-medium">负责伙伴</th>
+                    <th className="px-2 py-2 font-medium">状态</th>
+                    <th className="px-2 py-2 font-medium">进度</th>
+                    <th className="w-10"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y" style={{ borderColor: "var(--border)" }}>
+                  {filteredTasks.map((t, idx) => {
+                    const running = ["running", "进行中"].includes((t.status || "").toLowerCase());
+                    const pct = typeof t.progress === "number" ? Math.min(100, Math.max(0, t.progress)) : null;
+                    return (
+                      <tr key={t.task_id || t.id || idx}>
+                        <td className="px-4 py-2.5">
+                          <div className="text-sm truncate max-w-[240px]" style={{ color: "var(--foreground)" }}>{t.title || "未命名任务"}</div>
+                          {(t as any).brief ? <div className="text-[11px] truncate max-w-[260px]" style={{ color: "var(--muted-foreground)" }}>{(t as any).brief}</div> : null}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs" style={{ color: "var(--muted-foreground)" }}>{(t as any).assign_to_display || (t as any).assign_to || "—"}</td>
+                        <td className="px-2 py-2.5">
+                          <span className="text-xs px-1.5 py-0.5 rounded"
+                            style={running
+                              ? { backgroundColor: "color-mix(in srgb, var(--primary) 12%, transparent)", color: "var(--primary)" }
+                              : { backgroundColor: "var(--muted)", color: "var(--muted-foreground)" }}>
+                            {t.status || "pending"}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5">
+                          {pct !== null ? (
+                            <div className="flex items-center gap-2">
+                              <div className="w-16 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                                <i className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: "var(--primary)" }} />
+                              </div>
+                              <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>{pct}%</span>
+                            </div>
+                          ) : <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>—</span>}
+                        </td>
+                        <td className="w-10 px-2 py-2.5"><ArrowRight size={14} style={{ color: "var(--muted-foreground)" }} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             ) : (
               <div className="p-8 text-center text-sm" style={{ color: "var(--muted-foreground)" }}>
                 {loading ? "加载中..." : "暂无任务，从快捷操作发起第一个任务。"}
@@ -358,9 +409,11 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             <div className="grid grid-cols-2 gap-2 p-4">
               {Object.entries(partners).slice(0, 8).map(([name, p], idx) => (
                 <div key={name} className="flex items-center gap-2 rounded-lg px-2 py-2" style={{ backgroundColor: "var(--muted)" }}>
-                  <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
+                  <span className="relative w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
                     style={{ backgroundColor: AVATAR_COLORS[idx % AVATAR_COLORS.length] }}>
                     {name.charAt(0)}
+                    <i className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border"
+                      style={{ backgroundColor: "#22c55e", borderColor: "var(--card)" }} />
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium truncate" style={{ color: "var(--foreground)" }}>{name}</div>

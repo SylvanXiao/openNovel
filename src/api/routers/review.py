@@ -162,7 +162,8 @@ async def review_stream_generator(project_id: str, volume: int, chapter: int, re
                         referenced_chars.append(char_name)
                 if refs:
                     character_reference = "\n\n".join(refs)
-                    yield f"data: {json.dumps({'event': 'info', 'message': f'找到 {len(referenced_chars)} 个相关角色：{", ".join(referenced_chars)}'}, ensure_ascii=False)}\n\n"
+                    info_message = f'找到 {len(referenced_chars)} 个相关角色：{", ".join(referenced_chars)}'
+                    yield f"data: {json.dumps({'event': 'info', 'message': info_message}, ensure_ascii=False)}\n\n"
                 else:
                     yield f"data: {json.dumps({'event': 'info', 'message': '未在章节中发现已知角色'}, ensure_ascii=False)}\n\n"
         except Exception as e:
@@ -204,7 +205,8 @@ async def review_stream_generator(project_id: str, volume: int, chapter: int, re
         quick_issues.append(f"引号不匹配（左{left_quotes}个，右{right_quotes}个）")
     
     if quick_issues:
-        yield f"data: {json.dumps({'event': 'warning', 'message': f'快速预检发现问题：{"; ".join(quick_issues)}'}, ensure_ascii=False)}\n\n"
+        warn_message = f'快速预检发现问题：{"; ".join(quick_issues)}'
+        yield f"data: {json.dumps({'event': 'warning', 'message': warn_message}, ensure_ascii=False)}\n\n"
     else:
         yield f"data: {json.dumps({'event': 'info', 'message': '快速预检通过，未发现明显问题'}, ensure_ascii=False)}\n\n"
     

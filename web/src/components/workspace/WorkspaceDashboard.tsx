@@ -140,7 +140,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
 
   return (
     <div className="flex-1 overflow-y-auto" style={{ background: "var(--background)" }}>
-      <div className="max-w-5xl mx-auto p-5 space-y-4">
+      <div className="max-w-[1720px] mx-auto px-6 py-5 space-y-4">
         {/* 项目头 */}
         <div>
           <h1 className="text-xl font-semibold serif" style={{ color: "var(--foreground)" }}>{projectName}</h1>
@@ -184,13 +184,13 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
         </div>
 
         {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
               <TrendingUp size={13} /> 本周产出
               <span className="ml-auto">日均 <b className="num">{Math.round((weekStats.week || 0) / 7)}</b> 字</span>
             </div>
-            <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
+            <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
               {(weekStats.week || 0).toLocaleString()}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 字</em>
               {weekStats.prev > 0 && (
                 <span className={`ml-2 text-xs font-normal ${weekStats.week >= weekStats.prev ? "" : ""}`}
@@ -212,7 +212,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               <ListTodo size={13} /> 进行中任务
               <span className="ml-auto">共 <b className="num">{tasks.length}</b> 个任务</span>
             </div>
-            <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
+            <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
               {stats.running}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个</em>
             </div>
             <div className="mt-2 text-xs flex items-center gap-3" style={{ color: "var(--muted-foreground)" }}>
@@ -226,7 +226,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               <Clock size={13} /> 定时任务
               <span className="ml-auto">正在运行 <b className="num">{stats.schedRunning}</b> 个</span>
             </div>
-            <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
+            <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
               {stats.schedRunning}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个</em>
             </div>
             <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>共 {stats.schedTotal} 个任务计划</div>
@@ -242,7 +242,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               <Sparkles size={13} /> 模型调度回退率
               <span className="ml-auto">自动命中</span>
             </div>
-            <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
+            <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
               {modelStats.available}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个可用</em>
             </div>
             <div className="mt-2 text-xs flex items-center gap-3" style={{ color: "var(--muted-foreground)" }}>

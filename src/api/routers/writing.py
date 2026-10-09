@@ -1784,38 +1784,41 @@ async def batch_write_generator(project_id: str, start_volume: int, start_chapte
             else:
                 error_msg = f"卷{chap_info['volume']}第{chap_info['chapter']}章: {result.error}"
                 errors.append(error_msg)
-                yield f"data: {json.dumps({
+                error_event = {
                     'event': 'chapter_error',
                     'volume': chap_info['volume'],
                     'chapter': chap_info['chapter'],
                     'error': error_msg,
                     'progress': i + 1,
                     'total': total_planned
-                }, ensure_ascii=False)}\n\n"
+                }
+                yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
         except Exception as e:
             error_msg = f"卷{chap_info['volume']}第{chap_info['chapter']}章: {str(e)}"
             errors.append(error_msg)
-            yield f"data: {json.dumps({
+            error_event = {
                 'event': 'chapter_error',
                 'volume': chap_info['volume'],
                 'chapter': chap_info['chapter'],
                 'error': error_msg,
                 'progress': i + 1,
                 'total': total_planned
-            }, ensure_ascii=False)}\n\n"
+            }
+            yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
     
     # 保存项目
     project_manager._save_project()
     
     # 发送完成事件
-    yield f"data: {json.dumps({
+    complete_event = {
         'event': 'complete',
         'written_count': written_count,
         'total_words': total_words,
         'total_planned': total_planned,
         'errors': errors if errors else None,
         'message': f"批量写作完成：{written_count}/{total_planned}章，共{total_words}字"
-    }, ensure_ascii=False)}\n\n"
+    }
+    yield f"data: {json.dumps(complete_event, ensure_ascii=False)}\n\n"
 
 @router.post("/projects/{project_id}/chapters/batch")
 async def batch_write_chapters(project_id: str, request: BatchWriteRequest, user: dict = Depends(require_auth)):

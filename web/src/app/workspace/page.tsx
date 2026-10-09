@@ -3569,16 +3569,17 @@ export default function WorkspacePage() {
                   ? activeWorkTab === t.key
                   : pathname.startsWith(`/${t.key === 'publish' ? 'market' : t.key}`);
                 const commonStyle = {
-                  color: active ? 'var(--primary)' : 'var(--foreground)',
-                  background: active ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent',
+                  color: active ? 'var(--primary)' : 'var(--muted-foreground)',
                   fontWeight: active ? 600 : 400,
+                  borderBottom: `2px solid ${active ? 'var(--primary)' : 'transparent'}`,
+                  borderRadius: 0,
                 };
                 if (t.key === 'workbench' || t.key === 'content') {
                   return (
                     <button
                       key={t.key}
                       onClick={() => setActiveWorkTab(t.key as 'workbench' | 'content')}
-                      className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                      className="px-3 pt-2 pb-1.5 text-sm transition-colors"
                       style={commonStyle}
                     >
                       {t.label}
@@ -3589,7 +3590,7 @@ export default function WorkspacePage() {
                   <Link
                     key={t.key}
                     href={t.href!}
-                    className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                    className="px-3 pt-2 pb-1.5 text-sm transition-colors"
                     style={commonStyle}
                   >
                     {t.label}

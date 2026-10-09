@@ -111,7 +111,7 @@ export function PlatformSidebar() {
   return (
     <aside
       className="hidden md:flex flex-col shrink-0 border-r"
-      style={{ width: 224, height: '100vh', borderColor: 'var(--border)', backgroundColor: 'color-mix(in srgb, var(--card) 70%, transparent)', backdropFilter: 'blur(8px)', position: 'sticky', top: 0 }}
+      style={{ width: 240, height: '100vh', borderColor: 'var(--border)', backgroundColor: 'var(--card)', position: 'sticky', top: 0 }}
     >
       {/* 品牌 */}
       <div className="flex items-center gap-2.5 px-4 h-14 shrink-0">

@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  PlusCircle, MessageSquare, Clock, Puzzle, Store, FolderOpen,
+  PlusCircle, MessageSquare, Clock, Puzzle, Store,
   Feather, Plus, BookOpen, Settings, ChevronDown, Cpu, Palette, Bell, Moon, Sun,
+  MoreHorizontal, Trash2, Upload,
 } from 'lucide-react';
 import { api, Project } from '@/lib/api';
 import { useAppStore } from '@/store';
@@ -19,8 +20,12 @@ export function PlatformSidebar() {
   const pathname = usePathname() || '';
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projOpen, setProjOpen] = useState(true);
   const [user, setUser] = useState<string>('demo');
+  // 项目删除二次确认 / 项目项 ⋯ 菜单 / 我的项目标题 ⋯ 菜单
+  const [confirmDel, setConfirmDel] = useState<Project | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
+  const [projMoreId, setProjMoreId] = useState<string | null>(null);
+  const [grpMoreOpen, setGrpMoreOpen] = useState(false);
   // 全局新建弹窗：新工作任务 / 新对话 → 选择归属项目
   const [createKind, setCreateKind] = useState<null | 'task' | 'dialog'>(null);
   const [createProj, setCreateProj] = useState<string>('');
@@ -145,45 +150,97 @@ export function PlatformSidebar() {
           {item('market', <Store size={16} />, '小说市场', '/market')}
         </div>
 
-        {/* 我的项目 */}
-        <p className="px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>我的项目</p>
-        <button
-          onClick={() => setProjOpen(!projOpen)}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--muted)] transition-colors"
-          style={{ color: 'var(--foreground)' }}
-        >
-          <FolderOpen size={16} style={{ color: 'var(--muted-foreground)' }} />
-          <span className="flex-1 text-left">项目列表</span>
-          <ChevronDown size={14} style={{ transform: projOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s', color: 'var(--muted-foreground)' }} />
-        </button>
-        {projOpen && (
-          <div className="space-y-0.5 mt-0.5">
-            {projects.map((p) => (
-              <Link
-                key={p.project_id}
-                href={`/workspace?project=${encodeURIComponent(p.project_id)}`}
-                onClick={(e) => { e.preventDefault(); router.push(`/workspace?project=${encodeURIComponent(p.project_id)}`); }}
-                className="w-full flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
-                style={{
-                  color: 'var(--foreground)',
-                  background: isActive('workspace') && (pathname.includes('project=') ? pathname.includes(p.project_id) : false) ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',
-                }}
+        {/* 我的项目（对齐原型：标题行右侧 ＋新建 / ⋯操作；项目直接平铺，无「项目列表」折叠层） */}
+        <div className="flex items-center px-3 pt-4 pb-1">
+          <span className="flex-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>我的项目</span>
+          <button
+            onClick={() => router.push('/projects')}
+            title="新建项目"
+            className="p-1 rounded-md hover:bg-[var(--muted)] transition-colors"
+          >
+            <Plus size={15} style={{ color: 'var(--muted-foreground)' }} />
+          </button>
+          <div className="relative">
+            <button
+              onClick={() => setGrpMoreOpen((v) => !v)}
+              title="项目操作"
+              className="p-1 rounded-md hover:bg-[var(--muted)] transition-colors"
+            >
+              <MoreHorizontal size={15} style={{ color: 'var(--muted-foreground)' }} />
+            </button>
+            {grpMoreOpen && (
+              <div
+                className="absolute top-full right-0 mt-1 w-36 rounded-lg shadow-lg border z-50 py-1"
+                style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
               >
-                <BookOpen size={13} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
-                <span className="truncate">{p.book_name || p.name || '未命名项目'}</span>
-                <span className="ml-auto text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                  {p.status === 'writing' ? '写作中' : (p.status || '')}
-                </span>
-              </Link>
-            ))}
+                <button
+                  onClick={() => { setGrpMoreOpen(false); router.push('/projects?tab=import'); }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[var(--muted)] transition-colors"
+                  style={{ color: 'var(--foreground)' }}
+                >
+                  <Upload size={13} /> 导入项目
+                </button>
+                <button
+                  onClick={() => { setGrpMoreOpen(false); router.push('/projects?tab=recycle'); }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[var(--muted)] transition-colors"
+                  style={{ color: 'var(--foreground)' }}
+                >
+                  <Trash2 size={13} /> 回收站
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="space-y-0.5 mt-0.5">
+          {projects.map((p) => (
+            <div
+              key={p.project_id}
+              className="relative group flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors cursor-pointer"
+              onClick={() => router.push(`/workspace?project=${encodeURIComponent(p.project_id)}`)}
+              style={{
+                color: 'var(--foreground)',
+                background: pathname.includes(p.project_id) ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',
+              }}
+            >
+              <span className="w-5 h-5 rounded flex items-center justify-center text-[10px] shrink-0" style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 14%, transparent)', color: 'var(--primary)' }}>
+                {(p.book_name || p.name || '书')[0]}
+              </span>
+              <span className="truncate flex-1">{p.book_name || p.name || '未命名项目'}</span>
+              <span className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                {p.status === 'writing' ? '写作中' : (p.status || '')}
+              </span>
+              <button
+                onClick={(e) => { e.stopPropagation(); setProjMoreId(projMoreId === p.project_id ? null : p.project_id); }}
+                className="p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[var(--muted)]"
+                title="项目操作"
+              >
+                <MoreHorizontal size={13} style={{ color: 'var(--muted-foreground)' }} />
+              </button>
+              {projMoreId === p.project_id && (
+                <div
+                  className="absolute top-full right-0 mt-0.5 w-36 rounded-lg shadow-lg border z-50 py-1"
+                  style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+                >
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setProjMoreId(null); setConfirmDel(p); }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[var(--muted)] transition-colors"
+                    style={{ color: '#E05D44' }}
+                  >
+                    <Trash2 size={13} /> 删除项目
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+          {projects.length === 0 && (
             <button
               onClick={() => router.push('/projects')}
               className="w-full flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-lg text-[13px] text-[var(--primary)] hover:bg-[var(--muted)] transition-colors"
             >
               <Plus size={13} /> 新建项目
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* 底部：账号信息（点击展开设置群：模型管理 / 外观 / 通知 / 设置）+ 通知 */}
@@ -318,6 +375,55 @@ export function PlatformSidebar() {
                 style={{ backgroundColor: 'var(--primary)' }}
               >
                 创建并进入
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 删除项目 · 二次确认 */}
+      {confirmDel && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center"
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}
+          onClick={() => setConfirmDel(null)}
+        >
+          <div
+            className="w-96 rounded-xl shadow-lg border p-5"
+            style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>删除项目</h3>
+            <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
+              确定删除《{confirmDel.book_name || confirmDel.name}》？该项目的全部章节、任务、对话与定时任务数据将被永久删除，无法恢复。
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                onClick={() => setConfirmDel(null)}
+                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] transition-colors"
+                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              >
+                取消
+              </button>
+              <button
+                onClick={async () => {
+                  if (!confirmDel) return;
+                  setDelBusy(true);
+                  try {
+                    await api.deleteProject(confirmDel.project_id);
+                    setProjects((list) => list.filter((x) => x.project_id !== confirmDel.project_id));
+                    setConfirmDel(null);
+                  } catch {
+                    alert('删除失败，请稍后重试');
+                  } finally {
+                    setDelBusy(false);
+                  }
+                }}
+                disabled={delBusy}
+                className="px-3 py-1.5 text-sm rounded-lg text-white disabled:opacity-50"
+                style={{ backgroundColor: '#E05D44' }}
+              >
+                {delBusy ? '删除中…' : '删除'}
               </button>
             </div>
           </div>

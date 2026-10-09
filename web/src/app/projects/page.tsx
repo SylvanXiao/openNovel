@@ -31,9 +31,83 @@ const statusColors: Record<string, string> = {
   completed: '#22C55E',
 };
 
+// 回收站项目卡片：恢复 / 彻底删除（独立组件承载 hooks）
+function RecycleCard({ project, onChanged }: { project: Project; onChanged: () => void }) {
+  const [busy, setBusy] = useState('');
+  const color = statusColors[project.status] || '#9CA3AF';
+  const remain = (project as any).remain_days ?? 90;
+  const deletedAt = (project as any).deleted_at
+    ? new Date((project as any).deleted_at).toLocaleString('zh-CN', { hour12: false })
+    : '';
+  const doRestore = async () => {
+    setBusy('restore');
+    try {
+      await api.restoreProject(project.project_id);
+      await onChanged();
+    } catch (e: any) {
+      alert(e.message || '恢复失败');
+    } finally {
+      setBusy('');
+    }
+  };
+  const doPermanent = async () => {
+    if (!window.confirm(`彻底删除「${project.name || project.project_id}」？此操作不可恢复。`)) return;
+    setBusy('permanent');
+    try {
+      await api.permanentDeleteProject(project.project_id);
+      await onChanged();
+    } catch (e: any) {
+      alert(e.message || '删除失败');
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className="paper-card text-left overflow-hidden">
+      <div className="w-full h-1.5" style={{ background: `linear-gradient(90deg, ${color}, color-mix(in srgb, ${color} 45%, transparent))` }} />
+      <div className="p-5">
+        <div className="flex items-center gap-3 mb-1">
+          <span className="text-base font-semibold truncate" style={{ fontFamily: 'var(--font-serif)' }}>
+            {project.name || '未命名项目'}
+          </span>
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium text-white flex-shrink-0" style={{ backgroundColor: '#6B7280' }}>
+            回收站
+          </span>
+        </div>
+        <p className="text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>
+          {project.genre || '未知类型'} · 删除于 {deletedAt || '—'}
+        </p>
+        <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
+          还剩 <span className="font-semibold" style={{ color: 'var(--accent-2)' }}>{remain}</span> 天自动清空 · 彻底删除不可恢复
+        </p>
+        <div className="flex gap-2">
+          <button
+            onClick={doRestore}
+            disabled={!!busy}
+            className="flex-1 px-3 py-2 rounded-lg text-sm font-medium text-[var(--primary-foreground)]"
+            style={{ backgroundColor: 'var(--primary)' }}
+          >
+            {busy === 'restore' ? '恢复中...' : '恢复'}
+          </button>
+          <button
+            onClick={doPermanent}
+            disabled={!!busy}
+            className="flex-1 px-3 py-2 rounded-lg text-sm font-medium"
+            style={{ border: '1px solid #FCA5A5', color: '#DC2626', background: '#FFF' }}
+          >
+            {busy === 'permanent' ? '删除中...' : '彻底删除'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ProjectsPage() {
   const router = useRouter();
+  const [tab, setTab] = useState<'all' | 'recycle' | 'import'>('all');
   const [projects, setProjects] = useState<Project[]>([]);
+  const [recycleList, setRecycleList] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<{ username: string } | null>(null);
@@ -47,21 +121,31 @@ export default function ProjectsPage() {
     }
     setUser(JSON.parse(userStr));
     api.setToken(token);
-    loadProjects();
+    // 支持 ?tab=recycle / ?tab=import（侧栏「回收站 / 导入项目」入口）
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'recycle' || t === 'import') setTab(t);
   }, [router]);
 
   const loadProjects = async () => {
     try {
       setIsLoading(true);
       setError(null);
-      const result = await api.listProjects();
-      setProjects(result.projects || []);
+      const result = await api.listProjects(tab === 'recycle' ? 'recycle' : 'active');
+      if (tab === 'recycle') {
+        setRecycleList(result.projects || []);
+      } else {
+        setProjects(result.projects || []);
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (tab === 'all' || tab === 'recycle') loadProjects();
+  }, [tab]);
 
   const handleSelectProject = (project: Project) => {
     // 「继续创作」记忆化：记住上次编辑的项目，工作台据此直达定位
@@ -115,24 +199,79 @@ export default function ProjectsPage() {
       </nav>
 
       <div className="flex-1 max-w-6xl mx-auto w-full px-5 py-10">
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-semibold" style={{ fontFamily: 'var(--font-serif)', letterSpacing: '0.02em' }}>我的项目</h1>
+            <h1 className="text-2xl font-semibold" style={{ fontFamily: 'var(--font-serif)', letterSpacing: '0.02em' }}>
+              {tab === 'recycle' ? '回收站' : tab === 'import' ? '导入项目' : '我的项目'}
+            </h1>
             <p className="text-sm mt-1.5" style={{ color: 'var(--muted-foreground)' }}>
-              {projects.length > 0 ? `共 ${projects.length} 个项目 · 继续您的创作旅程` : '还没有项目'}
+              {tab === 'recycle'
+                ? `删除后保留 90 天，到期自动清空 · 共 ${recycleList.length} 个项目`
+                : tab === 'import'
+                  ? '从备份恢复项目到本平台'
+                  : projects.length > 0 ? `共 ${projects.length} 个项目 · 继续您的创作旅程` : '还没有项目'}
             </p>
           </div>
-          <Link
-            href="/new-project"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm hover:opacity-90 transition-opacity"
-            style={{ backgroundColor: 'var(--primary)' }}
-          >
-            <Plus size={18} />
-            新建项目
-          </Link>
+          {tab !== 'recycle' && (
+            <Link
+              href="/new-project"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm hover:opacity-90 transition-opacity"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              <Plus size={18} />
+              新建项目
+            </Link>
+          )}
         </div>
 
-        {isLoading ? (
+        {/* Tab 导航：项目 / 回收站 / 导入 */}
+        <div className="flex items-center gap-1 mb-6 border-b" style={{ borderColor: 'var(--border)' }}>
+          {([
+            { key: 'all', label: '项目' },
+            { key: 'recycle', label: '回收站' },
+            { key: 'import', label: '导入' },
+          ] as { key: 'all' | 'recycle' | 'import'; label: string }[]).map((t) => {
+            const active = tab === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => {
+                  setTab(t.key);
+                  if (t.key === 'all') router.replace('/projects', { scroll: false });
+                  else router.replace(`/projects?tab=${t.key}`, { scroll: false });
+                }}
+                className="px-4 py-2 text-sm transition-colors"
+                style={{
+                  color: active ? 'var(--primary)' : 'var(--muted-foreground)',
+                  fontWeight: active ? 600 : 400,
+                  borderBottom: `2px solid ${active ? 'var(--primary)' : 'transparent'}`,
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {tab === 'import' ? (
+          <div className="empty-state py-20">
+            <FileText size={52} className="mb-4" style={{ color: 'var(--muted-foreground)' }} />
+            <h2 className="text-xl font-semibold mb-2" style={{ fontFamily: 'var(--font-serif)' }}>导入项目</h2>
+            <p className="mb-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              支持从 ZIP / JSON 备份导入项目（开发中）
+            </p>
+            <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              已有数据可先在「设置 · 通用 → 导入数据」迁移
+            </p>
+            <Link
+              href="/workspace"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              返回工作台
+            </Link>
+          </div>
+        ) : isLoading ? (
           <div className="flex items-center justify-center py-24">
             <div className="flex items-center gap-3">
               <Loader2 size={22} className="animate-spin" style={{ color: 'var(--primary)' }} />
@@ -149,6 +288,20 @@ export default function ProjectsPage() {
             >
               重试
             </button>
+          </div>
+        ) : tab === 'recycle' && recycleList.length === 0 ? (
+          <div className="empty-state py-20">
+            <BookOpen size={52} className="mb-4" style={{ color: 'var(--muted-foreground)' }} />
+            <h2 className="text-xl font-semibold mb-2" style={{ fontFamily: 'var(--font-serif)' }}>回收站是空的</h2>
+            <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              删除的项目会在这里保留 90 天，到期自动清空
+            </p>
+          </div>
+        ) : tab === 'recycle' ? (
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {recycleList.map((project) => (
+              <RecycleCard key={project.project_id} project={project} onChanged={loadProjects} />
+            ))}
           </div>
         ) : projects.length === 0 ? (
           <div className="empty-state py-20">

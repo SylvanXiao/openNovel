@@ -273,8 +273,8 @@ class ApiClient {
     });
   }
 
-  async listProjects(): Promise<{ projects: Project[] }> {
-    return this.request('/projects');
+  async listProjects(scope: 'active' | 'recycle' = 'active'): Promise<{ projects: Project[] }> {
+    return this.request(`/projects${scope === 'recycle' ? '?scope=recycle' : ''}`);
   }
 
   async getProject(projectId: string): Promise<{ project: Project }> {
@@ -282,7 +282,20 @@ class ApiClient {
   }
 
   async deleteProject(projectId: string): Promise<{ success: boolean; message: string }> {
+    // 软删：移入回收站（保留 90 天）
     return this.request(`/projects/${projectId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async restoreProject(projectId: string): Promise<{ success: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/restore`, {
+      method: 'POST',
+    });
+  }
+
+  async permanentDeleteProject(projectId: string): Promise<{ success: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/permanent`, {
       method: 'DELETE',
     });
   }

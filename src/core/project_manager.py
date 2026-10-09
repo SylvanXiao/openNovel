@@ -8,6 +8,9 @@ from dataclasses import dataclass, asdict
 from enum import Enum
 import uuid
 
+# 回收站保留天数：软删项目到期自动清空（彻底删除）
+RECYCLE_RETAIN_DAYS = 90
+
 class ProjectStatus(Enum):
     INIT = "init"
     BOOK_NAME = "book_name"
@@ -36,6 +39,8 @@ class ProjectInfo:
     current_words: int = 0
     chapter_words: int = 3000  # 每章字数
     volume_count: int = 5  # 卷数
+    deleted: bool = False  # 回收站标记：True = 已删除（软删，保留 90 天）
+    deleted_at: Optional[str] = None  # 删除时间 ISO，到期自动清空
     def to_dict(self):
         d = asdict(self)
         d["mode"] = self.mode.value
@@ -158,7 +163,7 @@ class ProjectManager:
             "progress": round(target.current_words / target.target_words * 100, 2)
         }
 
-    def list_projects(self):
+    def list_projects(self, include_deleted=False):
         projects = []
         if not os.path.exists(self.projects_root):
             return projects
@@ -167,11 +172,123 @@ class ProjectManager:
             if os.path.exists(pf):
                 try:
                     with open(pf, "r", encoding="utf-8-sig") as f:
-                        projects.append(json.load(f))
+                        data = json.load(f)
+                    # 惰性清理：回收站中已过 90 天的项目彻底删除
+                    if data.get("deleted"):
+                        self._purge_if_expired(pid, data.get("deleted_at"))
+                        if not include_deleted:
+                            continue
+                    projects.append(data)
                 except (json.JSONDecodeError, OSError) as e:
                     print(f"Warning: failed to load {pf}: {e}")
                     continue
         return projects
+
+    def _purge_if_expired(self, project_id, deleted_at):
+        """回收站保留 90 天，到期自动清空（彻底删除）"""
+        if not deleted_at:
+            return False
+        try:
+            from datetime import datetime, timedelta
+            deleted_dt = datetime.fromisoformat(str(deleted_at))
+            if datetime.now() - deleted_dt > timedelta(days=RECYCLE_RETAIN_DAYS):
+                import shutil
+                project_dir = os.path.join(self.projects_root, project_id)
+                with self._lock:
+                    if os.path.exists(project_dir):
+                        shutil.rmtree(project_dir)
+                print(f"Recycle: project {project_id} auto-purged after {RECYCLE_RETAIN_DAYS} days")
+                return True
+        except Exception as e:
+            print(f"Warning: purge check failed for {project_id}: {e}")
+        return False
+
+    def list_recycle(self):
+        """回收站：列出已软删项目（含剩余天数）"""
+        items = []
+        if not os.path.exists(self.projects_root):
+            return items
+        now = datetime.now()
+        for pid in os.listdir(self.projects_root):
+            pf = os.path.join(self.projects_root, pid, "project.json")
+            if os.path.exists(pf):
+                try:
+                    with open(pf, "r", encoding="utf-8-sig") as f:
+                        data = json.load(f)
+                    if not data.get("deleted"):
+                        continue
+                    if self._purge_if_expired(pid, data.get("deleted_at")):
+                        continue
+                    deleted_at = data.get("deleted_at")
+                    remain_days = RECYCLE_RETAIN_DAYS
+                    if deleted_at:
+                        try:
+                            deleted_dt = datetime.fromisoformat(str(deleted_at))
+                            remain_days = max(0, RECYCLE_RETAIN_DAYS - int((now - deleted_dt).total_seconds() // 86400))
+                        except Exception:
+                            pass
+                    data["remain_days"] = remain_days
+                    items.append(data)
+                except (json.JSONDecodeError, OSError) as e:
+                    print(f"Warning: failed to load {pf}: {e}")
+                    continue
+        return items
+
+    def soft_delete_project(self, project_id):
+        """删除项目 → 移入回收站（软删，保留 90 天），不删除文件"""
+        project_dir = os.path.join(self.projects_root, project_id)
+        if not os.path.exists(project_dir):
+            return False
+        with self._lock:
+            if self.current_project and self.current_project.project_id == project_id:
+                self.current_project = None
+            pf = os.path.join(project_dir, "project.json")
+            try:
+                with open(pf, "r", encoding="utf-8-sig") as f:
+                    data = json.load(f)
+                data["deleted"] = True
+                data["deleted_at"] = datetime.now().isoformat()
+                tmp = pf + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                os.replace(tmp, pf)
+                return True
+            except (json.JSONDecodeError, OSError) as e:
+                print(f"Warning: soft delete failed for {project_id}: {e}")
+                return False
+
+    def restore_project(self, project_id):
+        """从回收站恢复项目"""
+        project_dir = os.path.join(self.projects_root, project_id)
+        if not os.path.exists(project_dir):
+            return False
+        pf = os.path.join(project_dir, "project.json")
+        with self._lock:
+            try:
+                with open(pf, "r", encoding="utf-8-sig") as f:
+                    data = json.load(f)
+                data["deleted"] = False
+                data["deleted_at"] = None
+                tmp = pf + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                os.replace(tmp, pf)
+                return True
+            except (json.JSONDecodeError, OSError) as e:
+                print(f"Warning: restore failed for {project_id}: {e}")
+                return False
+
+    def permanent_delete_project(self, project_id):
+        """彻底删除（回收站内使用，不可恢复）"""
+        import shutil
+        project_dir = os.path.join(self.projects_root, project_id)
+        if not os.path.exists(project_dir):
+            return False
+        with self._lock:
+            if self.current_project and self.current_project.project_id == project_id:
+                self.current_project = None
+            shutil.rmtree(project_dir)
+        return True
 
     def delete_project(self, project_id):
         """删除项目及其所有文件"""

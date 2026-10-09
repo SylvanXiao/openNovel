@@ -194,8 +194,13 @@ async def create_project(project: ProjectCreate, background_tasks: BackgroundTas
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/projects")
-async def list_projects(user: dict = Depends(require_auth)):
-    """列出当前用户的项目，包含实际章节字数（多用户隔离）"""
+async def list_projects(scope: str = "active", user: dict = Depends(require_auth)):
+    """列出当前用户的项目（active=正常项目 / recycle=回收站），包含实际章节字数（多用户隔离）"""
+    if scope == "recycle":
+        allowed = set(get_user_projects(user["id"]))
+        projects = [p for p in project_manager.list_recycle() if p.get('project_id') in allowed]
+        return {"projects": projects}
+
     allowed = set(get_user_projects(user["id"]))
     projects = [p for p in project_manager.list_projects() if p.get('project_id') in allowed]
     
@@ -488,19 +493,39 @@ async def get_materials_list(project_id: str, user: dict = Depends(require_auth)
 
 @router.delete("/projects/{project_id}")
 async def delete_project(project_id: str, user: dict = Depends(require_auth)):
-    """删除项目"""
+    """删除项目 → 移入回收站（软删，保留 90 天到期自动清空；可恢复）"""
     project_id = _validate_project_id(project_id)
     # 先检查项目是否存在
     result = project_manager.load_project(project_id)
     if not result:
         raise HTTPException(status_code=404, detail="Project not found")
     
-    # 删除项目
-    success = project_manager.delete_project(project_id)
+    # 软删（移入回收站）
+    success = project_manager.soft_delete_project(project_id)
     if success:
-        return {"success": True, "message": f"项目 {project_id} 已删除"}
+        return {"success": True, "message": f"项目 {project_id} 已移入回收站（保留 90 天）"}
     else:
-        raise HTTPException(status_code=500, detail="删除项目失败")
+        raise HTTPException(status_code=500, detail="移入回收站失败")
+
+@router.post("/projects/{project_id}/restore")
+async def restore_project(project_id: str, user: dict = Depends(require_auth)):
+    """从回收站恢复项目"""
+    project_id = _validate_project_id(project_id)
+    success = project_manager.restore_project(project_id)
+    if success:
+        return {"success": True, "message": f"项目 {project_id} 已恢复"}
+    else:
+        raise HTTPException(status_code=404, detail="项目不存在或无法恢复")
+
+@router.delete("/projects/{project_id}/permanent")
+async def permanent_delete_project(project_id: str, user: dict = Depends(require_auth)):
+    """彻底删除项目（回收站内使用，不可恢复）"""
+    project_id = _validate_project_id(project_id)
+    success = project_manager.permanent_delete_project(project_id)
+    if success:
+        return {"success": True, "message": f"项目 {project_id} 已彻底删除"}
+    else:
+        raise HTTPException(status_code=404, detail="项目不存在或无法删除")
 
 class ChatRequest(BaseModel):
     """对话请求"""

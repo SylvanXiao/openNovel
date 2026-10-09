@@ -412,7 +412,7 @@ export function PlatformSidebar() {
           >
             <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>删除项目</h3>
             <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
-              确定删除《{confirmDel.book_name || confirmDel.name}》？该项目的全部章节、任务、对话与定时任务数据将被永久删除，无法恢复。
+              确定将《{confirmDel.book_name || confirmDel.name}》移入回收站？项目将在回收站保留 90 天，到期自动清空；期间可随时恢复。
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -440,7 +440,7 @@ export function PlatformSidebar() {
                 className="px-3 py-1.5 text-sm rounded-lg text-white disabled:opacity-50"
                 style={{ backgroundColor: '#E05D44' }}
               >
-                {delBusy ? '删除中…' : '删除'}
+                {delBusy ? '删除中…' : '移入回收站'}
               </button>
             </div>
           </div>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   MessageSquare, ListTodo, Rocket, BookOpen, Clock,
-  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users
+  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users, Clapperboard
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
@@ -15,6 +15,7 @@ interface Props {
   chapters: WorkspaceChapter[];
   onContinue: (chapter?: WorkspaceChapter) => void;
   targetWords?: number;
+  onOpenMediaStudio?: () => void;
 }
 
 interface TaskItem {
@@ -29,7 +30,7 @@ interface TaskItem {
 
 const AVATAR_COLORS = ['#C4633F', '#2E6B63', '#5B4BD1', '#B77A16', '#7C7262', '#B4485E', '#176C6B', '#8B5CF6', '#0E7490', '#B45309'];
 
-export function WorkspaceDashboard({ projectId, projectName, chapters, onContinue, targetWords = 0 }: Props) {
+export function WorkspaceDashboard({ projectId, projectName, chapters, onContinue, targetWords = 0, onOpenMediaStudio }: Props) {
   const [progress, setProgress] = useState<{ words: number; chapters: number; percentage: number } | null>(null);
   const [phase, setPhase] = useState<string>("");
   const [completedPhases, setCompletedPhases] = useState<string[]>([]);
@@ -275,6 +276,10 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>审校本章</Link>
                   <Link href={`/novel?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>章节大纲</Link>
+                  {onOpenMediaStudio && (
+                    <button onClick={() => onOpenMediaStudio()} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
+                      style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><Clapperboard size={14} /> 媒体生成</button>
+                  )}
                 </div>
               </>
             ) : (

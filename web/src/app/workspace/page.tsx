@@ -13,6 +13,7 @@ import {
   Target,
   RefreshCw,
   Clapperboard,
+  Palette,
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
 import { StatusBar } from '@/components/layout/StatusBar';
@@ -162,6 +163,7 @@ export default function WorkspacePage() {
   const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
   const modelName = useAppStore(s => s.modelConfig)?.['笔墨']?.model || 'glm-5';
   const [showMediaStudio, setShowMediaStudio] = useState(false);
+  const [showAppearance, setShowAppearance] = useState(false);
   
   // 资源面板状态
   const [resourcePanel, setResourcePanel] = useState<{
@@ -3676,49 +3678,27 @@ export default function WorkspacePage() {
           </div>
           
           <div className="flex items-center gap-3">
-            <ThemeToggle />
-            
-            <button
-              onClick={() => setShowModelSettings(true)}
-              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-              title="模型设置"
-            >
-              <Settings size={18} style={{ color: 'var(--muted-foreground)' }} />
-            </button>
-
-            {currentProject?.project_id && (
+            {/* 外观（深浅主题等合并到此处，对齐原型 iconbtn） */}
+            <div className="relative">
               <button
-                onClick={() => setShowMediaStudio(true)}
+                onClick={() => setShowAppearance((v) => !v)}
                 className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                title="媒体生成（图像 / 视频）"
+                title="外观"
               >
-                <Clapperboard size={18} style={{ color: 'var(--muted-foreground)' }} />
+                <Palette size={18} style={{ color: 'var(--muted-foreground)' }} />
               </button>
-            )}
-            
-            {isAuthenticated && user ? (
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                  <User size={16} />
-                  <span>{user.username}</span>
-                </div>
-                <button
-                  onClick={handleLogout}
-                  className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
-                  title="退出登录"
+              {showAppearance && (
+                <div
+                  className="absolute top-full right-0 mt-1 w-56 rounded-lg shadow-lg border p-3 z-50"
+                  style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
                 >
-                  <LogOut size={18} style={{ color: 'var(--muted-foreground)' }} />
-                </button>
-              </div>
-            ) : (
-              <Link
-                href="/login"
-                className="px-3 py-1.5 rounded-lg text-sm font-medium text-white"
-                style={{ backgroundColor: 'var(--primary)' }}
-              >
-                登录
-              </Link>
-            )}
+                  <div className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--muted-foreground)' }}>
+                    外观 · 主题
+                  </div>
+                  <ThemeToggle />
+                </div>
+              )}
+            </div>
           </div>
         </header>
         
@@ -3735,6 +3715,7 @@ export default function WorkspacePage() {
                   // 继续创作：定位到记忆章节（localStorage 最近编辑 / 最后一章）
                   if (ch) setExternalChapterRequest({ volume: ch.volume, chapter: ch.chapter, seq: Date.now() });
                 }}
+                onOpenMediaStudio={() => setShowMediaStudio(true)}
               />
             ) : (
             <NewWorkspaceLayout

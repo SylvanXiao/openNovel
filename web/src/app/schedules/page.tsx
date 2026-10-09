@@ -149,30 +149,30 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>
             {projectId ? `定时任务 · 项目${projectName ? ` ${projectName}` : '内视图'}` : '定时任务 · 平台级'}
           </h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>
+          <p style={{ margin: '2px 0 0', color: 'var(--muted-foreground)', fontSize: 13 }}>
             {projectId
               ? '当前只显示「本项目 + 平台级」任务 · 新建默认归属本项目 · 不跳转平台页'
               : '平台级与项目级分组展示；执行记录（execute_action 产物）随卡回显；项目内只显示「本项目 + 平台级」'}
           </p>
         </div>
         {!embedded && (
-          <Link href={projectId ? `/workspace?project=${encodeURIComponent(projectId)}` : '/workspace'} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+          <Link href={projectId ? `/workspace?project=${encodeURIComponent(projectId)}` : '/workspace'} style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--primary)' }}>← 返回工作台</Link>
         )}
       </header>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
         <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（留空=平台级视图；填 p-xiao 看项目内）"
           style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-        <button onClick={load} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer' }}>
+        <button onClick={load} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer' }}>
           <RefreshCw size={15} />
         </button>
-        <button onClick={() => setShowNew(!showNew)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+        <button onClick={() => setShowNew(!showNew)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
           <Plus size={14} /> 新定时任务
         </button>
       </div>
 
       {showNew && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: 'var(--card)', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
           <input placeholder="任务标题 *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <input placeholder="项目 ID（留空=平台级）" value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <select value={form.freq} onChange={(e) => setForm({ ...form, freq: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
@@ -185,12 +185,12 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
             {['章节', '大纲', '设定', '人物', '审校', '复盘'].map((p) => <option key={p}>{p}</option>)}
           </select>
           <input placeholder="指派伙伴（默认自动调度）" value={form.partner} onChange={(e) => setForm({ ...form, partner: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
+          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: 'var(--primary-foreground)', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
         </div>
       )}
 
       {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
-      {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
+      {loading && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>加载中…</p>}
 
       {lastResult && (
         <p style={{ color: '#065f46', background: '#ecfdf5', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
@@ -200,24 +200,24 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
 
       {groups.map((g) => (
         <div key={g.label} style={{ marginBottom: 20 }}>
-          <h2 style={{ fontSize: 14, color: '#666', margin: '0 0 10px' }}>{g.label}（{g.items.length}）</h2>
+          <h2 style={{ fontSize: 14, color: 'var(--muted-foreground)', margin: '0 0 10px' }}>{g.label}（{g.items.length}）</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
             {g.items.map((s) => {
               const sRuns = (runs[s.id] || []).slice(0, 2);
               return (
-                <div key={s.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: '#fff' }}>
+                <div key={s.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: 'var(--card)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <strong style={{ fontSize: 15 }}>{s.title}</strong>
                     <span style={{ fontSize: 11, background: s.scope === 'platform' ? '#eef2ff' : '#fef3c7', color: s.scope === 'platform' ? '#3730a3' : '#92400e', padding: '2px 8px', borderRadius: 999 }}>{s.scope === 'platform' ? '平台级' : '项目级'}</span>
                   </div>
-                  <p style={{ fontSize: 12, color: '#555', margin: '8px 0' }}>
+                  <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: '8px 0' }}>
                     {s.freq} · {s.action}{s.phase ? `（${s.phase}）` : ''} · 指派 {s.partner} · {s.enabled ? '已启用' : '已停用'}
                   </p>
-                  <p style={{ fontSize: 11, color: '#999', margin: '0 0 12px' }}>
+                  <p style={{ fontSize: 11, color: 'var(--muted-foreground)', margin: '0 0 12px' }}>
                     上次：{s.last_run ? new Date(s.last_run).toLocaleString('zh-CN') : '—'} ｜ 下次：{s.next_run ? new Date(s.next_run).toLocaleString('zh-CN') : '—'}
                   </p>
                   {sRuns.length > 0 && (
-                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '8px 10px', marginBottom: 12, display: 'grid', gap: 4 }}>
+                    <div style={{ background: 'var(--muted)', borderRadius: 8, padding: '8px 10px', marginBottom: 12, display: 'grid', gap: 4 }}>
                       {sRuns.map((r, i) => (
                         <p key={i} style={{ margin: 0, fontSize: 11, color: '#065f46', display: 'flex', gap: 6, alignItems: 'center' }}>
                           <Package size={11} style={{ flexShrink: 0 }} />
@@ -231,10 +231,10 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button onClick={() => runNow(s)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button onClick={() => runNow(s)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                       <Play size={12} /> 立即执行
                     </button>
-                    <button onClick={() => remove(s.id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button onClick={() => remove(s.id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: 'var(--card)', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                       <Trash2 size={12} /> 删除
                     </button>
                   </div>
@@ -244,7 +244,7 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
           </div>
         </div>
       ))}
-      {!loading && groups.length === 0 && <p style={{ color: '#999', fontSize: 13 }}>暂无定时任务（后端未启动或该视图无数据）</p>}
+      {!loading && groups.length === 0 && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>暂无定时任务（后端未启动或该视图无数据）</p>}
       </main>
     </div>
   );

@@ -48,9 +48,9 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
   };
 
   const readerStyle = (): { background: string; color: string } => {
-    if (readerBg === 'paper') return { background: '#f7f3e8', color: '#3d3328' };
-    if (readerBg === 'dark') return { background: '#1f2a24', color: '#cfd8d0' };
-    return { background: '#ffffff', color: '#2d2d2d' };
+    if (readerBg === 'paper') return { background: '#f7f3e8', color: 'var(--foreground)' };
+    if (readerBg === 'dark') return { background: 'var(--foreground)', color: 'var(--border)' };
+    return { background: 'var(--card)', color: 'var(--foreground)' };
   };
 
   const load = useCallback(async () => {
@@ -157,28 +157,28 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
         <BookOpen size={26} color="#6366f1" />
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>小说市场 · 本平台</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>发现 / 追更 / 收藏 · 完整阅读 · 发布管理（整书上架·下架、章节发布·撤回·重发）</p>
+          <p style={{ margin: '2px 0 0', color: 'var(--muted-foreground)', fontSize: 13 }}>发现 / 追更 / 收藏 · 完整阅读 · 发布管理（整书上架·下架、章节发布·撤回·重发）</p>
         </div>
-        <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        {!embedded && <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--primary)' }}>← 返回工作台</Link>}
       </header>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
         {TABS.map((t) => (
           <button key={t} onClick={() => { setTab(t); setDetail(null); }}
-            style={{ padding: '6px 18px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 13,
-              background: tab === t ? '#6366f1' : '#fff', color: tab === t ? '#fff' : '#555', cursor: 'pointer', fontWeight: 600 }}>
+            style={{ padding: '6px 18px', borderRadius: 999, border: '1px solid var(--border)', fontSize: 13,
+              background: tab === t ? 'var(--primary)' : 'var(--card)', color: tab === t ? 'var(--primary-foreground)' : 'var(--muted-foreground)', cursor: 'pointer', fontWeight: 600 }}>
             {t}
           </button>
         ))}
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索 书名 / 作者 / 标签"
           style={{ flex: 1, minWidth: 200, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-        <button onClick={load} title="刷新" style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer' }}>
+        <button onClick={load} title="刷新" style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer' }}>
           <RefreshCw size={15} />
         </button>
       </div>
 
       {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
-      {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
+      {loading && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>加载中…</p>}
 
       {!detail && !reader && (
         <div>
@@ -207,45 +207,45 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
                 const updTs = b.last_update || (b.updated_at as string) || '';
                 const isNew = tab === '追更' && !!b.last_update && (Date.now() - new Date(b.last_update).getTime()) < 7 * 86400000;
                 return (
-                <div key={b.id} onClick={() => openDetail(b.id)} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, background: '#fff', cursor: 'pointer', transition: 'box-shadow .15s', position: 'relative' }}>
+                <div key={b.id} onClick={() => openDetail(b.id)} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, background: 'var(--card)', cursor: 'pointer', transition: 'box-shadow .15s', position: 'relative' }}>
                   {(tab === '追更' || tab === '收藏') && (
-                    <span style={{ position: 'absolute', top: 10, right: 10, fontSize: 10, padding: '2px 8px', borderRadius: 999, color: '#fff', background: tab === '追更' ? '#6366f1' : '#d97706' }}>
+                    <span style={{ position: 'absolute', top: 10, right: 10, fontSize: 10, padding: '2px 8px', borderRadius: 999, color: 'var(--primary-foreground)', background: tab === '追更' ? 'var(--primary)' : '#d97706' }}>
                       {tab === '追更' ? '追更中' : '已收藏'}
                     </span>
                   )}
                   <div style={{ display: 'flex', gap: 12 }}>
-                    <div style={{ width: 56, height: 74, borderRadius: 8, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 11, fontWeight: 700, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>
+                    <div style={{ width: 56, height: 74, borderRadius: 8, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-foreground)', fontSize: 11, fontWeight: 700, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>
                       {b.title.slice(0, 4)}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <strong style={{ fontSize: 15, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.title}</strong>
-                      <p style={{ fontSize: 12, color: '#666', margin: '4px 0' }}>{b.author} · {b.genre}</p>
-                      <p style={{ fontSize: 11, color: '#999', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.intro || '—'}</p>
+                      <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: '4px 0' }}>{b.author} · {b.genre}</p>
+                      <p style={{ fontSize: 11, color: 'var(--muted-foreground)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.intro || '—'}</p>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 10, marginTop: 10, fontSize: 11, color: '#555' }}>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 10, fontSize: 11, color: 'var(--muted-foreground)' }}>
                     <span><Eye size={11} style={{ verticalAlign: -2 }} /> {b.stats.readers ?? 0}</span>
                     <span><Star size={11} style={{ verticalAlign: -2 }} /> {b.stats.stars ?? 0}</span>
                     <span>追更 {b.stats.followers ?? 0}</span>
                     <span style={{ marginLeft: 'auto' }}>★ {b.stats.rating ?? 0}</span>
                   </div>
                   {tab !== '发现' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, color: '#666', borderTop: '1px dashed #eee', paddingTop: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, color: 'var(--muted-foreground)', borderTop: '1px dashed #eee', paddingTop: 8 }}>
                       {tab === '追更' ? (
                         <>
-                          <span>已更新至 <b style={{ color: '#6366f1' }}>{live.length}</b> 章</span>
+                          <span>已更新至 <b style={{ color: 'var(--primary)' }}>{live.length}</b> 章</span>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
                             {b.last_ch && <>· 最新：{b.last_ch}{b.last_ch_title ? ` ${b.last_ch_title}` : ''}</>}
                           </span>
                           {isNew && <span style={{ fontSize: 10, background: '#fee2e2', color: '#dc2626', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>有新更新</span>}
-                          <span style={{ flexShrink: 0, color: '#bbb' }}>更新于 {rel(updTs)}</span>
+                          <span style={{ flexShrink: 0, color: 'var(--border)' }}>更新于 {rel(updTs)}</span>
                         </>
                       ) : (
                         <>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
                             {b.last_ch ? `最新章节 · ${b.last_ch}` : '暂无章节'}
                           </span>
-                          <span style={{ flexShrink: 0, color: '#bbb' }}>收藏于 {rel(b.created_at as string)}</span>
+                          <span style={{ flexShrink: 0, color: 'var(--border)' }}>收藏于 {rel(b.created_at as string)}</span>
                         </>
                       )}
                     </div>
@@ -256,13 +256,13 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
             </div>
           )}
           {!loading && list.length === 0 && (
-            <div style={{ textAlign: 'center', padding: '60px 0', color: '#999' }}>
+            <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--muted-foreground)' }}>
               <p style={{ fontSize: 15, margin: '0 0 8px' }}>
                 {tab === '追更' ? '还没有追更的作品' : tab === '收藏' ? '还没有收藏的作品' : '暂无作品'}
               </p>
               <p style={{ fontSize: 13, margin: '0 0 16px' }}>{tab === '发现' ? '切换分类或调整搜索关键词' : '去发现页逛逛，看到喜欢的作品点「追更 / 收藏」'}</p>
               {tab !== '发现' && (
-                <button onClick={() => { setTab('发现'); setQ(''); }} style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+                <button onClick={() => { setTab('发现'); setQ(''); }} style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
                   去发现页
                 </button>
               )}
@@ -272,24 +272,24 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
       )}
 
       {detail && !reader && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff' }}>
-          <button onClick={() => setDetail(null)} style={{ marginBottom: 14, padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: 'var(--card)' }}>
+          <button onClick={() => setDetail(null)} style={{ marginBottom: 14, padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowLeft size={13} /> 返回市场
           </button>
           <div style={{ display: 'flex', gap: 16 }}>
-            <div style={{ width: 120, height: 158, borderRadius: 10, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 14, fontWeight: 700, textAlign: 'center', padding: 8, boxSizing: 'border-box', flexShrink: 0 }}>{detail.title.slice(0, 6)}</div>
+            <div style={{ width: 120, height: 158, borderRadius: 10, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-foreground)', fontSize: 14, fontWeight: 700, textAlign: 'center', padding: 8, boxSizing: 'border-box', flexShrink: 0 }}>{detail.title.slice(0, 6)}</div>
             <div style={{ flex: 1 }}>
               <h2 style={{ fontSize: 20, margin: 0 }}>{detail.title}</h2>
-              <p style={{ fontSize: 13, color: '#666', margin: '6px 0' }}>{detail.author} · {detail.genre} · 状态：{detail.status}</p>
-              <p style={{ fontSize: 13, color: '#333', margin: '4px 0' }}>{detail.intro || '暂无简介'}</p>
+              <p style={{ fontSize: 13, color: 'var(--muted-foreground)', margin: '6px 0' }}>{detail.author} · {detail.genre} · 状态：{detail.status}</p>
+              <p style={{ fontSize: 13, color: 'var(--foreground)', margin: '4px 0' }}>{detail.intro || '暂无简介'}</p>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0' }}>
-                {(detail.tags || []).map((t) => <span key={t} style={{ fontSize: 11, background: '#f3f4f6', padding: '2px 8px', borderRadius: 999, color: '#555' }}>{t}</span>)}
+                {(detail.tags || []).map((t) => <span key={t} style={{ fontSize: 11, background: 'var(--muted)', padding: '2px 8px', borderRadius: 999, color: 'var(--muted-foreground)' }}>{t}</span>)}
               </div>
               <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-                <button onClick={() => toggle('follow', detail)} style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: detail.my_follow ? '#e5e7eb' : '#6366f1', color: detail.my_follow ? '#333' : '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+                <button onClick={() => toggle('follow', detail)} style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: detail.my_follow ? 'var(--border)' : 'var(--primary)', color: detail.my_follow ? 'var(--foreground)' : 'var(--primary-foreground)', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
                   {detail.my_follow ? '已追更' : '追更'}
                 </button>
-                <button onClick={() => toggle('star', detail)} style={{ padding: '7px 16px', borderRadius: 8, border: '1px solid #fbbf24', background: detail.my_star ? '#fef3c7' : '#fff', color: '#92400e', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button onClick={() => toggle('star', detail)} style={{ padding: '7px 16px', borderRadius: 8, border: '1px solid #fbbf24', background: detail.my_star ? '#fef3c7' : 'var(--card)', color: '#92400e', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Star size={13} /> {detail.my_star ? '已收藏' : '收藏'}
                 </button>
               </div>
@@ -302,12 +302,12 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
               const isPos = readPos[detail.id] === `${c.vol}:${c.ch}`;
               return (
                 <div key={`${c.vol}-${c.ch}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '1px solid #e5e7eb', borderRadius: 8, background: isPos ? '#eef2ff' : 'transparent' }}>
-                  <span style={{ fontSize: 12, color: '#6366f1', cursor: 'pointer', flex: 1 }} onClick={() => openRead(detail, c.vol, c.ch)}>
+                  <span style={{ fontSize: 12, color: 'var(--primary)', cursor: 'pointer', flex: 1 }} onClick={() => openRead(detail, c.vol, c.ch)}>
                     {c.vol}-{c.ch} {c.title}（{c.word_count ?? '—'}字）
                   </span>
-                  {isPos && <span style={{ fontSize: 10, background: '#6366f1', color: '#fff', padding: '2px 6px', borderRadius: 999 }}>读到</span>}
+                  {isPos && <span style={{ fontSize: 10, background: 'var(--primary)', color: 'var(--primary-foreground)', padding: '2px 6px', borderRadius: 999 }}>读到</span>}
                   <span style={{ fontSize: 11, color: c.status === '已撤回' ? '#dc2626' : '#059669' }}>{c.status}</span>
-                  <button onClick={() => chapterAction(c.status === '已撤回' ? 'reissue' : 'withdraw', detail, c)} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', color: '#555' }}>
+                  <button onClick={() => chapterAction(c.status === '已撤回' ? 'reissue' : 'withdraw', detail, c)} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', color: 'var(--muted-foreground)' }}>
                     {c.status === '已撤回' ? '重发' : '撤回'}
                   </button>
                 </div>
@@ -316,11 +316,11 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
           </div>
 
           {detail.status === '已上架' ? (
-            <button onClick={() => bookAction('down', detail)} style={{ marginTop: 14, padding: '7px 16px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', cursor: 'pointer', fontSize: 13 }}>
+            <button onClick={() => bookAction('down', detail)} style={{ marginTop: 14, padding: '7px 16px', borderRadius: 8, border: '1px solid #fca5a5', background: 'var(--card)', color: '#dc2626', cursor: 'pointer', fontSize: 13 }}>
               整书下架
             </button>
           ) : (
-            <button onClick={() => bookAction('relist', detail)} style={{ marginTop: 14, padding: '7px 16px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontSize: 13 }}>
+            <button onClick={() => bookAction('relist', detail)} style={{ marginTop: 14, padding: '7px 16px', borderRadius: 8, border: 'none', background: '#059669', color: 'var(--primary-foreground)', cursor: 'pointer', fontSize: 13 }}>
               重新上架
             </button>
           )}
@@ -329,12 +329,12 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
           <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
             <input value={reviewText} onChange={(e) => setReviewText(e.target.value)} placeholder="写一条书评…"
               style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-            <button onClick={() => addReview(detail)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+            <button onClick={() => addReview(detail)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
               <Send size={13} /> 发布
             </button>
           </div>
           {(detail.reviews || []).map((r, i) => (
-            <p key={i} style={{ fontSize: 13, color: '#444', background: '#f9fafb', padding: '8px 12px', borderRadius: 8, margin: '0 0 6px' }}>
+            <p key={i} style={{ fontSize: 13, color: 'var(--muted-foreground)', background: 'var(--muted)', padding: '8px 12px', borderRadius: 8, margin: '0 0 6px' }}>
               <b>{r.author}</b> ★{r.rating}：{r.content}
             </p>
           ))}
@@ -346,27 +346,27 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
         return (
         <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: bg.background, color: bg.color }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-            <button onClick={() => { setReader(null); setReadData(null); }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button onClick={() => { setReader(null); setReadData(null); }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
               <ArrowLeft size={13} /> 返回详情
             </button>
             <strong style={{ fontSize: 15 }}>{reader.book.title} · 第{reader.ch}章 {readData?.title}</strong>
-            {readData?.word_count && <span style={{ fontSize: 12, color: '#999' }}>{readData.word_count} 字</span>}
+            {readData?.word_count && <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{readData.word_count} 字</span>}
             <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
               <span style={{ display: 'flex', gap: 4, marginRight: 8 }}>
-                <button onClick={() => setFontSize((s) => Math.max(13, s - 2))} title="减小字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 11 }}>A-</button>
-                <button onClick={() => setFontSize((s) => Math.min(22, s + 2))} title="增大字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 13 }}>A+</button>
+                <button onClick={() => setFontSize((s) => Math.max(13, s - 2))} title="减小字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 11 }}>A-</button>
+                <button onClick={() => setFontSize((s) => Math.min(22, s + 2))} title="增大字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 13 }}>A+</button>
               </span>
               <span style={{ display: 'flex', gap: 4, marginRight: 8 }}>
                 {(['white', 'paper', 'dark'] as const).map((b) => (
                   <button key={b} onClick={() => setReaderBg(b)} title={b === 'white' ? '白底' : b === 'paper' ? '纸色护眼' : '墨绿夜读'}
                     style={{ width: 22, height: 22, borderRadius: 6, border: readerBg === b ? '2px solid #6366f1' : '1px solid #ccc', cursor: 'pointer',
-                      background: b === 'white' ? '#fff' : b === 'paper' ? '#f7f3e8' : '#1f2a24' }} />
+                      background: b === 'white' ? '#fff' : b === 'paper' ? '#f7f3e8' : 'var(--foreground)' }} />
                 ))}
               </span>
-              <button disabled={reader.ch <= 1} onClick={() => openRead(reader.book, reader.vol, reader.ch - 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button disabled={reader.ch <= 1} onClick={() => openRead(reader.book, reader.vol, reader.ch - 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
                 <ArrowLeft size={12} /> 上一章
               </button>
-              <button onClick={() => openRead(reader.book, reader.vol, reader.ch + 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button onClick={() => openRead(reader.book, reader.vol, reader.ch + 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
                 下一章 <ArrowRight size={12} />
               </button>
             </span>

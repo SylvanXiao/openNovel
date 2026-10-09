@@ -34,8 +34,8 @@ type Run = {
 const FREQS = ['每日', '每周', '仅执行一次', '自定义周期'];
 const ACTIONS = ['执行任务', '发布检查', '生成灵感'];
 
-export default function SchedulesPage() {
-  const [projectId, setProjectId] = useState('');
+export default function SchedulesPage({ embedded, embeddedProjectId }: { embedded?: boolean; embeddedProjectId?: string }) {
+  const [projectId, setProjectId] = useState(embeddedProjectId || '');
   const [projectName, setProjectName] = useState('');
   const [list, setList] = useState<Schedule[]>([]);
   const [runs, setRuns] = useState<Record<string, Run[]>>({});
@@ -48,6 +48,11 @@ export default function SchedulesPage() {
 
   // 项目内 Tab 跳转带 ?project=：自动预填并只显示本项目 + 平台级任务（不跳转平台页语义）
   useEffect(() => {
+    if (embeddedProjectId) {
+      setProjectId(embeddedProjectId);
+      setForm((f) => ({ ...f, project_id: embeddedProjectId }));
+      return;
+    }
     const p = new URLSearchParams(window.location.search).get('project');
     if (p) {
       setProjectId(p);
@@ -135,9 +140,9 @@ export default function SchedulesPage() {
   ].filter((g) => g.items.length > 0);
 
   return (
-    <div className="flex" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', minHeight: '100vh' }}>
-      <PlatformSidebar />
-      <main style={{ flex: 1, minWidth: 0, maxWidth: 1000, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif', width: '100%' }}>
+    <div className="flex" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', minHeight: embedded ? 'auto' : '100vh' }}>
+      {!embedded && <PlatformSidebar />}
+      <main style={{ flex: 1, minWidth: 0, maxWidth: embedded ? 'none' : 1000, margin: '0 auto', padding: embedded ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif', width: '100%' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
         <Clock size={26} color="#6366f1" />
         <div>
@@ -150,7 +155,9 @@ export default function SchedulesPage() {
               : '平台级与项目级分组展示；执行记录（execute_action 产物）随卡回显；项目内只显示「本项目 + 平台级」'}
           </p>
         </div>
-        <Link href={projectId ? `/workspace?project=${encodeURIComponent(projectId)}` : '/workspace'} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        {!embedded && (
+          <Link href={projectId ? `/workspace?project=${encodeURIComponent(projectId)}` : '/workspace'} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        )}
       </header>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>

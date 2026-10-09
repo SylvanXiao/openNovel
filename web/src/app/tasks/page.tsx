@@ -32,13 +32,14 @@ const STATUS_COLOR: Record<string, string> = {
 
 const EMPTY_FORM = { title: '', phase: '章节', brief: '', assign_type: '伙伴' as '伙伴' | '小队', assign_to: '青鸾', model: '自动调度', tier: '均衡' };
 
-export default function TasksPage() {
-  // 支持 ?project= 参数（平台侧栏「新工作任务」全局入口选项目后跳转）
-  const [projectId, setProjectId] = useState('');
+export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: string }) {
+  // 支持 ?project= 参数（平台侧栏「新工作任务」全局入口选项目后跳转）；内嵌工作台 tab 时直接用 prop
+  const [projectId, setProjectId] = useState(embeddedProjectId || '');
   useEffect(() => {
+    if (embeddedProjectId) return;
     const p = new URLSearchParams(window.location.search).get('project');
     if (p) setProjectId(p);
-  }, []);
+  }, [embeddedProjectId]);
   const [statusFilter, setStatusFilter] = useState('全部');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Task | null>(null);
@@ -147,22 +148,28 @@ export default function TasksPage() {
   };
 
   return (
-    <main style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <main style={{ maxWidth: embeddedProjectId ? 'none' : 1100, margin: '0 auto', padding: embeddedProjectId ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
         <ListTodo size={26} color="#6366f1" />
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>任务中心 · 项目级</h1>
           <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>状态流转 · 伙伴单点 / 小队整队指派 · 编辑与校验 · 定时任务关联</p>
         </div>
-        <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        {!embeddedProjectId && (
+          <Link href="/workspace" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
+        )}
       </header>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center' }}>
-        <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（如 34c603d4 / p-xiao）"
-          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-        <button onClick={load} title="刷新" style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer' }}>
-          <RefreshCw size={15} />
-        </button>
+        {!embeddedProjectId && (
+          <>
+            <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（如 34c603d4 / p-xiao）"
+              style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
+            <button onClick={load} title="刷新" style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer' }}>
+              <RefreshCw size={15} />
+            </button>
+          </>
+        )}
         <button onClick={() => setShowNew(!showNew)} disabled={!projectId}
           style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: projectId ? '#6366f1' : '#c7d2fe', color: '#fff', cursor: projectId ? 'pointer' : 'not-allowed', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
           <Plus size={14} /> 新建任务

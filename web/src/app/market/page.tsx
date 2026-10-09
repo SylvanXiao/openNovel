@@ -18,7 +18,7 @@ type Reader = { title: string; content: string; word_count?: number; status?: st
 
 const TABS = ['发现', '追更', '收藏'] as const;
 
-export default function MarketPage() {
+export default function MarketPage({ embedded }: { embedded?: boolean }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('发现');
   const [q, setQ] = useState('');
   const [list, setList] = useState<Book[]>([]);
@@ -152,7 +152,7 @@ export default function MarketPage() {
   };
 
   return (
-    <main style={{ maxWidth: 1160, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <main style={{ maxWidth: embedded ? 'none' : 1160, margin: '0 auto', padding: embedded ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
         <BookOpen size={26} color="#6366f1" />
         <div>

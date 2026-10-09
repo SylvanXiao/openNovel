@@ -22,6 +22,10 @@ import { motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { ModelSettings } from '@/components/layout/ModelSettings';
+// 页内 Tab：任务 / 发布 / 定时任务（内嵌模式复用同一套侧栏与顶部，不整页跳转）
+import TasksPage from '@/app/tasks/page';
+import SchedulesPage from '@/app/schedules/page';
+import MarketPage from '@/app/market/page';
 
 // 能力面板默认启用项（场景 B：小说内容 tab · 章节内对话 · 编辑审校组）
 // 编辑审校组：单章调整/润色/查重/统计/设定检索/灵感检索 默认开启；
@@ -155,7 +159,7 @@ export default function WorkspacePage() {
   
   // 模型设置弹窗
   const [showModelSettings, setShowModelSettings] = useState(false);
-  const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content'>('workbench');
+  const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'>('workbench');
   // v1.53：章节目录点击 → 通知编辑区切换章节
   const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
   // 状态栏数据：总字数 / 当前模型
@@ -3553,45 +3557,31 @@ export default function WorkspacePage() {
               )}
             </div>
 
-            {/* 项目内 Tab 导航（对齐原型顺序：工作台/任务/小说内容/发布/定时任务） */}
+            {/* 项目内 Tab 导航（对齐原型顺序：工作台/任务/小说内容/发布/定时任务；全部页内切换不跳页） */}
             <nav className="flex items-center gap-1 ml-1">
               {([
                 { key: 'workbench', label: '工作台' },
-                { key: 'tasks', label: '任务', href: `/tasks?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+                { key: 'tasks', label: '任务' },
                 { key: 'content', label: '小说内容' },
-                { key: 'publish', label: '发布', href: `/market?project=${encodeURIComponent(currentProject?.project_id || '')}` },
-                { key: 'schedules', label: '定时任务', href: `/schedules?project=${encodeURIComponent(currentProject?.project_id || '')}` },
-              ] as { key: 'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'; label: string; href?: string }[]).map((t) => {
-                const active = t.key === 'workbench' || t.key === 'content'
-                  ? activeWorkTab === t.key
-                  : pathname.startsWith(`/${t.key === 'publish' ? 'market' : t.key}`);
+                { key: 'publish', label: '发布' },
+                { key: 'schedules', label: '定时任务' },
+              ] as { key: 'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'; label: string }[]).map((t) => {
+                const active = activeWorkTab === t.key;
                 const commonStyle = {
                   color: active ? 'var(--primary)' : 'var(--muted-foreground)',
                   fontWeight: active ? 600 : 400,
                   borderBottom: `2px solid ${active ? 'var(--primary)' : 'transparent'}`,
                   borderRadius: 0,
                 };
-                if (t.key === 'workbench' || t.key === 'content') {
-                  return (
-                    <button
-                      key={t.key}
-                      onClick={() => setActiveWorkTab(t.key as 'workbench' | 'content')}
-                      className="px-3 pt-2 pb-1.5 text-sm transition-colors"
-                      style={commonStyle}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                }
                 return (
-                  <Link
+                  <button
                     key={t.key}
-                    href={t.href!}
+                    onClick={() => setActiveWorkTab(t.key)}
                     className="px-3 pt-2 pb-1.5 text-sm transition-colors"
                     style={commonStyle}
                   >
                     {t.label}
-                  </Link>
+                  </button>
                 );
               })}
             </nav>
@@ -3637,6 +3627,12 @@ export default function WorkspacePage() {
                 }}
                 onOpenMediaStudio={() => setShowMediaStudio(true)}
               />
+            ) : activeWorkTab === 'tasks' ? (
+              <TasksPage embeddedProjectId={currentProject.project_id} />
+            ) : activeWorkTab === 'publish' ? (
+              <MarketPage embedded />
+            ) : activeWorkTab === 'schedules' ? (
+              <SchedulesPage embedded embeddedProjectId={currentProject.project_id} />
             ) : (
             <NewWorkspaceLayout
               projectId={currentProject.project_id}

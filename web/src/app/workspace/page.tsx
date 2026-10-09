@@ -284,13 +284,25 @@ export default function WorkspacePage() {
   useEffect(() => {
     if (typeof window !== 'undefined' && currentProject?.project_id && messages.length === 0) {
       const key = `chat_history_${currentProject.project_id}`;
+      // 去重：同一 role + 内容且时间差 < 5s 视为重复写入（早期版本曾重复落库），只保留首条
+      const dedupe = (arr: any[]) => {
+        const seen = new Map<string, number>();
+        return arr.filter((m: any) => {
+          const k = `${m.type}|${m.role || ''}|${m.content || ''}`;
+          const ts = typeof m.timestamp === 'number' ? m.timestamp : new Date(m.timestamp).getTime();
+          const prev = seen.get(k);
+          if (prev !== undefined && ts - prev < 5000) return false;
+          seen.set(k, ts);
+          return true;
+        });
+      };
       const restoreLocal = () => {
         const saved = localStorage.getItem(key);
         if (saved) {
           try {
             const savedMessages = JSON.parse(saved);
             // 恢复最近20条消息，并为每条消息生成新的唯一ID
-            savedMessages.slice(-20).forEach((m: any) => {
+            dedupe(savedMessages).slice(-20).forEach((m: any) => {
               addMessage({
                 ...m,
                 id: generateMessageId(), // 生成新的唯一ID
@@ -304,7 +316,7 @@ export default function WorkspacePage() {
       };
       api.getChats(currentProject.project_id, 'chapter').then((res) => {
         if (res.success && res.messages && res.messages.length > 0) {
-          res.messages.slice(-20).forEach((m: any) => {
+          dedupe(res.messages).slice(-20).forEach((m: any) => {
             addMessage({
               id: m.id || generateMessageId(),
               type: m.type === 'system' ? 'notification' as const : 'chat' as const,
@@ -3544,12 +3556,12 @@ export default function WorkspacePage() {
               )}
             </div>
 
-            {/* 项目内 Tab 导航（新架构：工作台/任务/小说内容/对话/发布/定时任务） */}
+            {/* 项目内 Tab 导航（对齐原型顺序：工作台/任务/小说内容/发布/定时任务） */}
             <nav className="flex items-center gap-1 ml-1">
               {([
                 { key: 'workbench', label: '工作台' },
-                { key: 'content', label: '小说内容' },
                 { key: 'tasks', label: '任务', href: `/tasks?project=${encodeURIComponent(currentProject?.project_id || '')}` },
+                { key: 'content', label: '小说内容' },
                 { key: 'publish', label: '发布', href: `/market?project=${encodeURIComponent(currentProject?.project_id || '')}` },
                 { key: 'schedules', label: '定时任务', href: `/schedules?project=${encodeURIComponent(currentProject?.project_id || '')}` },
               ] as { key: 'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'; label: string; href?: string }[]).map((t) => {
@@ -3716,6 +3728,7 @@ export default function WorkspacePage() {
                 projectId={currentProject.project_id}
                 projectName={currentProject.name}
                 chapters={chaptersList as unknown as WorkspaceChapter[]}
+                targetWords={Number(currentProject?.target_words) || 0}
                 onContinue={(ch) => {
                   setActiveWorkTab('content');
                   // 继续创作：定位到记忆章节（localStorage 最近编辑 / 最后一章）

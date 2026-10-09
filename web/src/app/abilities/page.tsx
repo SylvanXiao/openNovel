@@ -33,6 +33,11 @@ const ROLE_DESC: Record<string, string> = {
 
 export default function AbilitiesPage() {
   const [tab, setTab] = useState<'skill' | 'plugin' | 'mcp' | 'team'>('skill');
+  // 支持 ?tab=team 直达伙伴 Tab（工作台「配置伙伴」入口）
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'skill' || t === 'plugin' || t === 'mcp' || t === 'team') setTab(t);
+  }, []);
   const [q, setQ] = useState('');
   const [market, setMarket] = useState<Ability[]>([]);
   const [installed, setInstalled] = useState<{ skill: Ability[]; plugin: Ability[]; mcp: Ability[] }>({ skill: [], plugin: [], mcp: [] });

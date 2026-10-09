@@ -142,7 +142,7 @@ export default function SchedulesPage() {
         <Clock size={26} color="#6366f1" />
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>
-            {projectId ? `定时任务 · 项目${projectName ? `《${projectName}》` : '内视图'}` : '定时任务 · 平台级'}
+            {projectId ? `定时任务 · 项目${projectName ? ` ${projectName}` : '内视图'}` : '定时任务 · 平台级'}
           </h1>
           <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>
             {projectId

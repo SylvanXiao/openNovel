@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { ListTodo, Plus, RefreshCw, UserCog, Trash2, CheckCircle2, Pencil } from 'lucide-react';
+import { ListTodo, Plus, RefreshCw } from 'lucide-react';
 
 type Task = {
   id: string;
@@ -40,6 +40,8 @@ export default function TasksPage() {
     if (p) setProjectId(p);
   }, []);
   const [statusFilter, setStatusFilter] = useState('全部');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<Task | null>(null);
   const [list, setList] = useState<Task[]>([]);
   const [partners, setPartners] = useState<string[]>([]);
   const [squads, setSquads] = useState<string[]>([]);
@@ -71,7 +73,11 @@ export default function TasksPage() {
     api.listSquads?.().then((s) => setSquads(Object.keys(s || {}))).catch(() => {});
   }, []);
 
-  const filtered = list.filter((t) => statusFilter === '全部' || t.status === statusFilter);
+  const filtered = list.filter((t) => (statusFilter === '全部' || t.status === statusFilter)
+    && (!search || (t.title + t.brief + (t.assign_to_display || '') + t.phase).toLowerCase().includes(search.toLowerCase())));
+  const summary = STATUSES.slice(1)
+    .map((s) => `${s} ${list.filter((t) => t.status === s).length}`)
+    .filter((x) => !x.endsWith(' 0')).join(' · ');
 
   const create = async () => {
     if (!form.title.trim()) { setError('请填写任务标题'); return; }
@@ -159,18 +165,23 @@ export default function TasksPage() {
         </button>
         <button onClick={() => setShowNew(!showNew)} disabled={!projectId}
           style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: projectId ? '#6366f1' : '#c7d2fe', color: '#fff', cursor: projectId ? 'pointer' : 'not-allowed', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          <Plus size={14} /> 新任务
+          <Plus size={14} /> 新建任务
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
-        {STATUSES.map((s) => (
-          <button key={s} onClick={() => setStatusFilter(s)}
-            style={{ padding: '5px 12px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 12,
-              background: statusFilter === s ? '#6366f1' : '#fff', color: statusFilter === s ? '#fff' : '#555', cursor: 'pointer' }}>
-            {s}
-          </button>
-        ))}
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 2, background: '#f3f4f6', borderRadius: 8, padding: 3 }}>
+          {STATUSES.map((s) => (
+            <button key={s} onClick={() => setStatusFilter(s)}
+              style={{ padding: '5px 12px', borderRadius: 6, border: 'none', fontSize: 12,
+                background: statusFilter === s ? '#fff' : 'transparent', color: statusFilter === s ? '#111' : '#666', cursor: 'pointer', fontWeight: statusFilter === s ? 600 : 400,
+                boxShadow: statusFilter === s ? '0 1px 2px rgba(0,0,0,.08)' : 'none' }}>
+              {s}
+            </button>
+          ))}
+        </div>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索任务 / 伙伴 / 阶段…"
+          style={{ marginLeft: 'auto', padding: '6px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12, width: 220 }} />
       </div>
 
       {showNew && (
@@ -213,51 +224,120 @@ export default function TasksPage() {
       {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
       {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
 
-      {filtered.map((t) => (
-        <div key={t.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, marginBottom: 10, background: '#fff' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 15 }}>{t.title}</strong>
-            <span style={{ fontSize: 11, background: '#eef2ff', color: '#3730a3', padding: '2px 8px', borderRadius: 999 }}>{t.phase}</span>
-            <span style={{ fontSize: 11, background: '#f3f4f6', color: STATUS_COLOR[t.status] || '#333', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>{t.status}</span>
-            <span style={{ fontSize: 12, color: '#555' }}>{t.assign_to_display || t.assign_to || '—'}</span>
-            {t.schedule_id && <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 999 }}>定时 {t.schedule_id}</span>}
-            <span style={{ marginLeft: 'auto', fontSize: 11, color: '#999' }}>#{t.id}</span>
-          </div>
-          {t.brief && <p style={{ fontSize: 13, color: '#444', margin: '8px 0 6px' }}>{t.brief}</p>}
-          <p style={{ fontSize: 11, color: '#999', margin: '0 0 8px' }}>
-            模型 {t.model} · 档位 {t.tier} · 更新 {new Date(t.updated_at).toLocaleString('zh-CN')}
-          </p>
-          {t.outputs.length > 0 && (
-            <p style={{ fontSize: 12, color: '#065f46', background: '#ecfdf5', padding: '8px 10px', borderRadius: 8, margin: '0 0 10px' }}>
-              产物：{t.outputs.join('；')}
-            </p>
-          )}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {t.status !== '已完成' && (
-              <button onClick={() => setStatus(t.id, '已完成')} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-                <CheckCircle2 size={12} /> 验收完成
-              </button>
-            )}
-            <button onClick={() => setStatus(t.id, t.status === '暂停' ? '进行中' : '暂停')} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #fcd34d', background: '#fff', color: '#92400e', fontSize: 12, cursor: 'pointer' }}>
-              {t.status === '暂停' ? '恢复' : '暂停'}
-            </button>
-            <button onClick={() => setStatus(t.id, t.status === '阻塞' ? '进行中' : '阻塞')} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#b91c1c', fontSize: 12, cursor: 'pointer' }}>
-              {t.status === '阻塞' ? '解除阻塞' : '标记阻塞'}
-            </button>
-            <button onClick={() => openEdit(t)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Pencil size={12} /> 编辑
-            </button>
-            <button onClick={() => reassign(t.id)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <UserCog size={12} /> 改派
-            </button>
-            <button onClick={() => remove(t.id)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-              <Trash2 size={12} /> 归档删除
-            </button>
+      {!loading && projectId && (
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, overflow: 'hidden', background: '#fff' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <thead>
+              <tr style={{ background: '#f9fafb', color: '#666', textAlign: 'left' }}>
+                <th style={{ padding: '10px 12px', fontWeight: 600, width: '26%' }}>任务</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>阶段</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>负责伙伴</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>模式档</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>模型</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>状态</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>截止</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: 64 }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((t) => (
+                <tr key={t.id} onClick={() => setSelected(t)} style={{ borderTop: '1px solid #f3f4f6', cursor: 'pointer' }}>
+                  <td style={{ padding: '10px 12px' }}>
+                    <div style={{ fontWeight: 600, color: '#111' }}>{t.title}</div>
+                    <div style={{ fontSize: 11, color: '#999', marginTop: 2, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {t.brief || `#${t.id}`}
+                    </div>
+                  </td>
+                  <td style={{ padding: '10px 8px' }}><span style={{ fontSize: 11, background: '#eef2ff', color: '#3730a3', padding: '2px 8px', borderRadius: 999 }}>{t.phase}</span></td>
+                  <td style={{ padding: '10px 8px', color: '#444' }}>{t.assign_to_display || t.assign_to || '—'}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 12 }}>{t.tier || '—'}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 12, color: '#555', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.model || '自动调度'}</td>
+                  <td style={{ padding: '10px 8px' }}>
+                    <span style={{ fontSize: 11, color: STATUS_COLOR[t.status] || '#333', background: '#f3f4f6', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>{t.status}</span>
+                    {t.schedule_id && <div style={{ fontSize: 10, color: '#92400e', marginTop: 2 }}>定时 {t.schedule_id}</div>}
+                  </td>
+                  <td style={{ padding: '10px 8px', fontSize: 12, color: '#666' }}>
+                    {t.due_at ? new Date(t.due_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' }) : '—'}
+                  </td>
+                  <td style={{ padding: '10px 8px' }} onClick={(e) => e.stopPropagation()}>
+                    <span style={{ fontSize: 18, color: '#999', cursor: 'pointer', padding: '0 6px' }} title="详情 / 操作">⋯</span>
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: '#999', fontSize: 13 }}>暂无任务（切换筛选或新建任务）</td></tr>
+              )}
+            </tbody>
+          </table>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderTop: '1px solid #e5e7eb', background: '#fafafa', fontSize: 12, color: '#666' }}>
+            <b style={{ color: '#333' }}>共 {list.length} 个任务</b>
+            {summary && <span>· {summary}</span>}
+            <span style={{ marginLeft: 'auto', color: '#999' }}>任务多开并行互不阻塞 · 已完成自动折叠</span>
           </div>
         </div>
-      ))}
-      {!loading && projectId && filtered.length === 0 && <p style={{ color: '#999', fontSize: 13 }}>暂无任务（切换筛选或新建任务）</p>}
+      )}
       {!loading && !projectId && <p style={{ color: '#999', fontSize: 13 }}>输入项目 ID 加载任务列表（如 34c603d4 / p-xiao）</p>}
+
+      {/* 任务详情抽屉（对齐原型：产物审阅 + 任务工作对话 + 操作组） */}
+      {selected && (
+        <>
+          <div onClick={() => setSelected(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.25)', zIndex: 40 }} />
+          <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 380, background: '#fff', zIndex: 41, boxShadow: '-4px 0 24px rgba(0,0,0,.12)', padding: 20, overflowY: 'auto', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+              <b style={{ fontSize: 15, flex: 1 }}>{selected.title}</b>
+              <span style={{ fontSize: 11, color: STATUS_COLOR[selected.status] || '#333', background: '#f3f4f6', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>{selected.status}</span>
+              <button onClick={() => setSelected(null)} style={{ border: 'none', background: 'none', fontSize: 18, color: '#999', cursor: 'pointer' }}>×</button>
+            </div>
+            <div style={{ display: 'grid', gap: 8, fontSize: 13, marginBottom: 14 }}>
+              {[['阶段', selected.phase], ['伙伴', selected.assign_to_display || selected.assign_to || '—'], ['档位', selected.tier || '—'], ['模型', selected.model || '自动调度'],
+                ['产物', selected.outputs.length ? selected.outputs.join('；') : '—']].map(([k, v]) => (
+                <div key={k} style={{ display: 'flex', gap: 8 }}>
+                  <span style={{ width: 48, color: '#999' }}>{k}</span><b style={{ color: '#333' }}>{v}</b>
+                </div>
+              ))}
+              {selected.due_at && (
+                <div style={{ display: 'flex', gap: 8 }}><span style={{ width: 48, color: '#999' }}>截止</span><b style={{ color: '#333' }}>{new Date(selected.due_at).toLocaleString('zh-CN')}</b></div>
+              )}
+            </div>
+
+            <div style={{ borderTop: '1px solid #eee', paddingTop: 12, marginBottom: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                <b style={{ fontSize: 13 }}>产物审阅</b>
+                <span style={{ fontSize: 11, color: '#999' }}>{selected.outputs.length ? `${selected.outputs.length} 项产物 · 待验收` : '暂无产物'}</span>
+              </div>
+              <textarea rows={3} placeholder="批注 / 修改意见…" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13, resize: 'vertical' }} />
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <button onClick={() => setStatus(selected.id, '已完成')} style={{ padding: '6px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', fontSize: 12, cursor: 'pointer', fontWeight: 600 }}>通过</button>
+                <button onClick={() => setStatus(selected.id, '进行中')} style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#555', fontSize: 12, cursor: 'pointer' }}>驳回重做</button>
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid #eee', paddingTop: 12, marginBottom: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                <b style={{ fontSize: 13 }}>任务工作对话</b>
+                <span style={{ fontSize: 11, color: '#999' }}>与该任务的会话</span>
+              </div>
+              <p style={{ fontSize: 12, color: '#666', margin: 0, lineHeight: 1.6 }}>
+                {selected.outputs.length
+                  ? `产物：${selected.outputs.join('；')}。与 ${selected.assign_to_display || selected.assign_to || '伙伴'} 的工作对话请在「对话」页对应会话中继续。`
+                  : '当前无产物。任务执行产出后，可在此审阅、通过或驳回。'}
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, borderTop: '1px solid #eee', paddingTop: 12 }}>
+              {selected.status !== '已完成' && (
+                <button onClick={() => setStatus(selected.id, '已完成')} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', fontSize: 12, cursor: 'pointer' }}>验收</button>
+              )}
+              <button onClick={() => setStatus(selected.id, selected.status === '暂停' ? '进行中' : '暂停')} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#333', fontSize: 12, cursor: 'pointer' }}>
+                {selected.status === '暂停' ? '恢复' : '暂停'}
+              </button>
+              <button onClick={() => openEdit(selected)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#333', fontSize: 12, cursor: 'pointer' }}>编辑</button>
+              <button onClick={() => reassign(selected.id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#333', fontSize: 12, cursor: 'pointer' }}>改派</button>
+              <button onClick={() => { remove(selected.id); setSelected(null); }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontSize: 12, cursor: 'pointer', marginLeft: 'auto' }}>归档删除</button>
+            </div>
+          </div>
+        </>
+      )}
     </main>
   );
 }

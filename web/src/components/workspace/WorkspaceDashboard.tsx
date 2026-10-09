@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   MessageSquare, ListTodo, Rocket, BookOpen, Clock,
-  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play
+  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
@@ -14,6 +14,7 @@ interface Props {
   projectName: string;
   chapters: WorkspaceChapter[];
   onContinue: (chapter?: WorkspaceChapter) => void;
+  targetWords?: number;
 }
 
 interface TaskItem {
@@ -26,12 +27,17 @@ interface TaskItem {
   assignee?: string;
 }
 
-export function WorkspaceDashboard({ projectId, projectName, chapters, onContinue }: Props) {
+const AVATAR_COLORS = ['#C4633F', '#2E6B63', '#5B4BD1', '#B77A16', '#7C7262', '#B4485E', '#176C6B', '#8B5CF6', '#0E7490', '#B45309'];
+
+export function WorkspaceDashboard({ projectId, projectName, chapters, onContinue, targetWords = 0 }: Props) {
   const [progress, setProgress] = useState<{ words: number; chapters: number; percentage: number } | null>(null);
   const [phase, setPhase] = useState<string>("");
   const [completedPhases, setCompletedPhases] = useState<string[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [schedules, setSchedules] = useState<any[]>([]);
+  const [partners, setPartners] = useState<Record<string, { role: string; model: string; tier: string }>>({});
+  const [weekStats, setWeekStats] = useState<{ week: number; prev: number }>({ week: 0, prev: 0 });
+  const [modelStats, setModelStats] = useState<{ available: number; keyOk: number; mapping: number }>({ available: 0, keyOk: 0, mapping: 0 });
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -40,10 +46,13 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
     let cancelled = false;
     (async () => {
       try {
-        const [p, t, s] = await Promise.all([
+        const [p, t, s, tm, ch, mc] = await Promise.all([
           api.getProjectProgress(projectId).catch(() => null),
           api.listTasks(projectId).catch(() => []),
           api.listSchedules(projectId).catch(() => []),
+          api.listPartners().catch(() => ({})),
+          api.listChapters(projectId).catch(() => null),
+          api.getModelConfig().catch(() => null),
         ]);
         if (cancelled) return;
         if (p) {
@@ -53,6 +62,28 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
         }
         setTasks(Array.isArray(t) ? t : []);
         setSchedules(Array.isArray(s) ? s : []);
+        setPartners((tm && typeof tm === 'object' ? tm : {}) as Record<string, { role: string; model: string; tier: string }>);
+        // 本周 / 上周产出（按章节 created_at 统计新增字数）
+        if (ch?.chapters?.length) {
+          const now = Date.now();
+          const WEEK = 7 * 86400 * 1000;
+          let week = 0, prev = 0;
+          for (const c of ch.chapters) {
+            const ts = typeof c.created_at === 'number' ? c.created_at * 1000 : new Date(c.created_at).getTime();
+            if (Number.isNaN(ts)) continue;
+            if (now - ts <= WEEK) week += c.word_count || 0;
+            else if (now - ts <= 2 * WEEK) prev += c.word_count || 0;
+          }
+          setWeekStats({ week, prev });
+        }
+        // 模型调度（可用模型 / Key 有效 / 角色映射）
+        if (mc?.available_models?.length) {
+          setModelStats({
+            available: mc.available_models.length,
+            keyOk: (mc.credentials || []).filter((c: any) => c.status === 'active').length,
+            mapping: Object.keys(mc.role_mapping || {}).length,
+          });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -101,7 +132,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
     return idx >= 0 ? idx : Math.min(4, completedPhases.length);
   }, [phase, completedPhases]);
 
-  const inProgressTasks = tasks.slice(0, 5);
+  const inProgressTasks = tasks.filter((t) => ["running", "进行中", "pending", "in_progress"].includes((t.status || "").toLowerCase()));
 
   return (
     <div className="flex-1 overflow-y-auto" style={{ background: "var(--background)" }}>
@@ -148,20 +179,27 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>工作台 = 项目速览 + 高频入口；完整功能在各 Tab</span>
         </div>
 
-        {/* KPI 卡 */}
+        {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
-              <TrendingUp size={13} /> 全书进度
+              <TrendingUp size={13} /> 本周产出
+              <span className="ml-auto">日均 <b className="num">{Math.round((weekStats.week || 0) / 7)}</b> 字</span>
             </div>
             <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
-              {percent}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}>%</em>
+              {(weekStats.week || 0).toLocaleString()}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 字</em>
+              {weekStats.prev > 0 && (
+                <span className={`ml-2 text-xs font-normal ${weekStats.week >= weekStats.prev ? "" : ""}`}
+                  style={{ color: weekStats.week >= weekStats.prev ? "var(--primary)" : "#e05d44" }}>
+                  {weekStats.week >= weekStats.prev ? "▲" : "▼"} {Math.abs(Math.round(((weekStats.week - weekStats.prev) / weekStats.prev) * 100))}%
+                </span>
+              )}
             </div>
             <div className="mt-2 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
-              <i className="block h-full rounded-full" style={{ width: `${Math.min(100, percent)}%`, backgroundColor: "var(--primary)" }} />
+              <i className="block h-full rounded-full" style={{ width: `${Math.min(100, targetWords ? Math.round((totalWords / targetWords) * 100) : 0)}%`, backgroundColor: "var(--primary)" }} />
             </div>
             <div className="mt-2 text-xs flex justify-between" style={{ color: "var(--muted-foreground)" }}>
-              <span>累计 {totalWords.toLocaleString()} 字</span><span>{totalChapters} 章</span>
+              <span>累计 {totalWords.toLocaleString()} 字</span><span>目标 {targetWords ? targetWords.toLocaleString() : "—"} 字</span>
             </div>
           </div>
 
@@ -196,17 +234,17 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
 
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
-              <Sparkles size={13} /> 创作阶段
+              <Sparkles size={13} /> 模型调度
+              <span className="ml-auto">自动命中</span>
             </div>
             <div className="mt-1 text-2xl font-semibold" style={{ color: "var(--foreground)" }}>
-              {phase || "—"}
+              {modelStats.available}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个可用</em>
             </div>
-            <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>
-              已完成阶段 {completedPhases.length} / 8
+            <div className="mt-2 text-xs flex items-center gap-3" style={{ color: "var(--muted-foreground)" }}>
+              <span className="flex items-center gap-1"><CheckCircle2 size={12} className="text-green-500" /> Key 有效 {modelStats.keyOk}</span>
+              <span className="flex items-center gap-1"><Users size={12} /> 角色映射 {modelStats.mapping}/7</span>
             </div>
-            <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>
-              设定 · 世界观 · 大纲 · 人物 前置完成
-            </div>
+            <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>自动调度 · 按任务档位回退</div>
           </div>
         </div>
 
@@ -271,39 +309,72 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           </div>
         </div>
 
-        {/* 进行中任务表 */}
-        <div className="rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
-          <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
-            <h2 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>进行中任务</h2>
-            <Link href={`/tasks?project=${projectId}`} className="ml-auto text-xs hover:underline"
-              style={{ color: "var(--primary)" }}>查看全部</Link>
-          </div>
-          {inProgressTasks.length ? (
-            <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-              {inProgressTasks.map((t, idx) => (
-                <div key={t.task_id || t.id || idx} className="flex items-center gap-3 px-4 py-3">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: ["running", "进行中"].includes((t.status || "").toLowerCase()) ? "var(--primary)" : "var(--muted-foreground)" }} />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm truncate" style={{ color: "var(--foreground)" }}>{t.title || "未命名任务"}</div>
-                    {t.phase && <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>{t.phase}{t.assignee ? ` · ${t.assignee}` : ""}</div>}
-                  </div>
-                  <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "var(--muted)", color: "var(--muted-foreground)" }}>
-                    {t.status || "pending"}
-                  </span>
-                  {typeof t.progress === "number" && (
-                    <div className="w-20 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
-                      <i className="block h-full rounded-full" style={{ width: `${Math.min(100, t.progress)}%`, backgroundColor: "var(--primary)" }} />
+        {/* 进行中任务表 + 创作小队（对齐原型 duo 双栏） */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 items-start">
+          <div className="rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
+            <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
+              <h2 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>进行中任务</h2>
+              <Link href={`/tasks?project=${projectId}`} className="ml-auto text-xs hover:underline"
+                style={{ color: "var(--primary)" }}>查看全部</Link>
+            </div>
+            {inProgressTasks.length ? (
+              <div className="divide-y" style={{ borderColor: "var(--border)" }}>
+                {inProgressTasks.map((t, idx) => (
+                  <div key={t.task_id || t.id || idx} className="flex items-center gap-3 px-4 py-3">
+                    <span className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: ["running", "进行中"].includes((t.status || "").toLowerCase()) ? "var(--primary)" : "var(--muted-foreground)" }} />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm truncate" style={{ color: "var(--foreground)" }}>{t.title || "未命名任务"}</div>
+                      {t.phase && <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>{t.phase}{t.assignee ? ` · ${t.assignee}` : ""}</div>}
                     </div>
-                  )}
+                    <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "var(--muted)", color: "var(--muted-foreground)" }}>
+                      {t.status || "pending"}
+                    </span>
+                    {typeof t.progress === "number" && (
+                      <div className="w-20 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                        <i className="block h-full rounded-full" style={{ width: `${Math.min(100, t.progress)}%`, backgroundColor: "var(--primary)" }} />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-8 text-center text-sm" style={{ color: "var(--muted-foreground)" }}>
+                {loading ? "加载中..." : "暂无任务，从快捷操作发起第一个任务。"}
+              </div>
+            )}
+          </div>
+
+          {/* 创作小队：平台级伙伴的当前项目使用视图（配置入口在 能力 → 伙伴） */}
+          <div className="rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
+            <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
+              <h2 className="text-sm font-semibold serif" style={{ color: "var(--foreground)" }}>创作小队</h2>
+              <span className="ml-2 text-xs" style={{ color: "var(--muted-foreground)" }}>
+                {Object.keys(partners).length ? `${Object.keys(partners).length} 位伙伴 · 全员就绪` : "—"}
+              </span>
+              <Link href="/abilities?tab=team" className="ml-auto px-2 py-1 text-xs rounded-lg border hover:bg-[var(--muted)]"
+                style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>配置伙伴</Link>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-4">
+              {Object.entries(partners).slice(0, 8).map(([name, p], idx) => (
+                <div key={name} className="flex items-center gap-2 rounded-lg px-2 py-2" style={{ backgroundColor: "var(--muted)" }}>
+                  <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
+                    style={{ backgroundColor: AVATAR_COLORS[idx % AVATAR_COLORS.length] }}>
+                    {name.charAt(0)}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium truncate" style={{ color: "var(--foreground)" }}>{name}</div>
+                    <div className="text-[11px] truncate" style={{ color: "var(--muted-foreground)" }}>{p?.role || "伙伴"}</div>
+                  </div>
                 </div>
               ))}
+              {!Object.keys(partners).length && (
+                <div className="col-span-2 py-6 text-center text-xs" style={{ color: "var(--muted-foreground)" }}>
+                  {loading ? "加载中..." : "暂无伙伴，去「能力 → 伙伴」新增"}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="p-8 text-center text-sm" style={{ color: "var(--muted-foreground)" }}>
-              {loading ? "加载中..." : "暂无任务，从快捷操作发起第一个任务。"}
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </div>

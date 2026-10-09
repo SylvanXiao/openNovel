@@ -51,18 +51,37 @@ class AbilityPatch(BaseModel):
     permissions: Optional[PermissionScope] = None
 
 
-# ── 能力市场预置（对齐原型：16 技能 / 8 插件 / 6 MCP） ──
+# ── 能力市场预置（对齐原型：16 技能 / 8 插件 / 6 MCP；平台自研 + GitHub 开源） ──
 MARKET: List[Ability] = [
+    # ── 平台自研技能（OpenNovel 内置，对齐原型「技能」Tab 已装列表） ──
+    Ability(id="sk-golden3", name="黄金三章", type=AbilityType.SKILL, source="平台自研", description="开篇 · 前三章钩子与代入感设计（第 1 章见真章）"),
+    Ability(id="sk-pacing", name="爽点节奏", type=AbilityType.SKILL, source="平台自研", description="节奏 · 爽点密度 / 情绪曲线 / 章末悬念排布"),
+    Ability(id="sk-worldbuilding", name="世界观构建", type=AbilityType.SKILL, source="平台自研", description="设定 · 体系化世界观生成（力量体系 / 势力 / 地理）"),
+    Ability(id="sk-characard", name="人物卡生成", type=AbilityType.SKILL, source="平台自研", description="角色 · 人物卡结构化生成（动机 / 弧光 / 关系）"),
+    Ability(id="sk-consistency", name="连贯性检查", type=AbilityType.SKILL, source="平台自研", description="审校 · 前后文一致性（场景 / 时间线 / 称呼）"),
+    Ability(id="sk-foreshadow", name="伏笔管理", type=AbilityType.SKILL, source="平台自研", description="结构 · 伏笔埋设 / 追踪 / 回收提醒"),
+    Ability(id="sk-plagiarism", name="查重与版权", type=AbilityType.SKILL, source="平台自研", description="审校 · 内容查重 / 敏感词扫描"),
+    Ability(id="sk-inspiration", name="灵感宝库", type=AbilityType.SKILL, source="平台自研", description="灵感 · 桥段库 / 金句收藏 / 同类参考"),
+    Ability(id="sk-plot", name="剧情设计", type=AbilityType.SKILL, source="平台自研", description="结构 · 冲突 / 悬念 / 反转推演"),
+    Ability(id="sk-style", name="文风一致性", type=AbilityType.SKILL, source="平台自研", description="文风 · 风格指纹检测与统一"),
+    Ability(id="sk-chapterstat", name="章节统计", type=AbilityType.SKILL, source="平台自研", description="数据 · 字数 / 进度 / 产出统计"),
+    Ability(id="sk-review", name="编辑审校组", type=AbilityType.SKILL, source="平台自研", description="审校 · 单章调整 / 润色 / 查重 / 统计"),
+    # ── GitHub 开源技能 ──
     Ability(id="sk-inkos", name="叙事引擎", type=AbilityType.SKILL, source="GitHub InkOS", description="流程 · 规划→编排→写作→审计→修订"),
     Ability(id="sk-grimoire", name="书籍规划与润色", type=AbilityType.SKILL, source="GitHub Grimoire", description="大纲 · 作者主导写作模板"),
     Ability(id="sk-batchscribe", name="批量续写", type=AbilityType.SKILL, source="GitHub BatchScribe", description="章节 · 批量生成与续写"),
     Ability(id="sk-aiwriter", name="网文续写", type=AbilityType.SKILL, source="GitHub AI-Writer", stars=3600, description="章节 · 开头+设定自动续写"),
     Ability(id="sk-mumuinovel", name="结构化创作", type=AbilityType.SKILL, source="GitHub MuMuAINovel", description="流程 · 选题到成稿"),
     Ability(id="sk-8agents", name="多智能体写作", type=AbilityType.SKILL, source="GitHub awesome-novel-skill", description="流程 · 8 Agent 接力"),
+    # ── 插件（对齐原型 8） ──
     Ability(id="pl-harper", name="语法拼写检查", type=AbilityType.PLUGIN, source="GitHub harper", description="审校 · 实时拼写与语法"),
     Ability(id="pl-autocorrect", name="中英混排校正", type=AbilityType.PLUGIN, source="GitHub autocorrect", description="审校 · CJK 排版规范"),
     Ability(id="pl-writegood", name="行文风格检查", type=AbilityType.PLUGIN, source="GitHub write-good", description="审校 · 被动语态 / 赘词检测"),
     Ability(id="pl-markdownlint", name="Markdown 规范校验", type=AbilityType.PLUGIN, source="GitHub markdownlint", description="排版 · lint 与格式统一"),
+    Ability(id="pl-wordcount", name="实时字数统计", type=AbilityType.PLUGIN, source="平台自研", description="数据 · 编辑器实时字数 / 目标进度"),
+    Ability(id="pl-snippet", name="素材剪贴板", type=AbilityType.PLUGIN, source="平台自研", description="创作 · 片段 / 金句暂存与快速插入"),
+    Ability(id="pl-toc", name="章节目录生成", type=AbilityType.PLUGIN, source="平台自研", description="排版 · 自动生成卷 / 章目录"),
+    Ability(id="pl-export", name="多格式导出", type=AbilityType.PLUGIN, source="平台自研", description="发布 · TXT / Markdown / EPUB 导出"),
     Ability(id="mcp-filesystem", name="本地素材库", type=AbilityType.MCP, source="MCP 官方 filesystem", description="文件系统 · 草稿 / 素材目录读写"),
     Ability(id="mcp-memory", name="创作记忆", type=AbilityType.MCP, source="MCP 官方 memory", description="知识图谱 · 角色 / 设定持久记忆"),
     Ability(id="mcp-fetch", name="资料检索", type=AbilityType.MCP, source="MCP 官方 fetch", description="网页 · 内容抓取与调研"),

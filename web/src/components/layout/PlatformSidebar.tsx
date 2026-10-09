@@ -71,6 +71,19 @@ export function PlatformSidebar() {
   const theme = useAppStore((s: any) => s.theme);
   const setTheme = useAppStore((s: any) => s.setTheme);
 
+  // 点击菜单外区域关闭 ⋯ 下拉（标题行菜单 / 项目项菜单）
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest('.side-menu')) {
+        setGrpMoreOpen(false);
+        setProjMoreId(null);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, []);
+
   useEffect(() => {
     try {
       const u = localStorage.getItem('user');
@@ -164,13 +177,13 @@ export function PlatformSidebar() {
             <button
               onClick={() => setGrpMoreOpen((v) => !v)}
               title="项目操作"
-              className="p-1 rounded-md hover:bg-[var(--muted)] transition-colors"
+              className="side-menu p-1 rounded-md hover:bg-[var(--muted)] transition-colors"
             >
               <MoreHorizontal size={15} style={{ color: 'var(--muted-foreground)' }} />
             </button>
             {grpMoreOpen && (
               <div
-                className="absolute top-full right-0 mt-1 w-36 rounded-lg shadow-lg border z-50 py-1"
+                className="side-menu absolute top-full right-0 mt-1 w-36 rounded-lg shadow-lg border z-50 py-1"
                 style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
               >
                 <button
@@ -211,14 +224,14 @@ export function PlatformSidebar() {
               </span>
               <button
                 onClick={(e) => { e.stopPropagation(); setProjMoreId(projMoreId === p.project_id ? null : p.project_id); }}
-                className="p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[var(--muted)]"
+                className="side-menu p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[var(--muted)]"
                 title="项目操作"
               >
                 <MoreHorizontal size={13} style={{ color: 'var(--muted-foreground)' }} />
               </button>
               {projMoreId === p.project_id && (
                 <div
-                  className="absolute top-full right-0 mt-0.5 w-36 rounded-lg shadow-lg border z-50 py-1"
+                  className="side-menu absolute top-full right-0 mt-0.5 w-36 rounded-lg shadow-lg border z-50 py-1"
                   style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
                 >
                   <button

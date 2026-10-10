@@ -151,15 +151,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   return (
     <div className="flex-1 overflow-y-auto" style={{ background: "var(--background)" }}>
       <div className="max-w-[1720px] mx-auto px-6 py-5 space-y-4">
-        {/* 项目头 */}
-        <div>
-          <h1 className="text-xl font-semibold serif" style={{ color: "var(--foreground)" }}>{projectName}</h1>
-          <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
-            {totalChapters} 章 · 累计 {totalWords.toLocaleString()} 字 · 进度 {percent}%
-          </p>
-        </div>
-
-        {/* onboarding 引导条 */}
+        {/* onboarding 引导条（项目头/章节信息已由顶部标题栏 + 概览栏承载） */}
         {onboardOpen && (
           <div className="flex items-center gap-3 px-4 py-3 rounded-lg border"
             style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>

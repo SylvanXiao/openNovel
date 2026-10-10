@@ -59,6 +59,18 @@ import type { WorkspaceChapter } from '@/types/workspace';
 import { COORDINATOR, generateMessageId, API_URL } from '@/components/workspace/workspaceUtils';
 import { TruthFilePanel } from '@/components/workspace/TruthFilePanel';
 
+// 项目状态标签（副标题与项目概览栏共用，对齐原型「第5章写作中」语义）
+const STATUS_LABELS: Record<string, string> = {
+  init: '待初始化',
+  book_name: '确定书名',
+  world_building: '世界观构建',
+  character_design: '角色设计',
+  outline: '大纲规划',
+  writing: '写作中',
+  review: '审核中',
+  completed: '已完成',
+};
+
 
 /**
  * 将底层 AI/网络错误转成用户可读的提示，避免把后端异常文本直接暴露在对话里
@@ -164,6 +176,11 @@ export default function WorkspacePage() {
   const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
   // 状态栏数据：总字数 / 当前模型
   const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
+  // 项目概览（对齐原型工作台信息行：卷数 · 章数 · 累计字数 · 进度 · 状态）
+  const totalChapters = chaptersList.length;
+  const totalVolumes = new Set(chaptersList.map((c) => c.volume)).size;
+  const bookPercent = currentProject?.target_words ? Math.min(100, Math.round((totalWords / Number(currentProject.target_words)) * 100)) : 0;
+  const projectStatusLabel = currentProject?.status ? (STATUS_LABELS as Record<string, string>)[currentProject.status] || currentProject.status : '';
   const modelName = useAppStore(s => s.modelConfig)?.['笔墨']?.model || 'glm-5';
   const [showMediaStudio, setShowMediaStudio] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
@@ -3552,40 +3569,11 @@ export default function WorkspacePage() {
                 </span>
                 {(currentProject?.genre || currentProject?.style) && (
                   <div className="text-[11px] hidden md:block" style={{ color: 'var(--muted-foreground)' }}>
-                    {[currentProject?.genre, currentProject?.style, currentProject?.status ? ({ init: '待初始化', book_name: '确定书名', world_building: '世界观构建', character_design: '角色设计', outline: '大纲规划', writing: '写作中', review: '审核中', completed: '已完成' } as Record<string, string>)[currentProject.status] || currentProject.status : undefined].filter(Boolean).join(' · ')}
+                    {[currentProject?.genre, currentProject?.style, currentProject?.status ? projectStatusLabel : undefined].filter(Boolean).join(' · ')}
                   </div>
                 )}
               </div>
             </div>
-
-            {/* 项目内 Tab 导航（对齐原型顺序：工作台/任务/小说内容/发布/定时任务；全部页内切换不跳页） */}
-            <nav className="flex items-center gap-1 ml-1">
-              {([
-                { key: 'workbench', label: '工作台' },
-                { key: 'tasks', label: '任务' },
-                { key: 'content', label: '小说内容' },
-                { key: 'publish', label: '发布' },
-                { key: 'schedules', label: '定时任务' },
-              ] as { key: 'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'; label: string }[]).map((t) => {
-                const active = activeWorkTab === t.key;
-                const commonStyle = {
-                  color: active ? 'var(--primary)' : 'var(--muted-foreground)',
-                  fontWeight: active ? 600 : 400,
-                  borderBottom: `2px solid ${active ? 'var(--primary)' : 'transparent'}`,
-                  borderRadius: 0,
-                };
-                return (
-                  <button
-                    key={t.key}
-                    onClick={() => setActiveWorkTab(t.key)}
-                    className="px-3 pt-2 pb-1.5 text-sm transition-colors"
-                    style={commonStyle}
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
-            </nav>
           </div>
             
             <div className="flex items-center gap-3">
@@ -3612,6 +3600,47 @@ export default function WorkspacePage() {
               </div>
             </div>
           </header>
+
+        {/* 项目内 Tab 导航（独立一行，对齐原型：标题栏下方；顺序 工作台/任务/小说内容/发布/定时任务；全部页内切换不跳页） */}
+        <nav className="flex items-center gap-1 px-4 border-b shrink-0" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+          {([
+            { key: 'workbench', label: '工作台' },
+            { key: 'tasks', label: '任务' },
+            { key: 'content', label: '小说内容' },
+            { key: 'publish', label: '发布' },
+            { key: 'schedules', label: '定时任务' },
+          ] as { key: 'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'; label: string }[]).map((t) => {
+            const active = activeWorkTab === t.key;
+            const commonStyle = {
+              color: active ? 'var(--primary)' : 'var(--muted-foreground)',
+              fontWeight: active ? 600 : 400,
+              borderBottom: `2px solid ${active ? 'var(--primary)' : 'transparent'}`,
+              borderRadius: 0,
+            };
+            return (
+              <button
+                key={t.key}
+                onClick={() => setActiveWorkTab(t.key)}
+                className="px-3 pt-2 pb-1.5 text-sm transition-colors"
+                style={commonStyle}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* 统一项目概览栏（章节信息：卷/章/字数/进度/状态；所有 tab 共享，对齐原型工作台信息行） */}
+        {currentProject && (
+          <div className="px-4 py-1.5 border-b flex items-center gap-3 text-xs shrink-0" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+            <span style={{ color: 'var(--muted-foreground)' }}>
+              {totalVolumes > 0 ? `${totalVolumes} 卷 · ` : ''}{totalChapters} 章 · 累计 <b className="num" style={{ color: 'var(--foreground)' }}>{totalWords.toLocaleString()}</b> 字 · 进度 <b className="num" style={{ color: 'var(--foreground)' }}>{bookPercent}</b>%
+            </span>
+            <span className="ml-auto" style={{ color: 'var(--muted-foreground)' }}>
+              {[currentProject.genre, currentProject.style, projectStatusLabel].filter(Boolean).join(' · ') || '—'}
+            </span>
+          </div>
+        )}
         
         {currentProject ? (
           <div className="flex-1 flex overflow-hidden">

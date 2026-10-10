@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   MessageSquare, ListTodo, Rocket, BookOpen, Clock,
-  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users, Clapperboard
+  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
@@ -111,6 +111,15 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
     return { running, done, blocked, schedRunning, schedTotal: schedules.length };
   }, [tasks, schedules]);
 
+  // 今日触发次数（定时任务 last_run 落在今天的数量，对齐原型 KPI「今日触发」）
+  const todayRuns = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return schedules.filter((s) => {
+      const lr = (s as any).last_run;
+      return lr && String(lr).slice(0, 10) === today;
+    }).length;
+  }, [schedules]);
+
   const totalWords = progress?.words ?? chapters.reduce((a, c) => a + (c.word_count || 0), 0);
   const totalChapters = progress?.chapters ?? chapters.length;
   const percent = progress?.percentage ?? (totalChapters ? Math.min(100, Math.round((totalWords / 500000) * 100)) : 0);
@@ -172,9 +181,9 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
           <span className="text-xs font-medium" style={{ color: "var(--muted-foreground)" }}>快捷操作</span>
           <Link href={`/dialogs?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90 inline-flex items-center gap-1"
-            style={{ backgroundColor: "var(--primary)" }}><MessageSquare size={14} /> 新对话</Link>
+            style={{ backgroundColor: "var(--primary)" }}><MessageSquare size={14} /> + 新对话</Link>
           <Link href={`/tasks?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-            style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><ListTodo size={14} /> 新任务</Link>
+            style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><ListTodo size={14} /> + 新任务</Link>
           <Link href={`/market?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
             style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><Rocket size={14} /> 发布</Link>
           <Link href={`/market`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
@@ -228,9 +237,11 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               <span className="ml-auto">正在运行 <b className="num">{stats.schedRunning}</b> 个</span>
             </div>
             <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
-              {stats.schedRunning}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个</em>
+              {stats.schedRunning}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个正常</em>
             </div>
-            <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>共 {stats.schedTotal} 个任务计划</div>
+            <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>
+              今日触发 <b className="num">{todayRuns}</b> 次 · 共 {stats.schedTotal} 个任务计划
+            </div>
             <div className="mt-2 text-xs" style={{ color: "var(--muted-foreground)" }}>
               {schedules.find((s) => s.enabled || s.status === "running")?.next_run
                 ? <>下次执行 {String(schedules.find((s) => s.enabled || s.status === "running")?.next_run).replace("T", " ").slice(5, 16)}</>
@@ -276,10 +287,6 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>审校本章</Link>
                   <Link href={`/novel?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>章节大纲</Link>
-                  {onOpenMediaStudio && (
-                    <button onClick={() => onOpenMediaStudio()} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-                      style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><Clapperboard size={14} /> 媒体生成</button>
-                  )}
                 </div>
               </>
             ) : (

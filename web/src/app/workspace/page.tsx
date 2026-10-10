@@ -3544,17 +3544,18 @@ export default function WorkspacePage() {
               {sidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
             </button>
 
-            {/* 项目名 + 类型（对齐原型 header） */}
+            {/* 项目名 + 类型（对齐原型 header：副标题 = 类型 · 风格 · 状态） */}
             <div className="flex items-center gap-2 mr-1">
-              <span className="font-semibold text-[15px]" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>
-                {currentProject?.name || '未命名项目'}
-              </span>
-              {currentProject?.genre && (
-                <span className="text-xs px-1.5 py-0.5 rounded hidden md:inline-block"
-                  style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
-                  {currentProject.genre}
+              <div>
+                <span className="font-semibold text-[15px]" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>
+                  {currentProject?.name || '未命名项目'}
                 </span>
-              )}
+                {(currentProject?.genre || currentProject?.style) && (
+                  <div className="text-[11px] hidden md:block" style={{ color: 'var(--muted-foreground)' }}>
+                    {[currentProject?.genre, currentProject?.style, currentProject?.status ? ({ init: '待初始化', book_name: '确定书名', world_building: '世界观构建', character_design: '角色设计', outline: '大纲规划', writing: '写作中', review: '审核中', completed: '已完成' } as Record<string, string>)[currentProject.status] || currentProject.status : undefined].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* 项目内 Tab 导航（对齐原型顺序：工作台/任务/小说内容/发布/定时任务；全部页内切换不跳页） */}

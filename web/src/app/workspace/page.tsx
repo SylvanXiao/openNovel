@@ -174,6 +174,8 @@ export default function WorkspacePage() {
   const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'>('workbench');
   // v1.53：章节目录点击 → 通知编辑区切换章节
   const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
+  // v1.54：目录高亮跟随实际编辑章节（编辑区/目录点击都会更新）
+  const [editingChapter, setEditingChapter] = useState<{ volume: number; chapter: number } | null>(null);
   // 状态栏数据：总字数 / 当前模型
   const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
   // 项目概览（对齐原型工作台信息行：卷数 · 章数 · 累计字数 · 进度 · 状态）
@@ -3541,10 +3543,11 @@ export default function WorkspacePage() {
       {/* 章节目录：仅小说内容 Tab 显示（对齐原型：其他 Tab 不出现目录栏） */}
       {activeWorkTab === 'content' && (
       <ChapterCatalog 
-        current={externalChapterRequest}
+        current={editingChapter}
         onOpenChapter={(volume, chapter, title) => {
           // 对齐原型：目录点章节 → 右侧编辑区切换（不再弹阅读弹窗）
           setExternalChapterRequest({ volume, chapter, seq: Date.now() });
+          setEditingChapter({ volume, chapter });
         }}
       />
       )}
@@ -3675,6 +3678,7 @@ export default function WorkspacePage() {
               projectName={currentProject.name}
               chapters={chaptersList as unknown as WorkspaceChapter[]}
               externalRequest={externalChapterRequest}
+              onChapterSelect={(volume, chapter) => setEditingChapter({ volume, chapter })}
               onChaptersChanged={() => loadChaptersList(currentProject.project_id)}
               onChapterChat={async (chapterId, message) => {
                 addMessage({

@@ -1191,6 +1191,17 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="flex-1 overflow-y-auto p-3">
               {activeTab === "chapter" ? (
                 <>
+                  {/* v1.54：上下文注入横幅（对齐原型 ncinj「上下文已注入」） */}
+                  {selectedChapter && (
+                    <div
+                      className="mb-2 px-2.5 py-1.5 rounded-lg border text-[11px]"
+                      style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)" }}
+                    >
+                      <span style={{ color: "var(--foreground)" }}>
+                        上下文已注入：第 {selectedChapter.chapter} 章「{selectedChapter.title}」草稿 + 大纲 + 设定库
+                      </span>
+                    </div>
+                  )}
                   {/* v1.53：编辑审校组（对齐原型 nchat） */}
                   <div className="flex items-center gap-1.5 mb-2 flex-wrap">
                     <span className="text-[11px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: "color-mix(in_srgb, var(--primary) 12%, transparent)", color: "var(--primary)" }}>编辑审校组</span>

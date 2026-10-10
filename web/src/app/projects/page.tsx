@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Loader2, Plus, BookOpen, FileText, Globe, ArrowRight, LogOut, Feather, PenLine } from 'lucide-react';
+import { Loader2, Plus, BookOpen, FileText, Globe, ArrowRight, LogOut, Feather, PenLine, Upload } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { api, Project } from '@/lib/api';
@@ -111,6 +111,9 @@ export default function ProjectsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<{ username: string } | null>(null);
+  // 导入项目
+  const [importBusy, setImportBusy] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -254,22 +257,67 @@ export default function ProjectsPage() {
         </div>
 
         {tab === 'import' ? (
-          <div className="empty-state py-20">
-            <FileText size={52} className="mb-4" style={{ color: 'var(--muted-foreground)' }} />
-            <h2 className="text-xl font-semibold mb-2" style={{ fontFamily: 'var(--font-serif)' }}>导入项目</h2>
-            <p className="mb-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              支持从 ZIP / JSON 备份导入项目（开发中）
-            </p>
-            <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              已有数据可先在「设置 · 通用 → 导入数据」迁移
-            </p>
-            <Link
-              href="/workspace"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm"
-              style={{ backgroundColor: 'var(--primary)' }}
+          <div className="max-w-xl mx-auto py-14">
+            <div className="text-center mb-8">
+              <FileText size={48} className="mx-auto mb-4" style={{ color: 'var(--muted-foreground)' }} />
+              <h2 className="text-xl font-semibold mb-2" style={{ fontFamily: 'var(--font-serif)' }}>导入项目</h2>
+              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                选择项目备份 JSON 文件（project.json 或 {`{ project, idea }`} 备份结构）导入为新项目
+              </p>
+            </div>
+            <label
+              className="flex flex-col items-center justify-center gap-2 w-full border-2 border-dashed rounded-xl py-12 cursor-pointer transition-colors hover:bg-[var(--muted)]"
+              style={{ borderColor: 'var(--border)' }}
             >
-              返回工作台
-            </Link>
+              <Upload size={28} style={{ color: 'var(--muted-foreground)' }} />
+              <span className="text-sm" style={{ color: 'var(--primary)' }}>点击选择 .json 文件</span>
+              <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>本地解析，不经过网络上传</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                disabled={importBusy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    setImportBusy(true);
+                    setImportMsg(null);
+                    const text = await file.text();
+                    const parsed = JSON.parse(text);
+                    const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as any).project
+                      ? parsed
+                      : { project: parsed };
+                    const name = (payload.project as any)?.name;
+                    if (!name) throw new Error('备份中缺少项目书名（name 字段）');
+                    const res = await api.importProject(payload as { project: Record<string, unknown>; idea?: string });
+                    setImportMsg(`成功导入《${res.project.name || name}》`);
+                    setTimeout(() => {
+                      setTab('all');
+                      router.replace('/projects', { scroll: false });
+                      loadProjects();
+                    }, 1200);
+                  } catch (err) {
+                    setImportMsg(null);
+                    alert(`导入失败：${(err as Error).message || '文件格式不正确'}`);
+                  } finally {
+                    setImportBusy(false);
+                  }
+                }}
+              />
+            </label>
+            {importBusy && (
+              <div className="flex items-center justify-center gap-2 mt-4 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                <Loader2 size={16} className="animate-spin" /> 导入中…
+              </div>
+            )}
+            {importMsg && (
+              <p className="mt-4 text-sm text-center" style={{ color: 'var(--primary)' }}>{importMsg}</p>
+            )}
+            <div className="mt-6 p-3 rounded-lg text-xs leading-relaxed" style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
+              说明：导入会新建独立项目（新 project_id），并保留备份中的书名 / 类型 / 风格 / 目标字数 / 每章字数等元数据。ZIP 整包导入（含章节与创作资料）为规划中能力。
+            </div>
           </div>
         ) : isLoading ? (
           <div className="flex items-center justify-center py-24">

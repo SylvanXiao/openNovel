@@ -300,6 +300,27 @@ class ApiClient {
     });
   }
 
+  async updateProject(
+    projectId: string,
+    data: { name?: string; genre?: string; style?: string; target_words?: number; chapter_words?: number },
+  ): Promise<{ success: boolean; project: Project }> {
+    return this.request(`/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async importProject(data: { project: Record<string, unknown>; idea?: string }): Promise<{
+    success: boolean;
+    project: Project;
+    message?: string;
+  }> {
+    return this.request('/projects/import', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async getProjectProgress(projectId: string): Promise<{
     project_progress: { words: number; chapters: number; percentage: number };
     workflow_progress: WorkflowProgress;

@@ -290,6 +290,53 @@ class ProjectManager:
             shutil.rmtree(project_dir)
         return True
 
+    def update_project(self, project_id, **fields):
+        """更新项目可编辑字段（白名单：name/genre/style/target_words/chapter_words）"""
+        info = self._read_project(project_id)
+        if not info:
+            return None
+        allowed = {"name", "genre", "style", "target_words", "chapter_words"}
+        with self._lock:
+            changed = False
+            for k, v in fields.items():
+                if k in allowed and v is not None:
+                    if getattr(info, k) != v:
+                        setattr(info, k, v)
+                        changed = True
+            if changed:
+                info.updated_at = datetime.now().isoformat()
+                self._save_project(info)
+        return info
+
+    def import_project(self, info: dict):
+        """导入项目：以外部 project.json 字段新建项目（强制新 project_id，避免冲突）
+
+        字段白名单按 ProjectInfo 定义；缺失字段用默认值补齐；mode/status 需为合法枚举值。
+        """
+        now = datetime.now().isoformat()
+        project_id = str(uuid.uuid4())[:8]
+        base = {k: v for k, v in info.items() if k in ProjectInfo.__dataclass_fields__}
+        base["project_id"] = project_id
+        base.setdefault("name", "未命名-导入项目")
+        base.setdefault("genre", "都市")
+        base.setdefault("style", "热血")
+        base.setdefault("mode", "inspiration")
+        base.setdefault("status", "init")
+        base.setdefault("created_at", now)
+        base.setdefault("updated_at", now)
+        base.setdefault("target_words", 500000)
+        base.setdefault("current_words", 0)
+        base.setdefault("chapter_words", 3000)
+        base.setdefault("volume_count", 5)
+        base.setdefault("deleted", False)
+        base.setdefault("deleted_at", None)
+        with self._lock:
+            p = ProjectInfo.from_dict(base)
+            project_dir = os.path.join(self.projects_root, project_id)
+            os.makedirs(project_dir, exist_ok=True)
+            self._save_project(p)
+            return p
+
     def delete_project(self, project_id):
         """删除项目及其所有文件"""
         import shutil

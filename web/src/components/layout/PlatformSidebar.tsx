@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   PlusCircle, MessageSquare, Clock, Puzzle, Store,
   Feather, Plus, BookOpen, Settings, ChevronDown, Cpu, Palette, Bell, Moon, Sun,
-  MoreHorizontal, Trash2, Upload,
+  MoreHorizontal, Trash2, Upload, Pencil,
 } from 'lucide-react';
 import { api, Project } from '@/lib/api';
 import { useAppStore } from '@/store';
@@ -26,6 +26,12 @@ export function PlatformSidebar() {
   const [delBusy, setDelBusy] = useState(false);
   const [projMoreId, setProjMoreId] = useState<string | null>(null);
   const [grpMoreOpen, setGrpMoreOpen] = useState(false);
+  // 编辑项目弹窗
+  const [editProj, setEditProj] = useState<Project | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editForm, setEditForm] = useState<{ name: string; genre: string; style: string; target_words: string; chapter_words: string }>({
+    name: '', genre: '', style: '', target_words: '500000', chapter_words: '3000',
+  });
   // 全局新建弹窗：新工作任务 / 新对话 → 选择归属项目
   const [createKind, setCreateKind] = useState<null | 'task' | 'dialog'>(null);
   const [createProj, setCreateProj] = useState<string>('');
@@ -239,7 +245,28 @@ export function PlatformSidebar() {
                   style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
                 >
                   <button
-                    onClick={(e) => { e.stopPropagation(); setProjMoreId(null); setConfirmDel(p); }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const p = projMoreId ? projects.find((x) => x.project_id === projMoreId) : null;
+                      setProjMoreId(null);
+                      if (p) {
+                        setEditForm({
+                          name: p.book_name || p.name || '',
+                          genre: p.genre || '',
+                          style: p.style || '',
+                          target_words: String(p.target_words ?? 500000),
+                          chapter_words: String(p.chapter_words ?? 3000),
+                        });
+                        setEditProj(p);
+                      }
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[var(--muted)] transition-colors"
+                    style={{ color: 'var(--foreground)' }}
+                  >
+                    <Pencil size={13} /> 编辑项目
+                  </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setProjMoreId(null); setConfirmDel(projects.find((x) => x.project_id === projMoreId) || null); }}
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[var(--muted)] transition-colors"
                     style={{ color: '#E05D44' }}
                   >
@@ -392,6 +419,113 @@ export function PlatformSidebar() {
                 style={{ backgroundColor: 'var(--primary)' }}
               >
                 创建并进入
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 编辑项目 · 弹窗 */}
+      {editProj && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center"
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}
+          onClick={() => setEditProj(null)}
+        >
+          <div
+            className="w-96 rounded-xl shadow-lg border p-5"
+            style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>编辑项目</h3>
+            <div className="mt-3 space-y-3">
+              <div>
+                <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>书名</label>
+                <input
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 text-sm rounded-lg border focus:outline-none"
+                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
+                />
+              </div>
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>类型</label>
+                  <input
+                    value={editForm.genre}
+                    onChange={(e) => setEditForm((f) => ({ ...f, genre: e.target.value }))}
+                    placeholder="如：玄幻 / 都市 / 科幻"
+                    className="w-full px-2.5 py-1.5 text-sm rounded-lg border focus:outline-none"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>风格</label>
+                  <input
+                    value={editForm.style}
+                    onChange={(e) => setEditForm((f) => ({ ...f, style: e.target.value }))}
+                    placeholder="如：热血 / 轻松"
+                    className="w-full px-2.5 py-1.5 text-sm rounded-lg border focus:outline-none"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>目标字数</label>
+                  <input
+                    type="number"
+                    value={editForm.target_words}
+                    onChange={(e) => setEditForm((f) => ({ ...f, target_words: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-sm rounded-lg border focus:outline-none"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>每章字数</label>
+                  <input
+                    type="number"
+                    value={editForm.chapter_words}
+                    onChange={(e) => setEditForm((f) => ({ ...f, chapter_words: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-sm rounded-lg border focus:outline-none"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                onClick={() => setEditProj(null)}
+                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] transition-colors"
+                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              >
+                取消
+              </button>
+              <button
+                onClick={async () => {
+                  if (!editProj) return;
+                  setEditBusy(true);
+                  try {
+                    const updated = await api.updateProject(editProj.project_id, {
+                      name: editForm.name || undefined,
+                      genre: editForm.genre || undefined,
+                      style: editForm.style || undefined,
+                      target_words: editForm.target_words ? Number(editForm.target_words) : undefined,
+                      chapter_words: editForm.chapter_words ? Number(editForm.chapter_words) : undefined,
+                    });
+                    setProjects((list) => list.map((x) => (x.project_id === editProj.project_id ? { ...x, ...updated.project } : x)));
+                    setEditProj(null);
+                  } catch {
+                    alert('保存失败，请稍后重试');
+                  } finally {
+                    setEditBusy(false);
+                  }
+                }}
+                disabled={editBusy}
+                className="px-3 py-1.5 text-sm rounded-lg text-white disabled:opacity-50"
+                style={{ backgroundColor: 'var(--primary)' }}
+              >
+                {editBusy ? '保存中…' : '保存'}
               </button>
             </div>
           </div>

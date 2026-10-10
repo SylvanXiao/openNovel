@@ -507,6 +507,51 @@ async def delete_project(project_id: str, user: dict = Depends(require_auth)):
     else:
         raise HTTPException(status_code=500, detail="移入回收站失败")
 
+class ProjectUpdate(BaseModel):
+    """更新项目请求（编辑项目）"""
+    name: Optional[str] = None
+    genre: Optional[str] = None
+    style: Optional[str] = None
+    target_words: Optional[int] = None
+    chapter_words: Optional[int] = None
+
+@router.patch("/projects/{project_id}")
+async def update_project(project_id: str, body: ProjectUpdate, user: dict = Depends(require_auth)):
+    """编辑项目信息（书名 / 类型 / 风格 / 目标字数 / 每章字数）"""
+    project_id = _validate_project_id(project_id)
+    payload = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not payload:
+        raise HTTPException(status_code=400, detail="无可更新字段")
+    result = project_manager.update_project(project_id, **payload)
+    if not result:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return {"success": True, "project": result.to_dict()}
+
+class ProjectImport(BaseModel):
+    """导入项目请求：project 为完整 project.json 字段（name 必填）"""
+    project: Dict[str, Any]
+    idea: Optional[str] = None  # 创作构思（可选，写入 idea.txt）
+
+@router.post("/projects/import")
+async def import_project(body: ProjectImport, user: dict = Depends(require_auth)):
+    """导入项目（JSON）：以外部 project.json 字段新建项目并关联当前用户"""
+    try:
+        if not body.project.get("name"):
+            raise HTTPException(status_code=400, detail="导入项目缺少 name 字段")
+        result = project_manager.import_project(body.project)
+        project_dir = os.path.join(project_manager.projects_root, result.project_id)
+        # 写入创作构思（若提供）
+        if body.idea:
+            with open(os.path.join(project_dir, "idea.txt"), "w", encoding="utf-8") as f:
+                f.write(body.idea)
+        # 关联到当前用户（多用户隔离）
+        add_project_to_user(user["id"], result.project_id)
+        return {"success": True, "project": result.to_dict(), "message": f"项目《{result.name}》导入成功"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/projects/{project_id}/restore")
 async def restore_project(project_id: str, user: dict = Depends(require_auth)):
     """从回收站恢复项目"""

@@ -3538,7 +3538,8 @@ export default function WorkspacePage() {
       <PlatformSidebar />
       <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
-      {activeWorkTab !== 'workbench' && (
+      {/* 章节目录：仅小说内容 Tab 显示（对齐原型：其他 Tab 不出现目录栏） */}
+      {activeWorkTab === 'content' && (
       <ChapterCatalog 
         current={externalChapterRequest}
         onOpenChapter={(volume, chapter, title) => {

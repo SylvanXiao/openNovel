@@ -65,6 +65,20 @@ cd web && npm install && npm run dev
 
 访问 http://localhost:3000 开始使用。
 
+### 一键启动（本机模式，无需 Docker）
+
+Windows 下双击 **`start.bat`** 即可启动（开发模式：后端 8003 + 前端 3001，自动安装缺失依赖、健康检查后打开浏览器）：
+
+```bat
+start.bat           # 开发模式（uvicorn + next dev，端口 3001）
+start.bat -prod     # 生产模式（uvicorn + next build + next start，端口 3001）
+start.bat -stop     # 停止 8003 / 3001 上的服务
+```
+
+- 日志：后端 `data\logs\backend.log`，前端 dev `web\web-dev.log` / 生产 `web\web-server.log`
+- 已检测到端口占用则跳过启动对应服务；`-prod` 首次会先 `next build`（耗时数分钟）
+- 数据自动持久化于 `data\`（SQLite），并有每日 03:00 自动备份（保留 10 份）
+
 
 ## API端点
 

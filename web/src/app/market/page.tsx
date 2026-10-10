@@ -408,6 +408,12 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
         </div>
         );
       })()}
+      <footer style={{ marginTop: 40, paddingTop: 16, borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, fontSize: 12, color: 'var(--muted-foreground)' }}>
+        <span>OpenNovel · 平台内作品版权归作者所有</span>
+        <a href="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>用户协议</a>
+        <a href="/privacy" style={{ color: 'inherit', textDecoration: 'none' }}>隐私政策</a>
+        <a href="/guidelines" style={{ color: 'inherit', textDecoration: 'none' }}>内容规范</a>
+      </footer>
     </main>
   );
 }

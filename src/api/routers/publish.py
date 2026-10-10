@@ -251,6 +251,10 @@ async def publish_book(payload: BookCreate, user: dict = Depends(require_auth)):
     """作品上架（先本平台）：状态 审核中 → 已上架（演示直接上架）。
     v1.55：作品归属创建者，author 默认取登录用户名。"""
     import uuid
+    from src.core.content_review import review_book
+    ok, hits = review_book(payload.title, payload.intro, payload.tags)
+    if not ok:
+        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     bid = f"bk-{uuid.uuid4().hex[:4]}"
     author = payload.author if payload.author and payload.author != "匿名作者" else user.get("username", "匿名作者")
     b = BookOut(id=bid, project_id=payload.project_id, title=payload.title,
@@ -284,6 +288,10 @@ async def relist(book_id: str, user: dict = Depends(require_auth)):
     if not b:
         raise HTTPException(404, "作品不存在")
     _ensure_owner(b, user)
+    from src.core.content_review import review_book
+    ok, hits = review_book(b.get("title", ""), b.get("intro", ""), b.get("tags"))
+    if not ok:
+        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     b["status"] = BookStatus.LIVE.value
     platform_store.put(NS_BOOKS, book_id, b)
     return b
@@ -323,12 +331,14 @@ async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(
 class ChapterPublishRequest(BaseModel):
     title: str = ""
     word_count: int = 0
+    content: Optional[str] = None  # 章节正文（可选，用于发布时内容审核；不传则读项目文件）
 
 
 @router.post("/publish/chapters/{book_id}/{vol}/{ch}/publish")
 async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPublishRequest,
                           user: dict = Depends(require_auth)):
-    """章节首次发布：把项目章节注册进作品章节列表（已存在则提示走重发）。"""
+    """章节首次发布：把项目章节注册进作品章节列表（已存在则提示走重发）。
+    发布前对标题 + 正文做内容审核（正文优先取 payload.content，缺省读项目章节文件）。"""
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
@@ -336,6 +346,21 @@ async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPubli
     for c in b.get("chapters", []):
         if c["vol"] == vol and c["ch"] == ch:
             raise HTTPException(400, "章节已发布，请使用重发")
+    # ---- 内容审核：标题 + 正文 ----
+    from src.core.content_review import review_chapter
+    body = payload.content
+    if body is None and b.get("project_id"):
+        import os
+        project_dir = os.path.join(project_manager.projects_root, b["project_id"])
+        for cand in (os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch:03d}章.md"),
+                     os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch}章.md")):
+            if os.path.exists(cand):
+                with open(cand, "r", encoding="utf-8") as f:
+                    body = f.read()
+                break
+    ok, hits = review_chapter(payload.title, body or "")
+    if not ok:
+        raise HTTPException(422, f"章节未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     b.setdefault("chapters", []).append({
         "book_id": book_id, "vol": vol, "ch": ch,
         "title": payload.title or f"第 {ch} 章",
@@ -357,11 +382,18 @@ class BookUpdate(BaseModel):
 
 @router.put("/publish/books/{book_id}")
 async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(require_auth)):
-    """编辑作品信息（标题 / 简介 / 标签 / 分类）。"""
+    """编辑作品信息（标题 / 简介 / 标签 / 分类）。修改后重新审核。"""
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
     _ensure_owner(b, user)
+    from src.core.content_review import review_book
+    new_title = payload.title if payload.title is not None else b.get("title", "")
+    new_intro = payload.intro if payload.intro is not None else b.get("intro", "")
+    new_tags = payload.tags if payload.tags is not None else b.get("tags", [])
+    ok, hits = review_book(new_title, new_intro, new_tags)
+    if not ok:
+        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     if payload.title is not None:
         b["title"] = payload.title
     if payload.intro is not None:
@@ -497,6 +529,10 @@ async def add_review(book_id: str, payload: ReviewCreate, user: dict = Depends(r
         raise HTTPException(404, "作品不存在")
     b = platform_store.get(NS_BOOKS, book_id)
     uid = user.get("id")
+    from src.core.content_review import review_review
+    ok, hits = review_review(payload.content)
+    if not ok:
+        raise HTTPException(422, f"评论未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     revs = _reviews().get(book_id, [])
     revs.append({"user": uid, "content": payload.content, "rating": payload.rating,
                  "at": datetime.utcnow().isoformat()})

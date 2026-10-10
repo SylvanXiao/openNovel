@@ -238,8 +238,19 @@ export default function SettingsPage() {
 
         {/* 关于 */}
         <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, background: 'var(--card)' }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Shield size={15} color="#6366f1" /> 关于</h2>
-          <p style={{ fontSize: 13, color: '#666', margin: 0 }}>OpenNovel AI 小说创作平台 · v1.24（前端结构化改造批四）· 数据存于本地与本平台账号。</p>
+          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Shield size={15} color="#6366f1" /> 关于与法律</h2>
+          <p style={{ fontSize: 13, color: '#666', margin: '0 0 12' }}>OpenNovel AI 小说创作平台 · 数据存于本地与本平台账号。</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {([
+              { label: '用户协议', href: '/terms' },
+              { label: '隐私政策', href: '/privacy' },
+              { label: '内容规范 · 版权声明', href: '/guidelines' },
+            ]).map((l) => (
+              <button key={l.href} onClick={() => { location.href = l.href; }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--foreground)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+                {l.label} <ArrowRight size={12} />
+              </button>
+            ))}
+          </div>
         </section>
       </main>
     </div>

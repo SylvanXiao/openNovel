@@ -561,9 +561,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   };
 
-  // 刷新后恢复上次选中的章节
+  // 刷新后恢复上次选中的章节（v1.54fix：一次性守卫 + 稳定回调，防止 effect 反复重跑导致页面闪烁）
+  const restoredRef = useRef<Record<string, boolean>>({});
   useEffect(() => {
     if (!projectId || chapters.length === 0) return;
+    if (restoredRef.current[projectId]) return;
+    restoredRef.current[projectId] = true;
     try {
       const raw = localStorage.getItem(`opennovel-selected-${projectId}`);
       if (!raw) return;

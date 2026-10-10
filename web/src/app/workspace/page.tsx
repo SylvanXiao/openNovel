@@ -40,7 +40,7 @@ const CHAPTER_CHAT_ABILITIES = [
 ];
 import { MediaStudio } from '@/components/MediaStudio/MediaStudio';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { api, Project } from '@/lib/api';
@@ -176,6 +176,10 @@ export default function WorkspacePage() {
   const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
   // v1.54：目录高亮跟随实际编辑章节（编辑区/目录点击都会更新）
   const [editingChapter, setEditingChapter] = useState<{ volume: number; chapter: number } | null>(null);
+  // v1.54fix：回调保持稳定引用，避免引起 NewWorkspaceLayout「恢复上次章节」effect 无限循环
+  const handleChapterSelect = useCallback((volume: number, chapter: number) => {
+    setEditingChapter({ volume, chapter });
+  }, []);
   // 状态栏数据：总字数 / 当前模型
   const totalWords = chaptersList.reduce((s, c) => s + (Number(c.word_count) || 0), 0);
   // 项目概览（对齐原型工作台信息行：卷数 · 章数 · 累计字数 · 进度 · 状态）
@@ -3678,7 +3682,7 @@ export default function WorkspacePage() {
               projectName={currentProject.name}
               chapters={chaptersList as unknown as WorkspaceChapter[]}
               externalRequest={externalChapterRequest}
-              onChapterSelect={(volume, chapter) => setEditingChapter({ volume, chapter })}
+              onChapterSelect={handleChapterSelect}
               onChaptersChanged={() => loadChaptersList(currentProject.project_id)}
               onChapterChat={async (chapterId, message) => {
                 addMessage({

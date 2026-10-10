@@ -620,6 +620,7 @@ class ApiClient {
   async executeIntent(data: {
     project_id?: string;
     intent: Record<string, unknown>;
+    confirmed?: boolean;  // v1.62：确认卡片同意后二次执行（跳过确认层）
   }): Promise<{
     success: boolean;
     action: string;
@@ -627,16 +628,28 @@ class ApiClient {
     result_text: string;
     chapter_ref?: string;
     task_id?: string;
+    book_id?: string;
     detail?: string;
     error?: string;
     policy?: 'auto' | 'confirm' | 'block';
+    level?: 'auto' | 'balanced' | 'confirm';
     capability?: string;
     preview?: string;
+    requires_confirmation?: boolean;
   }> {
     return this.request('/intent/execute', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  // v1.62：对话自动调用三档（A 完全自动 / B 敏感才确认（默认）/ C 全部确认）
+  async getAgentPolicy(): Promise<{ success: boolean; policy: 'auto' | 'balanced' | 'confirm'; label?: string }> {
+    return this.request('/agent/policy', { method: 'GET' });
+  }
+
+  async saveAgentPolicy(policy: 'auto' | 'balanced' | 'confirm'): Promise<{ success: boolean; policy: string }> {
+    return this.request('/agent/policy', { method: 'PUT', body: JSON.stringify({ policy }) });
   }
 
   // ============== 章节标题修复 ==============

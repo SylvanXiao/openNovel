@@ -81,3 +81,39 @@ async def refresh(authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=401, detail="无效或已过期的认证信息")
     user = get_user_by_token(new_token)
     return {"success": True, "token": new_token, "user": user.model_dump() if user else None}
+
+
+# ── v1.62 对话自动调用三档策略（A 完全自动 / B 敏感才确认（默认）/ C 全部确认）──
+class PolicyUpdate(BaseModel):
+    policy: str  # auto | balanced | confirm
+
+_VALID_POLICY = {"auto", "balanced", "confirm"}
+
+
+@router.get("/agent/policy")
+async def get_agent_policy(user: dict = Depends(require_auth)):
+    """读取当前用户「对话自动调用」档位。"""
+    uid = user.get("id")
+    from src.core import user_store
+    users = user_store.load_users()
+    u = users.get(uid, {})
+    pol = u.get("agent_policy", "balanced")
+    if pol not in _VALID_POLICY:
+        pol = "balanced"
+    return {"success": True, "policy": pol,
+            "label": {"auto": "A · 完全自动", "balanced": "B · 敏感才确认（默认）", "confirm": "C · 全部确认"}[pol]}
+
+
+@router.put("/agent/policy")
+async def set_agent_policy(payload: PolicyUpdate, user: dict = Depends(require_auth)):
+    """保存用户「对话自动调用」档位（A/B/C）。"""
+    if payload.policy not in _VALID_POLICY:
+        raise HTTPException(400, "档位必须是 auto / balanced / confirm")
+    from src.core import user_store
+    users = user_store.load_users()
+    uid = user.get("id")
+    if uid not in users:
+        raise HTTPException(404, "用户不存在")
+    users[uid]["agent_policy"] = payload.policy
+    user_store.save_users(users)
+    return {"success": True, "policy": payload.policy}

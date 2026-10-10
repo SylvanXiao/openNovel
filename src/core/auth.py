@@ -55,10 +55,13 @@ class User:
     email: Optional[str] = None
     created_at: str = ""
     role: str = "user"  # user 或 admin
+    agent_policy: str = "balanced"  # 对话自动调用三档：auto / balanced（默认）/ confirm
     
     def __post_init__(self):
         if not self.created_at:
             self.created_at = datetime.now().isoformat()
+        if self.agent_policy not in ("auto", "balanced", "confirm"):
+            self.agent_policy = "balanced"
     
     def model_dump(self) -> Dict[str, Any]:
         return {
@@ -66,7 +69,8 @@ class User:
             "username": self.username,
             "email": self.email,
             "created_at": self.created_at,
-            "role": self.role
+            "role": self.role,
+            "agent_policy": self.agent_policy,
         }
     
     def is_admin(self) -> bool:

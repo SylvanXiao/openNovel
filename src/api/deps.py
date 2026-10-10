@@ -92,10 +92,24 @@ async def require_auth(request: Request) -> dict:
     if not user:
         raise HTTPException(status_code=401, detail="无效的认证信息")
     if hasattr(user, 'model_dump'):
-        return user.model_dump()
+        d = user.model_dump()
+        _attach_policy(d)
+        return d
     if isinstance(user, dict):
+        _attach_policy(user)
         return user
     return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
+
+
+def _attach_policy(d: dict) -> None:
+    """附加用户「对话自动调用」档位（默认 balanced），供意图执行三档链路使用。"""
+    try:
+        from src.core import user_store
+        u = user_store.load_users().get(d.get("id"))
+        pol = (u or {}).get("agent_policy", "balanced")
+        d["agent_policy"] = pol if pol in ("auto", "balanced", "confirm") else "balanced"
+    except Exception:  # noqa: BLE001
+        d["agent_policy"] = "balanced"
 
 
 # 进度跟踪 / 设定一致性管理器缓存（从 main.py 收敛）

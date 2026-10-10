@@ -55,7 +55,8 @@ export default function DialogsPage() {
   const [plusMenu, setPlusMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [ctxScope, setCtxScope] = useState<'project' | 'all'>('project');
-  const [execMode, setExecMode] = useState<'auto' | 'confirm'>('confirm');
+  const [policyLevel, setPolicyLevel] = useState<'auto' | 'balanced' | 'confirm'>('balanced');
+  const [pendingConfirm, setPendingConfirm] = useState<any>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   // v1.42.5：本地电脑资料作为独立 context 注入（不再拼进消息文本）
   const [attach, setAttach] = useState<{ name: string; text: string } | null>(null);
@@ -369,18 +370,24 @@ export default function DialogsPage() {
     }
   };
 
-  const confirmExecute = async () => {
+  const confirmExecute = async (withConfirm = false) => {
     if (!intent) return;
     setIntentBusy(true);
     setIntentResult(null);
     setError(null);
     try {
-      const r = await api.executeIntent({ project_id: projectId, intent: intent });
+      const r = await api.executeIntent({ project_id: projectId, intent, confirmed: withConfirm });
+      // v1.62：后端按用户档位返回需确认预览 → 挂起确认卡片（同意后带 confirmed 重调）
+      if (r?.requires_confirmation && !withConfirm) {
+        setPendingConfirm(r);
+        return;
+      }
+      setPendingConfirm(null);
       setIntentResult(r);
       setError(null);
       // v1.47：意图执行结果并入对话流——只读动作自动执行后在对话中直接可见（参考 AI 编码工具）
       if (r?.success) {
-        const modeTag = r.policy === 'auto' ? '（只读 · 已自动执行）' : r.policy === 'confirm' ? '（已确认执行）' : '';
+        const modeTag = r.policy === 'auto' ? '（已自动执行）' : r.policy === 'confirm' ? '（已确认执行）' : '';
         setMessages((m) => [...m, { role: 'assistant', content: `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}` }]);
       } else {
         setMessages((m) => [...m, { role: 'assistant', content: `⚠️ 意图「${intent.intent}」未完成：${r.result_text || '请查看上方详情或重试'}` }]);
@@ -393,13 +400,38 @@ export default function DialogsPage() {
     }
   };
 
-  // v1.42.5：自动执行模式——只读动作（无需前端确认）到达后自动执行；写入 / 外部副作用仍需逐次确认
+  // v1.62：确认卡片「同意执行」→ 带 confirmed 二次调用（后端放行）
+  const approvePending = async () => {
+    if (!pendingConfirm) return;
+    setPendingConfirm(null);
+    await confirmExecute(true);
+  };
+
+  // v1.62：对话自动调用三档——加载用户档位（默认 B）；切换时持久化到后端 + localStorage
   useEffect(() => {
-    if (intent && execMode === 'auto' && !intent.need_frontend_action && !intentBusy && !intentResult) {
+    api.getAgentPolicy().then((r: any) => {
+      if (r?.policy) setPolicyLevel(r.policy);
+    }).catch(() => {
+      const local = localStorage.getItem('agent_policy') as 'auto' | 'balanced' | 'confirm' | null;
+      if (local && ['auto', 'balanced', 'confirm'].includes(local)) setPolicyLevel(local);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const cyclePolicy = async () => {
+    const next: 'auto' | 'balanced' | 'confirm' = policyLevel === 'auto' ? 'balanced' : policyLevel === 'balanced' ? 'confirm' : 'auto';
+    setPolicyLevel(next);
+    localStorage.setItem('agent_policy', next);
+    try { await api.saveAgentPolicy(next); } catch { /* 离线时仅本地生效 */ }
+  };
+
+  // v1.42.5：A 档（完全自动）下只读动作自动执行；B / C 档由后端按档位决定确认与否
+  useEffect(() => {
+    if (intent && policyLevel === 'auto' && !intent.need_frontend_action && !intentBusy && !intentResult) {
       confirmExecute();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intent, execMode]);
+  }, [intent, policyLevel]);
 
   // v1.42.5：定时任务执行结果推送到对话流（左侧「定时任务产出」区块）
   const loadFeed = async () => {
@@ -537,14 +569,31 @@ export default function DialogsPage() {
                     )}
                     <p style={{ margin: 0, color: '#555' }}>{intent.reply}</p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-                      <button onClick={confirmExecute} disabled={intentBusy}
+                      <button onClick={() => confirmExecute(false)} disabled={intentBusy}
                         style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: intent.need_frontend_action ? '#7c3aed' : '#059669', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
-                        {intentBusy ? '执行中…' : intent.need_frontend_action ? '确认执行' : execMode === 'auto' ? '自动执行（只读）' : '执行（只读）'}
+                        {intentBusy ? '执行中…' : intent.need_frontend_action ? '执行（按当前档位）' : '执行'}
                       </button>
                       <span style={{ fontSize: 12, color: '#6b7280' }}>
-                        {execMode === 'auto' && !intent.need_frontend_action ? '只读动作已自动执行；' : ''}写入 / 外部副作用需确认
+                        {policyLevel === 'auto' && !intent.need_frontend_action ? 'A 档：只读动作已自动执行；' : policyLevel === 'confirm' ? 'C 档：全部动作需确认；' : ''}写入 / 外部副作用按档位确认
                       </span>
                     </div>
+                    {pendingConfirm && (
+                      <div style={{ marginTop: 8, background: '#fff', border: '1px solid #f59e0b', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
+                        <p style={{ margin: 0 }}><b style={{ color: '#b45309' }}>⚠ 需确认后执行</b>
+                          {pendingConfirm.capability && <span style={{ color: '#0f766e', fontSize: 12, marginLeft: 8 }}>能力：{pendingConfirm.capability}</span>}
+                        </p>
+                        <p style={{ margin: 0 }}>{pendingConfirm.result_text}</p>
+                        {pendingConfirm.preview && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>{pendingConfirm.preview}</p>}
+                        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                          <button onClick={approvePending} disabled={intentBusy} style={{ padding: '6px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
+                            {intentBusy ? '执行中…' : '同意执行'}
+                          </button>
+                          <button onClick={() => setPendingConfirm(null)} style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#fff', color: '#6b7280', cursor: 'pointer', fontSize: 12.5 }}>
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {intentResult && (
                       <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
                         <p style={{ margin: 0 }}><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
@@ -659,9 +708,10 @@ export default function DialogsPage() {
                   style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Library size={13} /> OpenNovel · {ctxScope === 'project' ? '当前项目' : '全平台'}
                 </button>
-                <button onClick={() => setExecMode(execMode === 'confirm' ? 'auto' : 'confirm')} title="执行模式：只读能力自动执行；写入 / 外部副作用需确认"
-                  style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: execMode === 'confirm' ? '#eef2ff' : '#fff', color: execMode === 'confirm' ? '#3730a3' : '#6b7280', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <ShieldCheck size={13} /> {execMode === 'confirm' ? '按需确认' : '自动执行'}
+                <button onClick={cyclePolicy} title="对话自动调用档位：A 完全自动 / B 敏感才确认（默认）/ C 全部确认"
+                  style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: policyLevel === 'balanced' ? '#eef2ff' : policyLevel === 'confirm' ? '#fef3c7' : '#ecfdf5',
+                    color: policyLevel === 'balanced' ? '#3730a3' : policyLevel === 'confirm' ? '#92400e' : '#065f46', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <ShieldCheck size={13} /> 自动调用：{policyLevel === 'auto' ? 'A 完全自动' : policyLevel === 'balanced' ? 'B 敏感确认' : 'C 全部确认'}
                 </button>
                 <div style={{ position: 'relative' }}>
                   <button onClick={() => setMoreMenu(!moreMenu)} title="更多选项"

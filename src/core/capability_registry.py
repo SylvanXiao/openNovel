@@ -48,13 +48,39 @@ CAPABILITY_REGISTRY: Dict[str, Dict[str, Any]] = {
                     "side_effect": "external_write", "target": "本平台书架 / 定时任务"},
 }
 
-# 确认边界策略：side_effect → 执行策略
+# 确认边界策略：side_effect → 执行策略（历史固定策略，保持兼容）
 CONFIRM_POLICY: Dict[str, str] = {
     "read": "auto",              # L0 自动执行
     "internal_write": "confirm", # L1 半自动确认
     "external_write": "confirm", # L2 必须逐次确认（带预览）
     "dangerous": "block",        # L3 拒绝
 }
+
+# 用户三档策略（A/B/C）：用户自选，默认 B（敏感才确认）
+#   auto     完全自动：所有能力直接执行，不打断
+#   balanced 敏感才确认（默认）：只读 / 内部写（有版本备份）自动；外部副作用 / 高风险确认
+#   confirm  全部确认：任何能力调用前都先展示预览并确认
+USER_POLICY_LEVELS: Dict[str, Dict[str, str]] = {
+    # side_effect -> 动作(auto / confirm)
+    "auto": {
+        "read": "auto", "internal_write": "auto",
+        "external_write": "auto", "dangerous": "auto",
+    },
+    "balanced": {
+        "read": "auto", "internal_write": "auto",
+        "external_write": "confirm", "dangerous": "confirm",
+    },
+    "confirm": {
+        "read": "confirm", "internal_write": "confirm",
+        "external_write": "confirm", "dangerous": "confirm",
+    },
+}
+
+
+def resolve_policy(side_effect: str, user_policy: str) -> str:
+    """按用户档位把能力 side_effect 解析为最终动作（auto=直接执行 / confirm=先确认）。"""
+    level = USER_POLICY_LEVELS.get(user_policy) or USER_POLICY_LEVELS["balanced"]
+    return level.get(side_effect, "confirm")
 
 
 def lookup_capability(action: str) -> Dict[str, Any]:
@@ -83,3 +109,17 @@ def policy_for(action: str) -> Dict[str, Any]:
                 "reason": "未注册能力，按外部副作用保守处理（需确认）"}
     return {"capability": cap, "policy": CONFIRM_POLICY.get(cap["side_effect"], "confirm"),
             "reason": f"{cap['kind']}·{cap['desc']}（{cap['side_effect']}）→ 策略 {CONFIRM_POLICY.get(cap['side_effect'], 'confirm')}"}
+
+
+def policy_for_user(action: str, user_policy: str) -> Dict[str, Any]:
+    """按用户档位（auto / balanced / confirm）解析能力最终动作，返回
+    {capability, action, level, reason}；action=auto 直接执行，action=confirm 需确认。
+    未注册能力按 external_write + 用户档位处理（balanced/confirm 需确认）。"""
+    cap = lookup_capability(action)
+    if cap is None:
+        eff = resolve_policy("external_write", user_policy)
+        return {"capability": None, "action": eff, "level": user_policy,
+                "reason": "未注册能力，按外部副作用保守处理"}
+    eff = resolve_policy(cap["side_effect"], user_policy)
+    return {"capability": cap, "action": eff, "level": user_policy,
+            "reason": f"{cap['kind']}·{cap['desc']}（{cap['side_effect']}）→ 档位 {user_policy} → {eff}"}

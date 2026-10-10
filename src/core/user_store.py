@@ -88,9 +88,10 @@ def init_db() -> None:
     with _lock:
         conn = _connect()
         conn.executescript(_SCHEMA)
-        # 结构升级：users 表 id 若为 INTEGER（历史遗留）→ 备份重建为 TEXT；再补 role 列
+        # 结构升级：users 表 id 若为 INTEGER（历史遗留）→ 备份重建为 TEXT；再补 role / agent_policy 列
         _ensure_users_schema(conn)
         _ensure_column(conn, "users", "role", "TEXT NOT NULL DEFAULT 'user'")
+        _ensure_column(conn, "users", "agent_policy", "TEXT NOT NULL DEFAULT 'balanced'")
         conn.commit()
         _migrate_from_json(conn)
 
@@ -159,11 +160,12 @@ def load_users() -> dict:
     """返回 {user_id: 字段dict}"""
     with _lock:
         conn = _connect()
-        cur = conn.execute("SELECT id, username, password_hash, email, created_at, role FROM users")
+        cur = conn.execute("SELECT id, username, password_hash, email, created_at, role, agent_policy FROM users")
         return {
             row[0]: {
                 "id": row[0], "username": row[1], "password_hash": row[2],
                 "email": row[3], "created_at": row[4], "role": row[5],
+                "agent_policy": row[6] or "balanced",
             }
             for row in cur.fetchall()
         }
@@ -176,13 +178,13 @@ def save_users(users: dict) -> None:
         cur = conn.cursor()
         for uid, u in users.items():
             cur.execute(
-                "INSERT INTO users (id, username, password_hash, email, created_at, role) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
+                "INSERT INTO users (id, username, password_hash, email, created_at, role, agent_policy) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET username=excluded.username, "
                 "password_hash=excluded.password_hash, email=excluded.email, "
-                "created_at=excluded.created_at, role=excluded.role",
+                "created_at=excluded.created_at, role=excluded.role, agent_policy=excluded.agent_policy",
                 (uid, u.get("username", ""), u.get("password_hash", ""), u.get("email"),
-                 u.get("created_at", ""), u.get("role", "user")),
+                 u.get("created_at", ""), u.get("role", "user"), u.get("agent_policy", "balanced")),
             )
         conn.commit()
 

@@ -1349,17 +1349,42 @@ def _persist_setting(pid: str, kind: str, content: str, append: bool = False) ->
 class IntentExecuteRequest(BaseModel):
     project_id: Optional[str] = None
     intent: Dict[str, Any]   # recognize_intent 返回的 intent/action/params/reply
+    confirmed: bool = False  # 二次确认执行（确认卡片同意后携带）
+
+
+def _confirm_guard(action: str, params: Dict[str, Any], user_policy: str, confirmed: bool,
+                   cap_name: str, side_effect: str, desc: str, target: str) -> Optional[Dict[str, Any]]:
+    """三档确认守卫：档位 auto 或已确认 → 返回 None（放行执行）；否则返回需确认响应。"""
+    from src.core.capability_registry import resolve_policy
+    eff = resolve_policy(side_effect, user_policy)
+    if eff == "auto" or confirmed:
+        return None
+    level_label = {"auto": "A · 完全自动", "balanced": "B · 敏感才确认（默认）", "confirm": "C · 全部确认"}.get(user_policy, user_policy)
+    return {
+        "success": True, "action": action, "capability": cap_name,
+        "policy": "confirm", "requires_confirmation": True, "level": user_policy,
+        "result_text": f"该操作将调用「{cap_name}」（{desc}），当前档位为 {level_label}，需你确认后执行",
+        "preview": f"操作：{desc}｜目标：{target}｜影响：{'对外可见 / 写入外部系统' if side_effect in ('external_write', 'dangerous') else '写入平台内部（可回滚）'}",
+        "skill_used": _SKILL_BY_ACTION.get(action),
+    }
+
+
+def _user_policy(user: dict) -> str:
+    pol = (user or {}).get("agent_policy", "balanced")
+    return pol if pol in ("auto", "balanced", "confirm") else "balanced"
 
 
 @router.post("/intent/execute")
 async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(require_auth)):
     """
-    意图执行：半自动确认后调用（v1.38）。
+    意图执行：半自动确认后调用（v1.38；v1.62 支持用户三档 A/B/C）。
     - 按 action 自动匹配已安装技能（skill_used）
+    - 用户档位（agent_policy）：auto 完全自动 / balanced 敏感才确认（默认）/ confirm 全部确认
     - write：模型生成章节正文 → 整章写入（新章创建 / 已有章覆写 + 版本备份）
     - modify/revise：按 instruction 修订目标章节 → 覆写 + 版本备份
     - review：生成审校意见（不落盘，供用户采纳）
     - outline/worldview/character：创建创作任务（tasks store）
+    - 能力注册表（插件 / MCP）：按档位 auto 执行真实动作（查询 / 统计 / 发布）或 confirm 返回预览
     - 其余：回执 reply（chat 等）
     """
     intent = request.intent or {}
@@ -1367,12 +1392,18 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
     params = intent.get("params", {}) or {}
     reply = intent.get("reply", "")
     pid = request.project_id
+    confirmed = request.confirmed
+    u_policy = _user_policy(user)
     skill_used = _SKILL_BY_ACTION.get(action)
     volume = int(params.get("volume") or 1)
     chapter = int(params.get("chapter") or 1)
 
     try:
         if action in ("write", "modify", "revise"):
+            g = _confirm_guard(action, params, u_policy, confirmed, "叙事引擎技能", "internal_write",
+                               "规划→编排→写作→审计→修订", "项目章节（版本备份可回滚）")
+            if g:
+                return g
             if not pid:
                 return {"success": False, "action": action, "result_text": "执行写入需指定项目（project_id）", "skill_used": skill_used}
             meta = _project_meta(pid)
@@ -1414,6 +1445,10 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
 
         if action == "batch_write":
             # 批量写作：按 start_chapter + count 顺序生成 N 章（v1.46），每章与前文衔接并注入设定库
+            g = _confirm_guard(action, params, u_policy, confirmed, "叙事引擎技能", "internal_write",
+                               "规划→编排→写作→审计→修订", "项目章节（版本备份可回滚）")
+            if g:
+                return g
             if not pid:
                 return {"success": False, "action": action, "result_text": "执行批量写作需指定项目（project_id）", "skill_used": skill_used}
             meta = _project_meta(pid)
@@ -1457,6 +1492,11 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             }
 
         if action == "review":
+            # 审校只读生成意见，B 档自动执行；C 档需确认
+            g = _confirm_guard(action, params, u_policy, confirmed, "叙事引擎技能", "read",
+                               "审校意见生成（只读）", "项目章节（不落盘）")
+            if g:
+                return g
             if not pid:
                 return {"success": False, "action": action, "result_text": "审校需指定项目", "skill_used": skill_used}
             ch_path = _project_chapter_path(pid, volume, chapter)
@@ -1473,6 +1513,10 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             }
 
         if action in ("outline", "worldview", "character"):
+            g = _confirm_guard(action, params, u_policy, confirmed, "书籍规划与润色技能", "internal_write",
+                               "大纲模板 / 世界观构建 / 角色设计", "项目设定库（可回滚）")
+            if g:
+                return g
             if not pid:
                 return {"success": False, "action": action, "result_text": "创建工作流需指定项目", "skill_used": skill_used}
             import uuid
@@ -1510,37 +1554,87 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 "task_id": tid,
             }
 
-        # chat / check / 其他：先查能力注册表（插件 / MCP，v1.40 确认边界）
-        from src.core.capability_registry import policy_for
-        pol = policy_for(action)
+        # chat / check / 其他：先查能力注册表（插件 / MCP，按用户三档 v1.62）
+        from src.core.capability_registry import policy_for_user
+        pol = policy_for_user(action, u_policy)
         cap = pol.get("capability")
         if cap is not None:
-            policy = pol["policy"]
-            name, side = cap["name"], cap["side_effect"]
-            if policy == "auto":
-                # L0 只读能力：自动执行（不要求确认）
+            name, side, kind = cap["name"], cap["side_effect"], cap["kind"]
+            eff = pol["action"]
+            if eff == "confirm" and not confirmed:
+                # 档位要求确认（B 档外部副作用 / C 档全部），返回预览，前端确认后带 confirmed 重调
                 return {
                     "success": True, "action": action, "skill_used": skill_used,
-                    "capability": name, "policy": "auto", "requires_confirmation": False,
-                    "result_text": f"已自动调用能力「{name}」（{cap['kind']} · 只读）：{cap['desc']}",
-                    "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：仅读取，不产生写入",
+                    "capability": name, "policy": "confirm", "requires_confirmation": True, "level": u_policy,
+                    "result_text": f"该操作将调用能力「{name}」（{kind}），当前档位为 {pol['level']}，需你确认后执行",
+                    "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}（{'对外可见 / 写入外部系统' if side in ('external_write', 'dangerous') else '只读 / 内部写入'}）",
                 }
-            if policy == "block":
-                # L3 高风险能力：默认拒绝
+            # 档位 auto（A 档全部 / B 档只读）或已确认：真实执行能力动作子集
+            if action == "query_setting" and pid:
+                root = os.path.join(project_manager.projects_root, pid, "设定库")
+                parts = []
+                for fn in ("世界观.md", "角色.md", "大纲.md"):
+                    p = os.path.join(root, fn)
+                    if os.path.exists(p):
+                        try:
+                            parts.append(f"【{fn}】\n" + open(p, "r", encoding="utf-8").read()[:600])
+                        except Exception:  # noqa: BLE001
+                            continue
                 return {
-                    "success": False, "action": action, "skill_used": skill_used,
-                    "capability": name, "policy": "block", "requires_confirmation": True,
-                    "result_text": f"已拒绝调用「{name}」：高风险操作（{cap['desc']}），默认不允许执行",
-                    "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}，需强确认或联系管理员",
+                    "success": True, "action": action, "skill_used": skill_used,
+                    "capability": name, "policy": "auto", "requires_confirmation": False, "level": u_policy,
+                    "result_text": f"已自动调用「{name}」：返回项目设定 {len(parts)} 份",
+                    "detail": "\n\n".join(parts) or "（项目设定库为空）",
                 }
-            # L2 外部副作用（或未知能力保守处理）：必须逐次确认，返回预览
+            if action == "chapter_stats" and pid:
+                root = os.path.join(project_manager.projects_root, pid, "章节")
+                chapters, total = 0, 0
+                if os.path.isdir(root):
+                    for vol in sorted(os.listdir(root)):
+                        vdir = os.path.join(root, vol)
+                        if os.path.isdir(vdir):
+                            for fn in os.listdir(vdir):
+                                if fn.endswith(".md"):
+                                    chapters += 1
+                                    try:
+                                        total += len(open(os.path.join(vdir, fn), "r", encoding="utf-8").read())
+                                    except Exception:  # noqa: BLE001
+                                        continue
+                return {
+                    "success": True, "action": action, "skill_used": skill_used,
+                    "capability": name, "policy": "auto", "requires_confirmation": False, "level": u_policy,
+                    "result_text": f"已自动调用「{name}」：共 {chapters} 章 / 约 {total} 字",
+                    "detail": f"章节数 {chapters} · 总字数 {total}",
+                }
+            if action == "publish":
+                # 平台发布助手：真实上架到本平台（A 档自动执行；B/C 档确认后执行）
+                try:
+                    from src.api.routers.publish import publish_book as _pb
+                    from src.api.routers.publish import BookCreate as _BC
+                    meta = _project_meta(pid) if pid else {"name": ""}
+                    book = await _pb(_BC(
+                        project_id=pid, title=params.get("title") or meta.get("name") or "未命名作品",
+                        intro=params.get("intro") or "（对话意图发布）", genre=params.get("genre") or "综合",
+                        tags=params.get("tags") or [], cover="", author=user.get("username", ""),
+                    ), user)
+                    return {
+                        "success": True, "action": action, "skill_used": skill_used,
+                        "capability": name, "policy": "auto", "requires_confirmation": False, "level": u_policy,
+                        "result_text": f"已发布《{book.title}》到本平台书架",
+                        "book_id": book.id,
+                    }
+                except HTTPException as e:
+                    return {"success": False, "action": action, "skill_used": skill_used,
+                            "capability": name, "policy": "auto", "level": u_policy,
+                            "result_text": f"发布被拦截：{e.detail}"}
+            # 其余示例能力（灵感宝库 / 定时发布编排等）：自动档回执，不产生副作用
             return {
                 "success": True, "action": action, "skill_used": skill_used,
-                "capability": name, "policy": "confirm", "requires_confirmation": True,
-                "result_text": f"该操作将调用能力「{name}」（{cap['kind']}）并产生外部影响，需你确认后执行",
-                "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}（对外可见 / 写入外部系统）",
+                "capability": name, "policy": "auto", "requires_confirmation": False, "level": u_policy,
+                "result_text": f"已自动调用能力「{name}」（{kind} · {side}）：{cap['desc']}",
+                "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}",
             }
         # 未注册的纯回执（chat 等）
-        return {"success": True, "action": action, "skill_used": skill_used, "result_text": reply or "已理解，无需额外动作"}
+        return {"success": True, "action": action, "skill_used": skill_used, "result_text": reply or "已理解，无需额外动作", "level": u_policy}
     except Exception as e:
         return {"success": False, "action": action, "result_text": f"执行失败：{str(e)}", "skill_used": skill_used}

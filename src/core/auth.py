@@ -5,6 +5,7 @@ OpenNovel 用户认证模块
 """
 import os
 import json
+import re
 import hashlib
 import secrets
 import threading
@@ -83,6 +84,50 @@ class UserLogin(BaseModel):
     """用户登录请求"""
     username: str
     password: str
+
+
+# 商用加固（v1.55）：注册规则 + 登录失败限流
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\u4e00-\u9fa5]{3,20}$")
+LOGIN_MAX_FAILS = 5          # 连续失败上限
+LOGIN_WINDOW_SEC = 15 * 60   # 窗口（秒）
+_login_failures: Dict[str, list] = {}   # username -> [失败时间戳]
+_login_lock = threading.Lock()
+
+
+def validate_register_input(username: str, password: str, email: Optional[str] = None) -> Optional[str]:
+    """返回错误信息；通过返回 None。"""
+    if not USERNAME_RE.match(username or ""):
+        return "用户名需为 3-20 位字母、数字、下划线或中文"
+    if len(password or "") < 8:
+        return "密码至少 8 位"
+    if not (any(c.isalpha() for c in password) and any(c.isdigit() for c in password)):
+        return "密码需同时包含字母和数字"
+    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        return "邮箱格式不正确"
+    return None
+
+
+def _check_login_ratelimit(username: str) -> Optional[str]:
+    """登录限流：窗口内失败 >= LOGIN_MAX_FAILS 则拒绝。"""
+    import time as _time
+    now = _time.time()
+    with _login_lock:
+        fails = [t for t in _login_failures.get(username, []) if now - t < LOGIN_WINDOW_SEC]
+        if len(fails) >= LOGIN_MAX_FAILS:
+            return f"失败次数过多，请 {LOGIN_WINDOW_SEC // 60} 分钟后再试"
+        _login_failures[username] = fails
+    return None
+
+
+def _record_login_failure(username: str) -> None:
+    import time as _time
+    with _login_lock:
+        _login_failures.setdefault(username, []).append(_time.time())
+
+
+def _clear_login_failures(username: str) -> None:
+    with _login_lock:
+        _login_failures.pop(username, None)
 
 
 def _hash_password(password: str) -> str:
@@ -169,7 +214,10 @@ def _issue_token(user_id: str) -> str:
 
 
 def register_user(username: str, password: str, email: Optional[str] = None) -> Dict[str, Any]:
-    """注册用户"""
+    """注册用户（v1.55：入口参数校验）"""
+    err = validate_register_input(username, password, email)
+    if err:
+        return {"success": False, "error": err}
     users = _get_users()
     
     # 检查用户名是否已存在
@@ -201,7 +249,11 @@ def register_user(username: str, password: str, email: Optional[str] = None) -> 
 
 
 def login_user(username: str, password: str) -> Dict[str, Any]:
-    """用户登录"""
+    """用户登录（v1.55：登录失败限流）"""
+    # 限流检查（失败计数达到阈值后拒绝，成功登录清零）
+    rate_err = _check_login_ratelimit(username)
+    if rate_err:
+        return {"success": False, "error": rate_err}
     users = _get_users()
     
     # 查找用户
@@ -212,6 +264,7 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
             break
     
     if not user:
+        _record_login_failure(username)
         return {"success": False, "error": "用户名或密码错误"}
     
     # 验证密码 - 支持 bcrypt 和旧版 SHA-256（自动迁移）
@@ -236,8 +289,10 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
         password_valid = False
     
     if not password_valid:
+        _record_login_failure(username)
         return {"success": False, "error": "用户名或密码错误"}
     
+    _clear_login_failures(username)
     # 生成 token（带过期时间）
     token = _issue_token(user.id)
     
@@ -290,3 +345,12 @@ def get_user_projects(user_id: str) -> list:
     """获取用户的项目列表（SQLite）"""
     with _projects_lock:
         return user_store.get_user_projects(user_id)
+
+
+def refresh_token(old_token: str) -> Optional[str]:
+    """令牌续期（v1.55）：校验旧 token 仍有效后签发新 token（滚动续期），返回新 token。
+    旧 token 保留至自然过期（多端同时在线不被踢下线）。"""
+    user = get_user_by_token(old_token)
+    if not user:
+        return None
+    return _issue_token(user.id)

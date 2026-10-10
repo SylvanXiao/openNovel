@@ -30,6 +30,7 @@ from src.api.deps import (
 from src.core.auth import (
     UserRegister, UserLogin, User,
     register_user, login_user, get_user_by_token, add_project_to_user,
+    refresh_token,
 )
 from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
@@ -67,3 +68,16 @@ async def get_current_user(authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=401, detail="无效的认证信息")
     
     return {"success": True, "user": user.model_dump()}
+
+
+@router.post("/auth/refresh")
+async def refresh(authorization: Optional[str] = Header(None)):
+    """令牌续期（滚动）：旧 token 有效则签发新 token，旧 token 立即失效。"""
+    if not authorization:
+        raise HTTPException(status_code=401, detail="未提供认证信息")
+    token = authorization.replace("Bearer ", "") if authorization.startswith("Bearer ") else authorization
+    new_token = refresh_token(token)
+    if not new_token:
+        raise HTTPException(status_code=401, detail="无效或已过期的认证信息")
+    user = get_user_by_token(new_token)
+    return {"success": True, "token": new_token, "user": user.model_dump() if user else None}

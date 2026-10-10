@@ -1,0 +1,30 @@
+INFO:     127.0.0.1:58970 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:58972 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:58973 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:58975 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:58976 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:58977 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50792 - "GET /notifications HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50629 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50630 - "POST /auth/refresh HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50631 - "GET /auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50632 - "GET /auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50633 - "POST /auth/register HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:50634 - "POST /auth/register HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:50635 - "POST /auth/register HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:50636 - "POST /auth/register HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50637 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50638 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50639 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50640 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50641 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50642 - "POST /auth/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50643 - "POST /publish/books HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50644 - "PUT /publish/books/bk-a906 HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:50645 - "PUT /publish/books/bk-a906 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50646 - "GET /market/books HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51869 - "GET /notifications HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64479 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64482 - "GET /notifications HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64483 - "GET /tasks HTTP/1.1" 405 Method Not Allowed
+INFO:     127.0.0.1:53514 - "GET /notifications HTTP/1.1" 200 OK

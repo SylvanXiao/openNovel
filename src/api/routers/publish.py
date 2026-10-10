@@ -66,6 +66,7 @@ class BookOut(BaseModel):
     intro: str
     cover: Optional[str] = None
     status: BookStatus
+    owner_id: Optional[str] = None    # v1.55：作品归属（作者侧操作校验用）
     stats: Dict[str, Any] = {}     # followers / stars / rating / readers
     updated_at: datetime
     created_at: Optional[datetime] = None   # 入库时间（收藏列表「收藏于」展示）
@@ -111,6 +112,15 @@ def _demo_id() -> str:
 def _merge_uids(existing, pool):
     """现有（真实操作）∪ 预置池，去重保序。"""
     return list(dict.fromkeys((existing or []) + pool))
+
+
+def _ensure_owner(book: dict, user: dict) -> None:
+    """v1.55 商用安全：作者侧操作归属校验。
+    - 书有 owner_id 且非当前用户 → 403（管理员放行）
+    - 旧数据无 owner_id → 放行（兼容，种子数据在 _seed 中补齐 owner_id）"""
+    owner = book.get("owner_id")
+    if owner and user.get("id") != owner and user.get("role") != "admin":
+        raise HTTPException(403, "无权操作他人作品")
 
 
 def _seed():
@@ -169,6 +179,9 @@ def _seed():
                           for i, t in enumerate(["第一根骨", "无名坟", "更夫", "灯下客"], 1)]),
     ]
     readers = ["u-demo", "u-r1", "u-r2", "u-r3", "u-r4", "u-r5"]
+    demo_owner = _demo_id()
+    for b in books:
+        b.owner_id = demo_owner  # v1.55：种子作品归属 demo（演示期间可操作；新建作品归属创建者）
     for b in books:
         old = platform_store.get(NS_BOOKS, b.id)
         if b.id == "bk-xiao" and old:
@@ -235,12 +248,14 @@ _seed()
 
 @router.post("/publish/books")
 async def publish_book(payload: BookCreate, user: dict = Depends(require_auth)):
-    """作品上架（先本平台）：状态 审核中 → 已上架（演示直接上架）。"""
+    """作品上架（先本平台）：状态 审核中 → 已上架（演示直接上架）。
+    v1.55：作品归属创建者，author 默认取登录用户名。"""
     import uuid
     bid = f"bk-{uuid.uuid4().hex[:4]}"
+    author = payload.author if payload.author and payload.author != "匿名作者" else user.get("username", "匿名作者")
     b = BookOut(id=bid, project_id=payload.project_id, title=payload.title,
-                author=payload.author, genre=payload.genre, tags=payload.tags, intro=payload.intro,
-                cover=payload.cover, status=BookStatus.LIVE,
+                author=author, genre=payload.genre, tags=payload.tags, intro=payload.intro,
+                cover=payload.cover, status=BookStatus.LIVE, owner_id=user.get("id"),
                 stats={"followers": 0, "stars": 0, "rating": 0, "readers": 0},
                 updated_at=datetime.utcnow(), chapters=[])
     platform_store.put(NS_BOOKS, bid, b.model_dump(mode="json"))
@@ -256,6 +271,7 @@ async def take_down(book_id: str, user: dict = Depends(require_auth)):
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
+    _ensure_owner(b, user)
     b["status"] = BookStatus.DOWN.value
     platform_store.put(NS_BOOKS, book_id, b)
     return b
@@ -267,6 +283,7 @@ async def relist(book_id: str, user: dict = Depends(require_auth)):
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
+    _ensure_owner(b, user)
     b["status"] = BookStatus.LIVE.value
     platform_store.put(NS_BOOKS, book_id, b)
     return b
@@ -278,6 +295,7 @@ async def withdraw_chapter(book_id: str, vol: int, ch: int, user: dict = Depends
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
+    _ensure_owner(b, user)
     for c in b.get("chapters", []):
         if c["vol"] == vol and c["ch"] == ch:
             c["status"] = ChapterStatus.WITHDRAWN.value
@@ -292,6 +310,7 @@ async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
+    _ensure_owner(b, user)
     for c in b.get("chapters", []):
         if c["vol"] == vol and c["ch"] == ch:
             c["status"] = ChapterStatus.LIVE.value
@@ -313,6 +332,7 @@ async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPubli
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
+    _ensure_owner(b, user)
     for c in b.get("chapters", []):
         if c["vol"] == vol and c["ch"] == ch:
             raise HTTPException(400, "章节已发布，请使用重发")
@@ -341,6 +361,7 @@ async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(re
     b = platform_store.get(NS_BOOKS, book_id)
     if not b:
         raise HTTPException(404, "作品不存在")
+    _ensure_owner(b, user)
     if payload.title is not None:
         b["title"] = payload.title
     if payload.intro is not None:

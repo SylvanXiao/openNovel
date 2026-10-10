@@ -22,6 +22,8 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('发现');
   const [q, setQ] = useState('');
   const [list, setList] = useState<Book[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,15 +59,33 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
     setLoading(true); setError(null);
     try {
       const view = tab === '发现' ? undefined : (tab === '追更' ? 'follow' : 'star');
-      setList(await api.discoverBooks(view as any, q || undefined));
+      const data = await api.discoverBooks(view as any, q || undefined, page);
+      setList(data.items || []);
+      setTotal(data.total || 0);
     } catch (e: any) {
       setError(e.message || '加载失败（请确认后端 8003 已启动并已登录）');
     } finally {
       setLoading(false);
     }
-  }, [tab, q]);
+  }, [tab, q, page]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadMore = useCallback(async () => {
+    if (loading || list.length >= total) return;
+    setLoading(true);
+    try {
+      const view = tab === '发现' ? undefined : (tab === '追更' ? 'follow' : 'star');
+      const data = await api.discoverBooks(view as any, q || undefined, page + 1);
+      setList(prev => [...prev, ...(data.items || [])]);
+      setTotal(data.total || 0);
+      setPage(p => p + 1);
+    } catch (e: any) {
+      setError(e.message || '加载更多失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [loading, list.length, total, tab, q, page]);
 
   const openDetail = async (id: string) => {
     try {
@@ -253,6 +273,13 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
                 </div>
                 );
               })}
+            </div>
+          )}
+          {!loading && list.length > 0 && list.length < total && (
+            <div style={{ textAlign: 'center', padding: '18px 0 6px' }}>
+              <button onClick={loadMore} style={{ padding: '8px 20px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--foreground)', cursor: 'pointer', fontSize: 13 }}>
+                加载更多（已显示 {list.length} / {total}）
+              </button>
             </div>
           )}
           {!loading && list.length === 0 && (

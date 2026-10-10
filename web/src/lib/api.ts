@@ -1476,10 +1476,12 @@ class ApiClient {
     });
   }
 
-  async discoverBooks(view?: 'follow' | 'star', q?: string): Promise<any[]> {
+  async discoverBooks(view?: 'follow' | 'star', q?: string, page = 1, pageSize = 20): Promise<{ items: any[]; total: number; page: number; page_size: number }> {
     const params = new URLSearchParams();
     if (view) params.set('view', view);
     if (q) params.set('q', q);
+    params.set('page', String(page));
+    params.set('page_size', String(pageSize));
     return this.request(`/market/books?${params.toString()}`);
   }
 

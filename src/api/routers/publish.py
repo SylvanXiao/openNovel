@@ -378,8 +378,10 @@ async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(re
 # ── 市场侧 ──
 @router.get("/market/books")
 async def discover(view: Optional[str] = None, q: Optional[str] = None,
+                   page: int = 1, page_size: int = 20,
                    user: dict = Depends(require_auth)):
     """发现 / 追更 / 收藏 三视图；默认仅返回已上架作品。
+    v1.55：分页（page/page_size，默认每页 20，返回 total 供前端加载更多）。
     v1.43：stats 实时聚合；追更视图带最新章节与更新时间并按更新倒序（有更新的在前）；
     收藏视图附 created_at（收藏列表展示「收藏于」）。"""
     items = [b for b in _books().values() if b.get("status") == BookStatus.LIVE.value]
@@ -396,6 +398,10 @@ async def discover(view: Optional[str] = None, q: Optional[str] = None,
         items.sort(key=lambda b: (b.get("created_at") or b.get("updated_at") or "").__str__(), reverse=True)
     if q:
         items = [b for b in items if q.lower() in (b["title"] + b["author"] + " ".join(b.get("tags", []))).lower()]
+    total = len(items)
+    page = max(1, page)
+    page_size = max(1, min(100, page_size))
+    items = items[(page - 1) * page_size: page * page_size]
     out = []
     for b in items:
         last = _latest_live(b)
@@ -405,7 +411,7 @@ async def discover(view: Optional[str] = None, q: Optional[str] = None,
         item["last_ch_title"] = (last.get("title") or "") if last else ""
         item["last_update"] = (last.get("published_at") or "") if last else ""
         out.append(item)
-    return out
+    return {"items": out, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/market/books/{book_id}")

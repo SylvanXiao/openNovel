@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
@@ -139,7 +139,35 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     isLoading: contentLoading,
     loadChapterContent,
     saveChapterContent,
+    setChapterContent,
   } = useChapterContext({ projectId });
+
+  // v1.54：正文可编辑 + 停顿 2s 自动保存（对齐原型 nbfoot 保存状态栏）
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleEditorChange = useCallback((val: string) => {
+    setChapterContent(val);
+    setEditorDirty(true);
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(async () => {
+      if (!selectedChapter) return;
+      const ok = await saveChapterContent(selectedChapter.volume, selectedChapter.chapter, val);
+      if (ok) { setEditorDirty(false); setLastSavedAt(Date.now()); }
+    }, 2000);
+  }, [selectedChapter, saveChapterContent, setChapterContent]);
+
+  // 章节切换 / 卸载时取消未完成的自动保存
+  useEffect(() => () => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+  }, []);
+
+  const fmtClock = (ts: number) => {
+    const d = new Date(ts);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
 
   const handleChapterClick = useCallback((chapter: WorkspaceChapter) => {
     setSelectedChapter(chapter);
@@ -795,10 +823,27 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="flex items-center justify-center h-full">
               <div className="animate-spin w-6 h-6 border-2 border-[var(--primary)] border-t-transparent rounded-full" />
             </div>
-          ) : chapterContent ? (
-            <div className="prose max-w-3xl mx-auto px-10 py-12 my-5 paper-card shadow-md rounded-lg">
-              <div className="whitespace-pre-wrap text-[15px] leading-[2.05]">
-                {chapterContent}
+          ) : selectedChapter ? (
+            <div className="flex flex-col max-w-3xl mx-auto w-full px-10 py-6 h-full">
+              <textarea
+                value={chapterContent}
+                onChange={(e) => handleEditorChange(e.target.value)}
+                spellCheck={false}
+                placeholder="在这里直接编辑章节正文…"
+                className="w-full flex-1 resize-none outline-none rounded-lg paper-card shadow-md text-[15px] leading-[2.05] p-6"
+                style={{ backgroundColor: "var(--card)", color: "var(--foreground)", border: "1px solid var(--border)" }}
+              />
+              <div className="mt-2.5 flex items-center gap-2 text-xs pb-4" style={{ color: "var(--muted-foreground)" }}>
+                <span
+                  className="px-1.5 py-0.5 rounded text-[11px]"
+                  style={editorDirty
+                    ? { backgroundColor: "#fef3c7", color: "#b45309" }
+                    : { backgroundColor: "color-mix(in srgb, #059669 10%, transparent)", color: "#059669" }}
+                >
+                  {editorDirty ? "未保存" : "已保存"}
+                </span>
+                <span>输入停顿 2s 自动保存{lastSavedAt ? ` · 最近保存 ${fmtClock(lastSavedAt)}` : ""}</span>
+                <span className="ml-auto">本章修改可被章节对话引用</span>
               </div>
             </div>
           ) : (

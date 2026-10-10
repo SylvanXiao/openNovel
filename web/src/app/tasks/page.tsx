@@ -172,7 +172,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
         )}
         <button onClick={() => setShowNew(!showNew)} disabled={!projectId}
           style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: projectId ? 'var(--primary)' : 'color-mix(in srgb, var(--primary) 45%, var(--card))', color: 'var(--primary-foreground)', cursor: projectId ? 'pointer' : 'not-allowed', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          <Plus size={14} /> 新建任务
+          　＋ 新建任务
         </button>
       </div>
 

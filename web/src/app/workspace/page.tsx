@@ -25,7 +25,7 @@ import { ModelSettings } from '@/components/layout/ModelSettings';
 // 页内 Tab：任务 / 发布 / 定时任务（内嵌模式复用同一套侧栏与顶部，不整页跳转）
 import TasksPage from '@/app/tasks/page';
 import SchedulesPage from '@/app/schedules/page';
-import MarketPage from '@/app/market/page';
+import PublishTab from '@/components/workspace/PublishTab';
 
 // 能力面板默认启用项（场景 B：小说内容 tab · 章节内对话 · 编辑审校组）
 // 编辑审校组：单章调整/润色/查重/统计/设定检索/灵感检索 默认开启；
@@ -3661,7 +3661,12 @@ export default function WorkspacePage() {
             ) : activeWorkTab === 'tasks' ? (
               <TasksPage embeddedProjectId={currentProject.project_id} />
             ) : activeWorkTab === 'publish' ? (
-              <MarketPage embedded />
+              <PublishTab
+                projectId={currentProject.project_id}
+                projectName={currentProject.name}
+                projectGenre={currentProject.genre}
+                projectStyle={currentProject.style}
+              />
             ) : activeWorkTab === 'schedules' ? (
               <SchedulesPage embedded embeddedProjectId={currentProject.project_id} />
             ) : (

@@ -9,6 +9,14 @@ import {
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
 
+function fmtSaved(ts: number | string): string {
+  const ms = typeof ts === "number" ? (ts > 1e12 ? ts : ts * 1000) : new Date(ts).getTime();
+  if (Number.isNaN(ms)) return "";
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 interface Props {
   projectId: string;
   projectName: string;
@@ -262,7 +270,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
             <h2 className="text-sm font-semibold serif" style={{ color: "var(--foreground)" }}>继续创作</h2>
             <span className="ml-2 px-1.5 py-0.5 text-[11px] rounded" style={{ backgroundColor: "color-mix(in srgb, var(--primary) 12%, transparent)", color: "var(--primary)" }}>
-              {lastChapter ? `第 ${lastChapter.volume} 卷 · 第 ${lastChapter.chapter} 章` : "未开始"}
+              {lastChapter ? (lastChapter.word_count ? "初稿中" : "待写") : "未开始"}
             </span>
             {lastChapter && <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>记忆上次编辑 · {lastChapter.title}</span>}
           </div>
@@ -270,7 +278,10 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             {lastChapter ? (
               <>
                 <p className="text-sm" style={{ color: "var(--foreground)" }}>
-                  <b>上次写到：</b>{lastChapter.title}（{lastChapter.word_count?.toLocaleString() || 0} 字）
+                  <b>上次写到：</b>第 {lastChapter.chapter} 章 {lastChapter.title}（{lastChapter.word_count?.toLocaleString() || 0} 字）
+                </p>
+                <p className="mt-1 text-xs" style={{ color: "var(--muted-foreground)" }}>
+                  初稿 {lastChapter.word_count?.toLocaleString() || 0} 字{lastChapter.modified_at ? ` · 最近保存 ${fmtSaved(lastChapter.modified_at)}` : ""} · 本章修改可被章节对话引用
                 </p>
                 <div className="mt-3 flex gap-2 flex-wrap">
                   <button onClick={() => onContinue(lastChapter)} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90 inline-flex items-center gap-1"

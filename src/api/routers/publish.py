@@ -301,6 +301,59 @@ async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(
     raise HTTPException(404, "章节不存在")
 
 
+class ChapterPublishRequest(BaseModel):
+    title: str = ""
+    word_count: int = 0
+
+
+@router.post("/publish/chapters/{book_id}/{vol}/{ch}/publish")
+async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPublishRequest,
+                          user: dict = Depends(require_auth)):
+    """章节首次发布：把项目章节注册进作品章节列表（已存在则提示走重发）。"""
+    b = platform_store.get(NS_BOOKS, book_id)
+    if not b:
+        raise HTTPException(404, "作品不存在")
+    for c in b.get("chapters", []):
+        if c["vol"] == vol and c["ch"] == ch:
+            raise HTTPException(400, "章节已发布，请使用重发")
+    b.setdefault("chapters", []).append({
+        "book_id": book_id, "vol": vol, "ch": ch,
+        "title": payload.title or f"第 {ch} 章",
+        "status": ChapterStatus.LIVE.value,
+        "published_at": datetime.utcnow().isoformat(),
+        "word_count": payload.word_count,
+    })
+    b["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS_BOOKS, book_id, b)
+    return b
+
+
+class BookUpdate(BaseModel):
+    title: Optional[str] = None
+    intro: Optional[str] = None
+    tags: Optional[List[str]] = None
+    genre: Optional[str] = None
+
+
+@router.put("/publish/books/{book_id}")
+async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(require_auth)):
+    """编辑作品信息（标题 / 简介 / 标签 / 分类）。"""
+    b = platform_store.get(NS_BOOKS, book_id)
+    if not b:
+        raise HTTPException(404, "作品不存在")
+    if payload.title is not None:
+        b["title"] = payload.title
+    if payload.intro is not None:
+        b["intro"] = payload.intro
+    if payload.tags is not None:
+        b["tags"] = payload.tags
+    if payload.genre is not None:
+        b["genre"] = payload.genre
+    b["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS_BOOKS, book_id, b)
+    return b
+
+
 # ── 市场侧 ──
 @router.get("/market/books")
 async def discover(view: Optional[str] = None, q: Optional[str] = None,

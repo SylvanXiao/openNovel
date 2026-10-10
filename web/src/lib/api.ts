@@ -1454,12 +1454,26 @@ class ApiClient {
     return this.request(`/publish/books/${bookId}/relist`, { method: 'POST' });
   }
 
+  async updateBook(bookId: string, data: { title?: string; intro?: string; tags?: string[]; genre?: string }): Promise<any> {
+    return this.request(`/publish/books/${bookId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
   async withdrawChapter(bookId: string, vol: number, ch: number): Promise<any> {
     return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/withdraw`, { method: 'POST' });
   }
 
   async reissueChapter(bookId: string, vol: number, ch: number): Promise<any> {
     return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/reissue`, { method: 'POST' });
+  }
+
+  async publishChapter(bookId: string, vol: number, ch: number, data: { title?: string; word_count?: number }): Promise<any> {
+    return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/publish`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
   async discoverBooks(view?: 'follow' | 'star', q?: string): Promise<any[]> {

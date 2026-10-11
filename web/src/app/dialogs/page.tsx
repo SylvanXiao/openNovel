@@ -472,7 +472,10 @@ export default function DialogsPage() {
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>对话控制 · 章节会话</h1>
           <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>直接在对话中输入创作指令 → AI 流式回复并自动识别意图 · 伙伴 / 技能 / 插件 / MCP / 模型在对话框内操作</p>
         </div>
-        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4 }}>
+        <Link href="/dialogs-new" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
+          <Sparkles size={13} /> 新版对话
+        </Link>
+        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
           <History size={13} /> 项目版本
         </Link>
         <Link href="/workspace" style={{ fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>

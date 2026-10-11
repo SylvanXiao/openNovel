@@ -101,38 +101,40 @@
   --shadow-lg: 0 0 24px rgba(76, 201, 240, 0.12), 0 12px 32px -8px rgba(0, 0, 0, 0.5);
 }
 
-/* ---------- 基础元素 ---------- */
-html {
-  scroll-behavior: smooth;
-}
+/* ---------- 基础元素（放入 base 层，允许 Tailwind 工具类覆盖） ---------- */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
-  transition: background-color 0.25s ease, color 0.25s ease;
-}
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
 
-/* 标题：衬线，书卷气质 */
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-serif), "Songti SC", "SimSun", Georgia, serif;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--foreground);
-}
+  /* 标题：衬线，书卷气质 */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-serif), "Songti SC", "SimSun", Georgia, serif;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--foreground);
+  }
 
-/* 链接 */
-a {
-  color: var(--primary);
-  text-decoration: none;
-  transition: color 0.15s ease;
-}
-a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  /* 链接 */
+  a {
+    color: var(--primary);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 /* 按钮与表单焦点统一 */

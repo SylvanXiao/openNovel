@@ -28,6 +28,8 @@ class RegenInput(BaseModel):
 class DialogState(BaseModel):
     id: str
     project_id: str
+    title: Optional[str] = None
+    partner: Optional[str] = None         # 对话伙伴（原型：自由对话 / 主笔·青鸾 等，可选）
     chapter_ref: Optional[str] = None
     streaming: bool = False
     last_user_msg: Optional[str] = None
@@ -96,11 +98,13 @@ async def dialog_status(dialog_id: str, user: dict = Depends(require_auth)):
 async def open_dialog(project_id: str = Body(...),
                       chapter_ref: Optional[str] = Body(None),
                       title: Optional[str] = Body(None),
+                      partner: Optional[str] = Body(None),
                       user: dict = Depends(require_auth)):
     """新建会话（关联项目与章节；后续消息走 chapter-chat/stream）。"""
     import uuid
     dialog_id = f"d-{uuid.uuid4().hex[:8]}"
     d = DialogState(id=dialog_id, project_id=project_id, chapter_ref=chapter_ref,
+                    title=title, partner=partner,
                     updated_at=datetime.utcnow())
     platform_store.put(NS, dialog_id, d.model_dump(mode="json"))
     return d

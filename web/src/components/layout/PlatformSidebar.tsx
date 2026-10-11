@@ -32,9 +32,47 @@ export function PlatformSidebar() {
   const [editForm, setEditForm] = useState<{ name: string; genre: string; style: string; target_words: string; chapter_words: string }>({
     name: '', genre: '', style: '', target_words: '500000', chapter_words: '3000',
   });
-  // 全局新建弹窗：新工作任务 / 新对话 → 选择归属项目
+  // 全局新建弹窗：新工作任务（原型六要素表单）/ 新对话 → 选择归属项目
   const [createKind, setCreateKind] = useState<null | 'task' | 'dialog'>(null);
   const [createProj, setCreateProj] = useState<string>('');
+  // 新建任务完整表单（对齐原型 modal：项目/名称/阶段/指派/模式档/模型/素材/技能/定时）
+  const [taskForm, setTaskForm] = useState({
+    project_id: '', title: '', phase: '章节', assign_type: '伙伴' as '伙伴' | '小队',
+    assign_to: '青鸾', model: '自动调度', tier: '均衡',
+    asset: '', skill: '', sched: '', cron: '',
+  });
+  const [partnersMap, setPartnersMap] = useState<Record<string, any>>({});
+  const [squadsMap, setSquadsMap] = useState<Record<string, any>>({});
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
+  // 新建对话表单（对齐原型 dmodal：项目 / 主题 / 伙伴）
+  const [dialogForm, setDialogForm] = useState({ project_id: '', title: '', partner: '' });
+  const resetTaskForm = () =>
+    setTaskForm({ project_id: projects[0]?.project_id || '', title: '', phase: '章节', assign_type: '伙伴', assign_to: '青鸾', model: '自动调度', tier: '均衡', asset: '', skill: '', sched: '', cron: '' });
+  const openCreateDialog = () => {
+    setCreateErr(null);
+    setDialogForm((f) => ({ ...f, project_id: f.project_id || projects[0]?.project_id || '', partner: f.partner || '自由对话' }));
+    setCreateKind('dialog');
+  };
+  const doCreateDialog = async () => {
+    const pid = dialogForm.project_id || projects[0]?.project_id;
+    if (!pid) { setCreateErr('请选择所属项目'); return; }
+    setCreateBusy(true); setCreateErr(null);
+    try {
+      await api.openDialog({
+        project_id: pid,
+        title: dialogForm.title.trim() || undefined,
+        partner: dialogForm.partner || undefined,
+      });
+      setCreateKind(null);
+      setCreateErr(null);
+      router.push(`/dialogs?project=${encodeURIComponent(pid)}`);
+    } catch (e) {
+      setCreateErr((e as Error).message || '创建对话失败');
+    } finally {
+      setCreateBusy(false);
+    }
+  };
   // 底部账号设置群展开
   const [acctOpen, setAcctOpen] = useState(false);
   // 通知未读角标（后端实时拉取 + 30s 轮询 + 窗口聚焦刷新）
@@ -99,7 +137,63 @@ export function PlatformSidebar() {
       .listProjects()
       .then((r) => setProjects(r.projects || []))
       .catch(() => { /* 项目列表加载失败不阻塞 */ });
+    api.listPartners().then(setPartnersMap).catch(() => {});
+    api.listSquads().then(setSquadsMap).catch(() => {});
   }, []);
+
+  // 打开新建任务弹窗时初始化归属项目与指派对象
+  const openCreateTask = () => {
+    setCreateErr(null);
+    setTaskForm((f) => ({
+      ...f,
+      project_id: f.project_id || projects[0]?.project_id || '',
+      assign_to: f.assign_type === '伙伴' ? (Object.keys(partnersMap)[0] || '青鸾') : (Object.keys(squadsMap)[0] || '创作小队'),
+    }));
+    setCreateKind('task');
+  };
+
+  const doCreateTask = async () => {
+    if (!taskForm.title.trim()) { setCreateErr('请填写任务名称'); return; }
+    const pid = taskForm.project_id || projects[0]?.project_id;
+    if (!pid) { setCreateErr('请选择所属项目'); return; }
+    setCreateBusy(true); setCreateErr(null);
+    try {
+      const briefParts: string[] = [];
+      if (taskForm.asset) briefParts.push(`【挂素材】${taskForm.asset}`);
+      if (taskForm.skill) briefParts.push(`【技能】${taskForm.skill}`);
+      await api.createTask({
+        project_id: pid,
+        title: taskForm.title.trim(),
+        phase: taskForm.phase,
+        brief: briefParts.join('\n') || undefined,
+        assign_type: taskForm.assign_type,
+        assign_to: taskForm.assign_to,
+        model: taskForm.model,
+        tier: taskForm.tier,
+      });
+      // 设为定时：仅执行一次/每日/每周/自定义周期 → 创建关联定时任务
+      if (taskForm.sched) {
+        try {
+          await api.createSchedule({
+            project_id: pid,
+            title: taskForm.title.trim(),
+            freq: taskForm.sched as '每日' | '每周' | '仅执行一次' | '自定义周期',
+            cron: taskForm.sched === '自定义周期' && taskForm.cron ? taskForm.cron : undefined,
+            partner: taskForm.assign_type === '伙伴' ? taskForm.assign_to : '创作小队',
+            action: '执行任务',
+            phase: taskForm.phase,
+          });
+        } catch { /* 定时创建失败不阻塞任务本身 */ }
+      }
+      setCreateKind(null);
+      setCreateErr(null);
+      router.push(`/tasks?project=${encodeURIComponent(pid)}`);
+    } catch (e) {
+      setCreateErr((e as Error).message || '创建任务失败');
+    } finally {
+      setCreateBusy(false);
+    }
+  };
 
   const isActive = (key: string) => {
     if (key === 'tasks') return pathname.startsWith('/tasks');
@@ -151,11 +245,11 @@ export function PlatformSidebar() {
         {/* 创作工具 */}
         <p className="px-3 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>创作工具</p>
         <div className="space-y-0.5">
-          <button onClick={() => { setCreateKind('task'); setCreateProj(projects[0]?.project_id || ''); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
+          <button onClick={openCreateTask} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
             <PlusCircle size={16} style={{ color: 'var(--muted-foreground)' }} />
             <span>新工作任务</span>
           </button>
-          <button onClick={() => { setCreateKind('dialog'); setCreateProj(projects[0]?.project_id || ''); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
+          <button onClick={openCreateDialog} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
             <MessageSquare size={16} style={{ color: 'var(--muted-foreground)' }} />
             <span>新对话</span>
           </button>
@@ -364,7 +458,7 @@ export function PlatformSidebar() {
         )}
       </div>
 
-      {/* 全局新建弹窗：选择归属项目（PRD：新工作任务/新对话全局入口=弹窗选项目） */}
+      {/* 全局新建弹窗：新工作任务=六要素表单直接创建（对齐原型）；新对话=选择归属项目 */}
       {createKind && (
         <div
           onClick={() => setCreateKind(null)}
@@ -373,54 +467,241 @@ export function PlatformSidebar() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="rounded-xl shadow-2xl border p-5 w-[360px]"
-            style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+            className="rounded-xl shadow-2xl border p-5"
+            style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', width: createKind === 'task' ? 540 : 360, maxHeight: '88vh', overflow: 'auto' }}
           >
-            <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
-              {createKind === 'task' ? '新建工作任务' : '新建对话'}
-            </h3>
-            <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
-              选择归属项目：{createKind === 'task' ? '任务将挂在该项目下执行' : '对话将绑定该项目章节'}
-            </p>
-            <div className="max-h-64 overflow-y-auto space-y-1 mb-4">
-              {projects.map((p) => (
-                <button
-                  key={p.project_id}
-                  onClick={() => setCreateProj(p.project_id)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors"
-                  style={{
-                    color: 'var(--foreground)',
-                    background: createProj === p.project_id ? 'color-mix(in srgb, var(--primary) 14%, transparent)' : 'transparent',
-                    border: '1px solid', borderColor: createProj === p.project_id ? 'var(--primary)' : 'var(--border)',
-                  }}
-                >
-                  <BookOpen size={14} style={{ color: 'var(--muted-foreground)' }} />
-                  <span className="flex-1 text-left truncate">{p.book_name || p.name || '未命名项目'}</span>
-                  {createProj === p.project_id && <span style={{ color: 'var(--primary)', fontSize: 12 }}>✓</span>}
-                </button>
-              ))}
-              {projects.length === 0 && (
-                <button onClick={() => { setCreateKind(null); router.push('/projects'); }} className="w-full text-sm py-2 text-[var(--primary)]" style={{ color: 'var(--primary)' }}>
-                  + 还没有项目，去创建
-                </button>
-              )}
-            </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setCreateKind(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
-              <button
-                onClick={() => {
-                  const pid = createProj || projects[0]?.project_id;
-                  if (!pid) return;
-                  setCreateKind(null);
-                  router.push(createKind === 'task' ? `/tasks?project=${encodeURIComponent(pid)}` : `/dialogs?project=${encodeURIComponent(pid)}`);
-                }}
-                disabled={!projects.length}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
-                style={{ backgroundColor: 'var(--primary)' }}
-              >
-                创建并进入
-              </button>
-            </div>
+            {createKind === 'task' ? (
+              <>
+                <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>新建工作任务</h3>
+                <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
+                  指派给伙伴，选好模式档与素材 —— 模型由自动调度接管，可设为定时。
+                </p>
+                {createErr && (
+                  <div className="mb-3 px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: 'color-mix(in srgb, #dc2626 10%, transparent)', color: '#dc2626' }}>
+                    {createErr}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-3 mb-4 text-sm">
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>所属项目</label>
+                    <select
+                      value={taskForm.project_id || projects[0]?.project_id || ''}
+                      onChange={(e) => setTaskForm({ ...taskForm, project_id: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      {projects.map((p) => (
+                        <option key={p.project_id} value={p.project_id}>{p.book_name || p.name || '未命名项目'}{p.project_id === (projects[0]?.project_id) ? '（当前项目）' : ''}</option>
+                      ))}
+                      {projects.length === 0 && <option value="">暂无项目</option>}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>任务名称</label>
+                    <input
+                      value={taskForm.title}
+                      onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
+                      placeholder="如：第 6 章 · 初稿"
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>创作阶段</label>
+                    <select
+                      value={taskForm.phase}
+                      onChange={(e) => setTaskForm({ ...taskForm, phase: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      {['章节', '设定', '世界观', '大纲', '人物', '审校', '连载', '复盘'].map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>模型</label>
+                    <select
+                      value={taskForm.model}
+                      onChange={(e) => setTaskForm({ ...taskForm, model: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      {['自动调度', 'DeepSeek-V3', 'DeepSeek-R1', 'GPT-4o', 'Gemini-2.5 Flash', '腾讯云 DeepSeek'].map((m) => <option key={m}>{m}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>指派方式</label>
+                    <div className="flex gap-2">
+                      {(['伙伴', '小队'] as const).map((t) => (
+                        <button
+                          key={t}
+                          onClick={() => setTaskForm({ ...taskForm, assign_type: t, assign_to: t === '伙伴' ? (Object.keys(partnersMap)[0] || '青鸾') : (Object.keys(squadsMap)[0] || '创作小队') })}
+                          className="px-3 py-1.5 rounded-full text-xs transition-colors"
+                          style={{
+                            border: '1px solid', borderColor: taskForm.assign_type === t ? 'var(--primary)' : 'var(--border)',
+                            backgroundColor: taskForm.assign_type === t ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent',
+                            color: taskForm.assign_type === t ? 'var(--primary)' : 'var(--foreground)', fontWeight: taskForm.assign_type === t ? 600 : 400,
+                          }}
+                        >
+                          {t === '伙伴' ? '伙伴 · 单点指派' : '小队 · 整队协作'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>指派对象</label>
+                    <select
+                      value={taskForm.assign_to}
+                      onChange={(e) => setTaskForm({ ...taskForm, assign_to: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      {taskForm.assign_type === '伙伴'
+                        ? (Object.keys(partnersMap).length ? Object.keys(partnersMap).map((n) => {
+                            const p = partnersMap[n] || {};
+                            return <option key={n}>{n} · {p.role || '伙伴'}</option>;
+                          }) : ['青鸾', '墨渊', '拾光', '流萤', '夜枭', '白泽', '星尘'].map((n) => <option key={n}>{n}</option>))
+                        : (Object.keys(squadsMap).length ? Object.keys(squadsMap).map((n) => <option key={n}>{n}</option>) : <option>创作小队</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>模式档</label>
+                    <div className="flex gap-2">
+                      {(['快速', '均衡', '极致'] as const).map((t) => (
+                        <button
+                          key={t}
+                          onClick={() => setTaskForm({ ...taskForm, tier: t })}
+                          className="px-3 py-1.5 rounded-full text-xs transition-colors"
+                          style={{
+                            border: '1px solid', borderColor: taskForm.tier === t ? 'var(--primary)' : 'var(--border)',
+                            backgroundColor: taskForm.tier === t ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent',
+                            color: taskForm.tier === t ? 'var(--primary)' : 'var(--foreground)', fontWeight: taskForm.tier === t ? 600 : 400,
+                          }}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>挂素材（可选）</label>
+                    <input
+                      value={taskForm.asset}
+                      onChange={(e) => setTaskForm({ ...taskForm, asset: e.target.value })}
+                      placeholder="选择章节 / 资源 / 图片…"
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>技能（可选）</label>
+                    <select
+                      value={taskForm.skill}
+                      onChange={(e) => setTaskForm({ ...taskForm, skill: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      <option value="">不使用技能</option>
+                      {['黄金三章打磨', '爽点节奏', '伏笔管理', '文风仿写'].map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>设为定时</label>
+                    <select
+                      value={taskForm.sched}
+                      onChange={(e) => setTaskForm({ ...taskForm, sched: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      <option value="">不设定时</option>
+                      {['仅执行一次', '每日', '每周', '自定义周期'].map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                    {taskForm.sched === '自定义周期' && (
+                      <input
+                        value={taskForm.cron}
+                        onChange={(e) => setTaskForm({ ...taskForm, cron: e.target.value })}
+                        placeholder="cron 表达式，如 0 9 * * *"
+                        className="w-full mt-1.5 px-3 py-2 rounded-lg text-sm outline-none"
+                        style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setCreateKind(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                  <button
+                    onClick={doCreateTask}
+                    disabled={createBusy || !projects.length}
+                    className="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground)' }}
+                  >
+                    {createBusy ? '创建中…' : '创建并开始'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>新建对话</h3>
+                <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
+                  选择所属项目与对话主题 —— 对话上下文按项目聚合。
+                </p>
+                {createErr && (
+                  <div className="mb-3 px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: 'color-mix(in srgb, #dc2626 10%, transparent)', color: '#dc2626' }}>
+                    {createErr}
+                  </div>
+                )}
+                <div className="space-y-3 mb-4 text-sm">
+                  <div>
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>所属项目</label>
+                    <select
+                      value={dialogForm.project_id || projects[0]?.project_id || ''}
+                      onChange={(e) => setDialogForm({ ...dialogForm, project_id: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      {projects.map((p) => (
+                        <option key={p.project_id} value={p.project_id}>{p.book_name || p.name || '未命名项目'}{p.project_id === projects[0]?.project_id ? '（当前项目）' : ''}</option>
+                      ))}
+                      {projects.length === 0 && <option value="">暂无项目</option>}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>对话主题</label>
+                    <input
+                      value={dialogForm.title}
+                      onChange={(e) => setDialogForm({ ...dialogForm, title: e.target.value })}
+                      placeholder="如：第 6 章情节讨论"
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>对话伙伴（可选）</label>
+                    <select
+                      value={dialogForm.partner}
+                      onChange={(e) => setDialogForm({ ...dialogForm, partner: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
+                    >
+                      <option value="">自由对话（策划）</option>
+                      {Object.keys(partnersMap).length
+                        ? Object.keys(partnersMap).map((n) => { const p = partnersMap[n] || {}; return <option key={n}>{n} · {p.role || '伙伴'}</option>; })
+                        : ['青鸾', '墨渊', '拾光'].map((n) => <option key={n}>{n}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setCreateKind(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                  <button
+                    onClick={doCreateDialog}
+                    disabled={createBusy || !projects.length}
+                    className="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground)' }}
+                  >
+                    {createBusy ? '创建中…' : '创建对话'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

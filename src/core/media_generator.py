@@ -9,6 +9,7 @@ Agnes 媒体生成服务
 两者共用 AGNES_API_KEY（Authorization: Bearer），直连 https://apihub.agnes-ai.com/v1。
 """
 import os
+import logging
 from typing import Any, Dict, List, Optional
 
 
@@ -41,6 +42,12 @@ class MediaGenerator:
     ):
         self.api_key = api_key or os.environ.get("AGNES_API_KEY", "")
         raw_base = base_url or os.environ.get("AGNES_BASE_URL") or self.DEFAULT_BASE_URL
+        # 已知失效的旧网关域名 api.agnes.ai（2026-10 实测 DNS 无法解析，getaddrinfo failed）。
+        # 若环境变量/显式参数仍指向它，回退到可用默认网关 apihub.agnes-ai.com，保证封面 AI 出图可用。
+        if raw_base and "api.agnes.ai" in raw_base:
+            logging.getLogger(__name__).warning(
+                "AGNES_BASE_URL 指向失效网关 %s，已回退默认 %s", raw_base, self.DEFAULT_BASE_URL)
+            raw_base = self.DEFAULT_BASE_URL
         self.base_url = raw_base.rstrip("/")
         # 注入的 aiohttp session（用于测试 mock）；为 None 时每次调用自建
         self._session = session

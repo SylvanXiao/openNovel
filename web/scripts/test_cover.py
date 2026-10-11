@@ -19,7 +19,7 @@ def call(tok, method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(BASE + path, data=data, method=method,
                                headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok})
-    return json.loads(urllib.request.urlopen(r, timeout=120).read().decode())
+    return json.loads(urllib.request.urlopen(r, timeout=420).read().decode())
 
 tok = login()
 

@@ -804,11 +804,13 @@ def _set_project_cover(project_id: str, cover_ref: str) -> None:
         pass
 
 
-def _download_to_file(url: str, dest: str) -> bool:
-    """把远程图片 URL 下载到本地文件（封面 AI 生成结果落地）。"""
+async def _download_to_file(url: str, dest: str) -> bool:
+    """把远程图片 URL 下载到本地文件（封面 AI 生成结果落地）。
+    async 版：供 FastAPI async 路由直接 await，避免 sync 包装里
+    run_until_complete 在运行中事件循环上报错。"""
     import aiohttp
-    async def _dl():
-        timeout = aiohttp.ClientTimeout(total=60, sock_read=30)
+    try:
+        timeout = aiohttp.ClientTimeout(total=300, sock_read=180)
         async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
             async with s.get(url) as r:
                 if r.status != 200:
@@ -817,9 +819,6 @@ def _download_to_file(url: str, dest: str) -> bool:
                 with open(dest, "wb") as f:
                     f.write(data)
                 return True
-    try:
-        import asyncio
-        return asyncio.get_event_loop().run_until_complete(_dl())
     except Exception:  # noqa: BLE001
         return False
 
@@ -965,16 +964,22 @@ async def generate_cover(project_id: str, user: dict = Depends(require_auth)):
             prompt = (f"小说封面设计，竖版图书封面 3:4。书名主题：{name}；题材：{genre}；"
                       f"风格：{style or '大气'}。画面有强烈氛围与视觉冲击，构图适合放书名，"
                       f"无文字、无水印、无印章。")
-            img = await media_generator.generate_image(prompt, size="2K", ratio="3:4")
+            img = await media_generator.generate_image(prompt, size="1K", ratio="3:4")
             img_url = img.get("url")
-            if img_url and _download_to_file(img_url, dest):
+            logging.getLogger("src.api.routers.projects").info("cover/generate ai url=%s", img_url)
+            if img_url and await _download_to_file(img_url, dest):
                 source = "ai"
             else:
                 source = "ai_failed"
+                logging.getLogger("src.api.routers.projects").warning("cover/generate ai url empty or download failed")
                 if not _local_cover_fallback(project_dir, name, genre, style):
                     raise HTTPException(status_code=502, detail="封面生成失败（AI 无返回且本地兜底不可用）")
         except Exception as e:  # noqa: BLE001
             source = "ai_failed"
+            logging.getLogger("src.api.routers.projects").exception(
+                "cover/generate ai error: %s | base_url=%s | env_AGNES_BASE_URL=%r", e,
+                getattr(media_generator, "base_url", "?"),
+                os.environ.get("AGNES_BASE_URL"))
             if not _local_cover_fallback(project_dir, name, genre, style):
                 raise HTTPException(status_code=502, detail=f"封面生成失败：{str(e)[:120]}")
     else:

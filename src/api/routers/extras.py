@@ -140,6 +140,7 @@ class ChapterChatRequest(BaseModel):
     scope: Optional[str] = None  # v1.42.5：知识范围 project（当前项目，默认）| all（全平台）
     model: Optional[str] = None  # 显式指定模型；缺省用角色绑定模型
     abilities: Optional[List[str]] = None  # v1.42.4：本条消息启用的能力（skill:/plugin:/mcp: 前缀 + 能力名），注入提示词
+    partner: Optional[str] = None  # v1.56：对话召唤的伙伴（平台级伙伴库，运行时注入人设）
 
 @router.post("/projects/{project_id}/chapter-chat")
 async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
@@ -195,7 +196,7 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
     setting_ctx = _load_project_setting_context(project_id)
     merged_context = "\n\n".join(x for x in (setting_ctx, request.context or "") if x.strip())
     # 构建对话提示
-    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope)
+    chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope, request.partner)
 
     try:
         if request.model:
@@ -278,8 +279,12 @@ def _resolve_abilities(abilities: Optional[List[str]] = None) -> list:
             if not it.get("enabled"):
                 continue
             perm = it.get("permissions") or {}
-            # side_effect 按能力声明权限范围推断：外部副作用→L2（逐次确认）；写入→L1（确认）；只读→L0（自动）
-            se = "L2_external" if (perm.get("external") or "").strip() else ("L1_write" if (perm.get("write") or "").strip() else "L0_read")
+            # side_effect 按能力声明权限范围推断（默认说明文案视为未声明 → 只读自动）
+            ext_txt = (perm.get("external") or "").strip()
+            wr_txt = (perm.get("write") or "").strip()
+            has_external = bool(ext_txt) and ("无网络" not in ext_txt) and ("本地运行" not in ext_txt) and ("无外部" not in ext_txt)
+            has_write = bool(wr_txt) and ("仅任务产物" not in wr_txt) and ("二次确认" not in wr_txt) and ("无" not in wr_txt)
+            se = "L2_external" if has_external else ("L1_write" if has_write else "L0_read")
             resolved.append({
                 "name": it.get("name", name),
                 "kind": it.get("type", "mcp"),
@@ -369,10 +374,17 @@ def _inject_summary(project_id: str) -> str:
 
 
 def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optional[List[str]] = None,
-                               context: Optional[str] = None, scope: Optional[str] = None) -> str:
+                               context: Optional[str] = None, scope: Optional[str] = None,
+                               partner: Optional[str] = None) -> str:
     """构建章节对话提示（流式/非流式接口共用）。
-    v1.42.5：context 为用户附加资料（本地电脑上传），独立于消息注入；scope 标注知识范围（当前项目 / 全平台）。"""
-    prompt = f"""## 章节内容
+    v1.42.5：context 为用户附加资料（本地电脑上传），独立于消息注入；scope 标注知识范围（当前项目 / 全平台）。
+    v1.56：partner 为对话召唤的伙伴（平台级伙伴库），注入伙伴人设并以该伙伴身份回答。"""
+    persona = _partner_persona(partner)
+    if persona:
+        prompt = f"""## 当前伙伴
+{persona}
+
+## 章节内容
 {body_content[:3000]}
 
 ## 用户问题
@@ -409,6 +421,25 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
 
 请结合以上启用能力回答：需要用到某项能力时，用【能力：能力名】标注；只读能力可直接说明可执行结果，写入 / 外部副作用能力需说明操作目标与影响，交由用户确认。"""
     return prompt
+
+def _partner_persona(name: Optional[str]) -> str:
+    """v1.56：按伙伴名从平台级伙伴库取人设，返回注入文本（无该伙伴 / 未指定返回空串）。
+    有 persona 字段用 persona；缺省按 role 生成一句话人设。"""
+    if not name:
+        return ""
+    try:
+        from src.api.routers.tasks import _partners
+        p = _partners().get(name)
+    except Exception:  # noqa: BLE001
+        return ""
+    if not p:
+        return ""
+    role = p.get("role") or "创作伙伴"
+    persona = (p.get("persona") or "").strip()
+    if persona:
+        return f"你是平台伙伴「{name}」（角色：{role}）。人设：{persona}\n请完全以「{name}」的身份和专业视角回答，不要以通用助手口吻作答。"
+    return f"你是平台伙伴「{name}」，担任「{role}」。请以「{name}」的身份和专业视角回答本章相关提问，不要以通用助手口吻作答。"
+
 
 def _parse_chat_annotations(content: str) -> list:
     """从AI回复中提取【建议】/【疑问】标注（流式/非流式接口共用）"""
@@ -484,7 +515,7 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
         # v1.45：项目设定库 / 前文章节注入（与用户附加资料并列，真实参与生成）
         setting_ctx = _load_project_setting_context(project_id)
         merged_context = "\n\n".join(x for x in (setting_ctx, request.context or "") if x.strip())
-        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope)
+        chat_prompt = _build_chapter_chat_prompt(body_content, request.message, request.abilities, merged_context, request.scope, request.partner)
         chapter_id = f"{volume}-{chapter_num}"
         injected_summary = _inject_summary(project_id)
 

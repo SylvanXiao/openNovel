@@ -83,8 +83,47 @@ def resolve_policy(side_effect: str, user_policy: str) -> str:
     return level.get(side_effect, "confirm")
 
 
+def _installed_items() -> Dict[str, Dict[str, Any]]:
+    """v1.56：已安装并启用的能力（能力市场 abilities_installed，含本地新增）动态合入运行时。
+    按权限声明推断 side_effect（与 extras._resolve_abilities 同口径）：
+      external 非空 → external_write（L2）；write 非空 → internal_write（L1）；否则 read（L0）。
+    返回 {name|id: {kind, name, desc, side_effect, target, _item}}；失败静默返回空。"""
+    try:
+        from src.core import platform_store
+        from src.api.routers.abilities import NS as AB_NS
+        installed = platform_store.list_all(AB_NS)
+    except Exception:  # noqa: BLE001
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for item in installed.values():
+        if not item.get("enabled"):
+            continue
+        perm = item.get("permissions") or {}
+        ext_txt = (perm.get("external") or "").strip()
+        wr_txt = (perm.get("write") or "").strip()
+        # 语义判断：默认说明文案（「无网络请求 · 本地运行」「仅任务产物 · 需二次确认」）视为未声明 → 按只读自动执行；
+        # 用户显式配置真实权限范围（如 external=「发布到平台」）时按声明升级
+        has_external = bool(ext_txt) and ("无网络" not in ext_txt) and ("本地运行" not in ext_txt) and ("无外部" not in ext_txt)
+        has_write = bool(wr_txt) and ("仅任务产物" not in wr_txt) and ("二次确认" not in wr_txt) and ("无" not in wr_txt)
+        se = "external_write" if has_external else ("internal_write" if has_write else "read")
+        name = item.get("name") or item.get("id") or ""
+        if not name:
+            continue
+        entry = {
+            "kind": item.get("type", "mcp"),
+            "name": name,
+            "desc": item.get("description", ""),
+            "side_effect": se,
+            "target": "已安装能力 · 按权限范围执行",
+            "_item": item,   # 完整登记项（config 等），供 execute_intent 运行时执行器使用
+        }
+        out[name] = entry
+        out[item.get("id")] = entry   # id 与名称均可命中
+    return out
+
+
 def lookup_capability(action: str) -> Dict[str, Any]:
-    """按 action（能力名或意图动作）查注册表；未命中返回 None。
+    """按 action（能力名或意图动作）查注册表；静态未命中查已安装能力（含本地新增）。
     action 可能与能力名一致（如「设定库查询」），或映射到能力（如 write→叙事引擎技能）。"""
     if action in CAPABILITY_REGISTRY:
         return CAPABILITY_REGISTRY[action]
@@ -98,7 +137,13 @@ def lookup_capability(action: str) -> Dict[str, Any]:
         "chapter_stats": "章节统计", "publish": "平台发布助手",
     }
     name = action_alias.get(action)
-    return CAPABILITY_REGISTRY.get(name)
+    if name:
+        return CAPABILITY_REGISTRY.get(name)
+    # v1.56：本地新增 / 已安装启用能力运行时合入（按能力名或 id 命中）
+    installed = _installed_items()
+    if action in installed:
+        return installed[action]
+    return None
 
 
 def policy_for(action: str) -> Dict[str, Any]:

@@ -250,15 +250,17 @@ async def list_partners(user: dict = Depends(require_auth)):
 
 @router.post("/partners")
 async def create_partner(name: str, role: str, model: Optional[str] = None,
-                         tier: Optional[str] = None,
+                         tier: Optional[str] = None, persona: Optional[str] = None,
                          user: dict = Depends(require_auth)):
-    """新增平台级伙伴（入库持久化，之后可被任务指派 / 小队选择）。"""
+    """新增平台级伙伴（入库持久化，之后可被任务指派 / 小队选择 / 对话召唤）。
+    persona：人设描述（可选；对话运行时注入 prompt，缺省用 role 生成人设）。"""
     if not name or not role:
         raise HTTPException(400, "伙伴名称与角色必填")
     p = _partners()
     if name in p:
         raise HTTPException(409, f"伙伴已存在：{name}")
-    p[name] = {"role": role, "model": model or "自动调度", "tier": tier or "均衡"}
+    p[name] = {"role": role, "model": model or "自动调度", "tier": tier or "均衡",
+               "persona": (persona or "").strip()}
     _save_partners(p)
     return p[name]
 

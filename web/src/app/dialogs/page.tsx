@@ -80,15 +80,23 @@ export default function DialogsPage() {
   const msgEndRef = useRef<HTMLDivElement | null>(null);
 
   // 对话框内可操作：伙伴 / 能力（技能·插件·MCP）/ 模型（参考 AI 编码工具与豆包工作）
-  const PARTNERS = [
-    { name: '青鸾', role: '主笔', color: '#6366f1' },
-    { name: '墨渊', role: '设定', color: '#0d9488' },
-    { name: '拾光', role: '审校', color: '#b45309' },
-    { name: '流萤', role: '文风', color: '#db2777' },
-    { name: '夜枭', role: '伏笔', color: '#4f46e5' },
-    { name: '白泽', role: '查重', color: '#0891b2' },
-    { name: '星尘', role: '灵感', color: '#7c3aed' },
+  // v1.56：伙伴来自平台级伙伴库（/partners，含本地新增伙伴），运行时注入人设；色盘固定映射 + 兜底循环
+  const DEFAULT_PARTNERS = [
+    { name: '青鸾', role: '主笔' },
+    { name: '墨渊', role: '设定' },
+    { name: '拾光', role: '审校' },
+    { name: '流萤', role: '文风' },
+    { name: '夜枭', role: '伏笔' },
+    { name: '白泽', role: '查重' },
+    { name: '星尘', role: '灵感' },
   ];
+  const PARTNER_COLORS: Record<string, string> = {
+    青鸾: '#6366f1', 墨渊: '#0d9488', 拾光: '#b45309', 流萤: '#db2777',
+    夜枭: '#4f46e5', 白泽: '#0891b2', 星尘: '#7c3aed',
+  };
+  const PARTNER_FALLBACK = ['#6366f1', '#0d9488', '#b45309', '#db2777', '#4f46e5', '#0891b2', '#7c3aed', '#ea580c', '#16a34a', '#9333ea'];
+  const [partnerList, setPartnerList] = useState<Array<{ name: string; role: string }>>(DEFAULT_PARTNERS);
+  const partnerColor = (name: string) => PARTNER_COLORS[name] || PARTNER_FALLBACK[Math.max(0, partnerList.findIndex((p) => p.name === name)) % PARTNER_FALLBACK.length] || '#6366f1';
   // 能力面板默认启用项（场景 A：对话页 · 章节会话 · 创作编排组）
   // 创作编排组：写作/规划/管理/只读检索类能力默认开启；发布类（外部副作用）默认关闭，按需开启
   const ABILITIES = [
@@ -127,6 +135,20 @@ export default function DialogsPage() {
         setInstalledAbilities(rows);
       })
       .catch(() => { /* 已安装能力加载失败不阻塞（仅显示内置场景组） */ });
+  }, []);
+
+  // v1.56：伙伴下拉动态化——从平台级伙伴库加载（含本地新增伙伴），运行时注入该伙伴人设
+  useEffect(() => {
+    api
+      .request('/partners')
+      .then((r: any) => {
+        const rows: Array<{ name: string; role: string }> = [];
+        for (const [name, v] of Object.entries(r || {})) {
+          rows.push({ name, role: (v as any)?.role || '创作伙伴' });
+        }
+        if (rows.length) setPartnerList(rows);
+      })
+      .catch(() => { /* 伙伴库加载失败不阻塞（保留默认 7 位） */ });
   }, []);
 
   // 版本历史 / 回滚
@@ -529,7 +551,7 @@ export default function DialogsPage() {
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
                 <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff',
-                  background: (PARTNERS.find((p) => p.name === selPartner) || PARTNERS[0]).color }} title="当前对话伙伴">
+                  background: partnerColor(selPartner) }} title="当前对话伙伴">
                   {selPartner[0]}
                 </span>
                 <h2 style={{ fontSize: 17, margin: 0 }}>{current.title || current.id}</h2>
@@ -626,7 +648,7 @@ export default function DialogsPage() {
                 <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
                   title="当前对话伙伴（默认青鸾·主笔）"
                   style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
-                  {PARTNERS.map((p) => (
+                  {partnerList.map((p) => (
                     <option key={p.name} value={p.name}>{p.name} · {p.role}</option>
                   ))}
                 </select>
@@ -665,7 +687,7 @@ export default function DialogsPage() {
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
-                <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>伙伴 · {PARTNERS.find((p) => p.name === selPartner)?.role}｜模型 · {selModel}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>伙伴 · {partnerList.find((p) => p.name === selPartner)?.role}｜模型 · {selModel}</span>
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

@@ -1374,6 +1374,68 @@ def _user_policy(user: dict) -> str:
     return pol if pol in ("auto", "balanced", "confirm") else "balanced"
 
 
+async def _run_local_ability(cap: dict, params: Dict[str, Any], pid: Optional[str],
+                             action: str, reply: str = "") -> Dict[str, Any]:
+    """v1.56：已安装能力（含本地新增）运行时真实执行器，双通道：
+      1) command 通道：能力 config.command 为本地命令（如 'python scripts/demo.py'），
+         subprocess 执行，stdin 传 JSON {project_id, project_dir, action, instruction, params}，
+         stdout 截断返回（用户消息只进 stdin JSON，不拼命令行，避免注入）。
+      2) 注入式通道：无 command 时，用能力描述 + 用户指令调 LLM 产出（如实标注「本地能力 · 注入式执行」，
+         开源 / 离线场景可挂任意 prompt 型能力）。
+    返回 execute_intent 同构响应；任何异常都回退注入式或失败说明，不裸抛。"""
+    item = cap.get("_item") or {}
+    config = item.get("config") or {}
+    command = (config.get("command") or "").strip()
+    cwd = os.path.join(project_manager.projects_root, pid) if pid and os.path.isdir(
+        os.path.join(project_manager.projects_root, pid)) else None
+    if command:
+        try:
+            import subprocess
+            payload = json.dumps({
+                "project_id": pid, "project_dir": cwd,
+                "action": action, "instruction": params.get("instruction", ""),
+                "params": params, "message": reply,
+            }, ensure_ascii=False)
+            proc = await asyncio.wait_for(
+                asyncio.create_subprocess_exec(
+                    *command.split(), cwd=cwd,
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                ), timeout=60,
+            )
+            out, _ = await proc.communicate(payload.encode("utf-8"))
+            text = (out or b"").decode("utf-8", "replace").strip()
+            if proc.returncode != 0:
+                return {"success": False, "action": action, "capability": cap.get("name"),
+                        "result_text": f"本地能力「{cap.get('name')}」命令执行失败（exit {proc.returncode}）：{text[:200]}",
+                        "detail": text[:1200], "runtime": "command"}
+            return {"success": True, "action": action, "capability": cap.get("name"),
+                    "result_text": f"已执行本地能力「{cap.get('name')}」（命令式）：{text[:180]}",
+                    "detail": text[:2000], "runtime": "command"}
+        except asyncio.TimeoutError:
+            return {"success": False, "action": action, "capability": cap.get("name"),
+                    "result_text": f"本地能力「{cap.get('name')}」命令执行超时（60s）", "runtime": "command"}
+        except Exception as e:  # noqa: BLE001
+            return {"success": False, "action": action, "capability": cap.get("name"),
+                    "result_text": f"本地能力「{cap.get('name')}」命令执行异常：{str(e)[:200]}", "runtime": "command"}
+    # 注入式：能力描述 + 用户指令 → LLM
+    instruction = params.get("instruction") or reply or "请按该能力说明执行"
+    setting_ctx = _load_project_setting_context(pid) if pid else ""
+    setting_block = f"\n\n## 项目设定库与已写前文\n{setting_ctx}" if setting_ctx else ""
+    prompt = f"""你正在执行本地能力「{cap.get('name')}」（{cap.get('kind')}）。
+能力说明：{cap.get('desc', '')}
+用户指令：{instruction}{setting_block}
+请以该能力为方法论完成任务并直接输出结果（不超过 800 字）。"""
+    content = await _llm(prompt, task_type="chapter_write", max_tokens=1600)
+    if not content:
+        return {"success": False, "action": action, "capability": cap.get("name"),
+                "result_text": f"本地能力「{cap.get('name')}」注入式执行未返回内容（请检查模型配置）",
+                "runtime": "inject"}
+    return {"success": True, "action": action, "capability": cap.get("name"),
+            "result_text": f"已执行本地能力「{cap.get('name')}」（注入式 · LLM 按能力说明产出）",
+            "detail": content.strip()[:2000], "runtime": "inject"}
+
+
 @router.post("/intent/execute")
 async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(require_auth)):
     """
@@ -1628,6 +1690,12 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                             "capability": name, "policy": "auto", "level": u_policy,
                             "result_text": f"发布被拦截：{e.detail}"}
             # 其余示例能力（灵感宝库 / 定时发布编排等）：自动档回执，不产生副作用
+            if "_item" in cap:
+                # v1.56：已安装能力（含本地新增）运行时真实执行：command 本地命令 / 注入式 LLM
+                local = await _run_local_ability(cap, params, pid, action, reply)
+                local.update({"skill_used": skill_used, "policy": "auto",
+                              "requires_confirmation": False, "level": u_policy})
+                return local
             return {
                 "success": True, "action": action, "skill_used": skill_used,
                 "capability": name, "policy": "auto", "requires_confirmation": False, "level": u_policy,

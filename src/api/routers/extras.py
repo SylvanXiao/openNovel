@@ -380,11 +380,7 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
     v1.42.5：context 为用户附加资料（本地电脑上传），独立于消息注入；scope 标注知识范围（当前项目 / 全平台）。
     v1.56：partner 为对话召唤的伙伴（平台级伙伴库），注入伙伴人设并以该伙伴身份回答。"""
     persona = _partner_persona(partner)
-    if persona:
-        prompt = f"""## 当前伙伴
-{persona}
-
-## 章节内容
+    prompt = f"""## 章节内容
 {body_content[:3000]}
 
 ## 用户问题
@@ -397,6 +393,11 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
 2. 如有建议，用【建议】标注，并说明原文中哪段需要修改以及如何修改
 3. 如有问题，用【疑问】标注
 4. 如需参考其他内容，用【参考】标注"""
+    if persona:
+        prompt = f"""## 当前伙伴
+{persona}
+
+""" + prompt
     if context and context.strip():
         prompt += f"""
 

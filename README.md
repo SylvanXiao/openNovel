@@ -4,7 +4,7 @@
 
 ## 项目简介
 
-OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专业创作团队的协作模式，帮助用户从零开始完成一部完整的小说作品。
+OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专业创作团队的协作模式，帮助用户从零开始完成一部完整的小说作品。支持章节对话（AI SDK 流式）、意图识别三档策略、能力市场（技能/插件/MCP/伙伴本地挂载）、小说市场（追更/收藏/评论/阅读）、定时任务真实执行、章节版本管理、封面生成修改与发布到本平台书架。
 
 ## 核心特性
 
@@ -14,12 +14,24 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 - **一键确认**：每阶段只需确认或提出修改意见，系统自动推进
 - **自由对话解锁**：完成全部阶段后解锁@团队成员自由对话功能
 
+### 对话与意图（v1.5x+）
+- **AI SDK 对话**：基于 Vercel AI SDK v5（useChat）的流式对话，发送/停止/重新生成/注入设定可视化
+- **意图识别三档策略**：A 完全自动 / B 敏感才确认（默认）/ C 全部确认——按能力副作用（只读/内部写入/外部写入）自动决策
+- **对话自动调用技能**：模型在回复中用【能力：能力名】标注 → 按三档边界自动执行技能/插件/MCP，执行结果并入对话流
+
 ### 多Agent协作
 - **专业团队模拟**：7人核心创作团队 + 4人推广运营团队
-- **多模型支持**：GPT、DeepSeek等
+- **多模型支持**：OpenAI 兼容通道（豆包方舟 / DeepSeek / GPT 等可配置）
 - **智能对话**：@团队成员 可直接与特定Agent对话
 
 ### 创作功能
+- **章节对话面板**：正文内对话、注入项目设定库与前文章节、修订采纳
+- **版本管理**：章节版本历史 / 对比 / 回滚 / 项目级版本视图
+- **能力市场**：本地添加技能 / 插件 / MCP / 伙伴，运行时真实挂载执行
+- **小说市场**：浏览平台作品、追更 / 收藏 / 评论、完整阅读体验（目录+上下章）
+- **发布到本平台**：作品上架书架（连载更新），封面自动生成与修改
+- **定时任务**：平台级/项目级任务，真实执行（生成章节写入+版本备份），执行记录→通知中心
+- **通知中心**：桌面通知 + 本地邮件（可配 SMTP 真实发送），免打扰时段
 - **资源管理**：角色档案、世界观设定、创作资料一键查看
 - **附件上传**：支持上传参考文档
 - **多格式输出**：Markdown、TXT、EPUB、PDF
@@ -41,9 +53,9 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 
 ## 技术栈
 
-- **后端**：Python + FastAPI
-- **前端**：Next.js + React + TypeScript + Tailwind CSS
-- **AI模型**：OpenAI GPT / DeepSeek
+- **后端**：Python + FastAPI + SQLite（平台数据持久化）
+- **前端**：Next.js + React + TypeScript + Tailwind CSS + Vercel AI SDK v5
+- **AI模型**：OpenAI 兼容通道（豆包方舟 / DeepSeek / GPT 等，可多通道故障转移）
 
 ## 快速开始
 
@@ -51,10 +63,13 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 # 1. 安装后端依赖
 pip install -r requirements.txt
 
-# 2. 配置API密钥
+# 2. 配置模型通道（二选一）
+#   方式 A（推荐）：编辑 config/agent-config.json 的 model_credentials，
+#   填入任一 OpenAI 兼容通道（豆包方舟 / DeepSeek / GPT / tokenhub 等），
+#   API Key 支持环境变量占位（如 "${ARK_API_KEY}"），服务启动时自动读取；
+#   也可用模型管理页（前端 /abilities）在线新增/切换。
+#   方式 B：复制 .env.example 为 .env 并填入密钥（兼容旧方式）
 copy .env.example .env
-# 编辑 .env 填入您的API密钥
-OPENAI_API_KEY=sk-your-key
 
 # 3. 启动后端 (端口8003)
 python -m uvicorn src.api.main:app --reload --host 127.0.0.1 --port 8003
@@ -365,9 +380,15 @@ docker compose down               # 停止并移除容器（数据卷保留）
 
 ## 版本信息
 
-- 版本：v1.2
-- 更新日期：2026-04-27
+- 版本：v1.63（开发线 `v1.59-full`）
+- 更新日期：2026-10-12
+
+## 安全说明
+
+- 模型 API Key 仅存于 `config/agent-config.json`（已加入 `.gitignore`，不入库）与本地 `.env`（不入库）；请勿把真实密钥提交到仓库
+- 曾误入库的 `config/agent-config.json` 已从 git 历史移除（filter-repo 重写 + force push）；如你 Fork/克隆过旧历史，建议轮换对应模型 Key
+- 演示账号：`demo / demo123456`（本地开发用）
 
 ---
 
-© 2026 OpenNovel
+© 2026 OpenNovel · MIT License

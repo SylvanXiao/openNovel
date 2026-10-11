@@ -145,6 +145,13 @@ class ApiClient {
     }
   }
 
+  /** 相对资源（如 /projects/x/cover）拼到后端基址；http(s) 开头原样返回 */
+  resolveAsset(pathOrUrl?: string | null): string {
+    if (!pathOrUrl) return '';
+    if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+    return `${this.baseUrl}${pathOrUrl.startsWith('/') ? pathOrUrl : '/' + pathOrUrl}`;
+  }
+
   // 设置 token
   setToken(token: string | null) {
     this.token = token;
@@ -333,6 +340,32 @@ class ApiClient {
     if (idea) fd.append('idea', idea);
     // multipart 需浏览器自动生成 boundary，不能走默认 JSON header——独立 fetch
     const url = this.baseUrl + '/projects/import/zip';
+    const headers: Record<string, string> = {};
+    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+    const response = await fetch(url, { method: 'POST', body: fd, headers });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'HTTP ' + response.status }));
+      throw new Error(error.detail || 'HTTP ' + response.status);
+    }
+    return response.json();
+  }
+
+  // v1.55：小说封面 —— 自动生成 / 修改（上传或 URL）
+  async generateCover(projectId: string): Promise<{ ok: boolean; cover: string; source: string }> {
+    return this.request(`/projects/${projectId}/cover/generate`, { method: 'POST' });
+  }
+
+  async setCoverUrl(projectId: string, url: string): Promise<{ ok: boolean; cover: string; source: string }> {
+    return this.request(`/projects/${projectId}/cover`, {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    });
+  }
+
+  async uploadCover(projectId: string, file: File): Promise<{ ok: boolean; cover: string; source: string }> {
+    const fd = new FormData();
+    fd.append('file', file);
+    const url = this.baseUrl + `/projects/${projectId}/cover`;
     const headers: Record<string, string> = {};
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
     const response = await fetch(url, { method: 'POST', body: fd, headers });
@@ -1451,6 +1484,13 @@ class ApiClient {
 
   async listInstalledAbilities(): Promise<{ skill: any[]; plugin: any[]; mcp: any[] }> {
     return this.request('/abilities');
+  }
+
+  async addAbility(data: { name: string; type: 'skill' | 'plugin' | 'mcp'; description?: string; source?: string; runtime?: string }): Promise<any> {
+    return this.request('/abilities', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
   async installAbility(abilityId: string): Promise<any> {

@@ -112,6 +112,26 @@ export default function AbilitiesPage() {
   const [ns, setNs] = useState({ name: '', captain: '', members: [] as string[] });
   const [os, setOs] = useState({ captain: '', members: [] as string[], org: '' });
 
+  // ── 新增能力（技能 / 插件 / MCP 本地登记） ──
+  const [showAbilityModal, setShowAbilityModal] = useState(false);
+  const [na, setNa] = useState({ name: '', type: 'skill' as 'skill' | 'plugin' | 'mcp', description: '', source: '', runtime: '' });
+
+  const createAbility = async () => {
+    if (!na.name.trim()) { setError('能力名称必填'); return; }
+    try {
+      await api.addAbility({
+        name: na.name.trim(),
+        type: na.type,
+        description: na.description.trim(),
+        source: na.source.trim() || undefined,
+        runtime: na.runtime.trim() || undefined,
+      });
+      setShowAbilityModal(false);
+      setNa({ name: '', type: 'skill', description: '', source: '', runtime: '' });
+      await load();
+    } catch (e: any) { setError(e.message || '新增能力失败'); }
+  };
+
   const createPartner = async () => {
     if (!np.name.trim() || !np.role.trim()) { setError('伙伴名称与角色必填'); return; }
     try {
@@ -229,6 +249,12 @@ export default function AbilitiesPage() {
             </button>
           ))}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+            {(tab === 'skill' || tab === 'plugin' || tab === 'mcp') && (
+              <button onClick={() => { setNa({ name: '', type: tab, description: '', source: '', runtime: '' }); setShowAbilityModal(true); }}
+                className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)', whiteSpace: 'nowrap' }}>
+                <Plus size={13} style={{ verticalAlign: -2 }} /> 新增{tab === 'mcp' ? 'MCP' : TYPE_LABEL[tab]}
+              </button>
+            )}
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索能力…"
               style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13, background: 'var(--card)', color: 'var(--foreground)', outline: 'none', width: 180 }} />
             <button onClick={load} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card)', cursor: 'pointer', color: 'var(--foreground)' }}>
@@ -331,9 +357,37 @@ export default function AbilitiesPage() {
           </div>
         )}
 
+        {/* 新增能力弹窗（技能 / 插件 / MCP 本地登记） */}
+        {showAbilityModal && (
+          <div style={modalWrap} onClick={() => setShowAbilityModal(false)}>
+            <div style={modalBox} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>新增{TYPE_LABEL[na.type]}（本地登记）</h3>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {(['skill', 'plugin', 'mcp'] as const).map((t) => (
+                    <button key={t} onClick={() => setNa({ ...na, type: t })}
+                      style={{ padding: '6px 12px', borderRadius: 8, fontSize: 12.5, cursor: 'pointer', border: '1px solid',
+                        background: na.type === t ? 'var(--primary)' : 'transparent', color: na.type === t ? 'var(--primary-foreground)' : 'var(--foreground)',
+                        borderColor: na.type === t ? 'var(--primary)' : 'var(--border)' }}>
+                      {TYPE_LABEL[t]}
+                    </button>
+                  ))}
+                </div>
+                <input style={field} placeholder="名称（如：分镜脚本生成）" value={na.name} onChange={(e) => setNa({ ...na, name: e.target.value })} />
+                <textarea style={{ ...field, minHeight: 70, resize: 'vertical' }} placeholder="描述 / 触发场景（可留空）" value={na.description} onChange={(e) => setNa({ ...na, description: e.target.value })} />
+                <input style={field} placeholder="来源（默认「本地新增」，如 GitHub 仓库名）" value={na.source} onChange={(e) => setNa({ ...na, source: e.target.value })} />
+                <input style={field} placeholder="运行方式（可留空，默认任务内按需调用）" value={na.runtime} onChange={(e) => setNa({ ...na, runtime: e.target.value })} />
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16, justifyContent: 'flex-end' }}>
+                <button onClick={() => setShowAbilityModal(false)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 13, cursor: 'pointer', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={createAbility} style={modalBtn}>新增并启用</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* 新增伙伴弹窗 */}
-        {showPartnerModal && (
-          <div style={modalWrap} onClick={() => setShowPartnerModal(false)}>
+        {showPartnerModal && (          <div style={modalWrap} onClick={() => setShowPartnerModal(false)}>
             <div style={modalBox} onClick={(e) => e.stopPropagation()}>
               <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>新增伙伴（平台级）</h3>
               <div style={{ display: 'grid', gap: 10 }}>

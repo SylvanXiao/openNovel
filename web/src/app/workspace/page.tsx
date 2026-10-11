@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Clapperboard,
   Palette,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
 import { StatusBar } from '@/components/layout/StatusBar';
@@ -134,6 +135,48 @@ export default function WorkspacePage() {
   const [finalBookNames, setFinalBookNames] = useState<any[]>([]);
   const [discussionLog, setDiscussionLog] = useState<string[]>([]);
   const [isDiscussing, setIsDiscussing] = useState(false);
+
+  // ── 封面：生成 / 上传 / URL / 移除（v1.55） ──
+  const [coverMenu, setCoverMenu] = useState(false);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const coverSrc = currentProject?.cover ? api.resolveAsset(currentProject.cover) : '';
+  const refreshProject = async () => {
+    if (currentProject?.project_id) {
+      try { await loadProject(currentProject.project_id); } catch { /* 忽略 */ }
+    }
+  };
+  const doGenerateCover = async () => {
+    if (!currentProject?.project_id) return;
+    setCoverBusy(true); setCoverMenu(false);
+    try {
+      const r = await api.generateCover(currentProject.project_id);
+      await refreshProject();
+      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `🎨 封面已生成（${r.source === 'ai' ? 'AI 文生图' : '本地排版'}）：${r.cover}`, timestamp: new Date(), type: 'notification' });
+    } catch (e: any) {
+      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `❌ 封面生成失败：${e.message || e}`, timestamp: new Date(), type: 'notification' });
+    } finally { setCoverBusy(false); }
+  };
+  const doRemoveCover = async () => {
+    if (!currentProject?.project_id) return;
+    setCoverMenu(false);
+    try {
+      await api.setCoverUrl(currentProject.project_id, '');
+      await refreshProject();
+    } catch (e: any) {
+      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `❌ 移除封面失败：${e.message || e}`, timestamp: new Date(), type: 'notification' });
+    }
+  };
+  const onCoverFile = async (f: File | null) => {
+    if (!f || !currentProject?.project_id) return;
+    setCoverBusy(true); setCoverMenu(false);
+    try {
+      await api.uploadCover(currentProject.project_id, f);
+      await refreshProject();
+      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `🖼️ 封面已更换为上传图片`, timestamp: new Date(), type: 'notification' });
+    } catch (e: any) {
+      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `❌ 上传封面失败：${e.message || e}`, timestamp: new Date(), type: 'notification' });
+    } finally { setCoverBusy(false); }
+  };
   
   // 新建项目对话流程状态
   const [newProjectStep, setNewProjectStep] = useState<'idle' | 'idea' | 'genre' | 'style' | 'confirm'>('idle');
@@ -3571,6 +3614,32 @@ export default function WorkspacePage() {
 
             {/* 项目名 + 类型（对齐原型 header：副标题 = 类型 · 风格 · 状态） */}
             <div className="flex items-center gap-2 mr-1">
+              {/* 封面缩略图 + 操作菜单（v1.55） */}
+              <div className="relative">
+                <button onClick={() => setCoverMenu((v) => !v)} title="封面：生成 / 更换 / 移除" className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {coverSrc ? (
+                    <img src={coverSrc} alt="封面" style={{ width: 30, height: 40, borderRadius: 4, objectFit: 'cover', border: '1px solid var(--border)' }} />
+                  ) : (
+                    <ImageIcon size={16} style={{ color: 'var(--muted-foreground)' }} />
+                  )}
+                </button>
+                {coverMenu && (
+                  <div className="absolute top-full left-0 mt-1 w-52 rounded-lg shadow-lg border p-1.5 z-50" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+                    <button onClick={doGenerateCover} disabled={coverBusy} className="w-full text-left px-3 py-2 rounded-md text-[13px] hover:bg-gray-100 dark:hover:bg-gray-800" style={{ color: 'var(--foreground)', cursor: 'pointer' }}>
+                      {coverBusy ? '生成中…' : '🎨 自动生成封面'}
+                    </button>
+                    <label className="w-full text-left px-3 py-2 rounded-md text-[13px] hover:bg-gray-100 dark:hover:bg-gray-800 block" style={{ color: 'var(--foreground)', cursor: 'pointer' }}>
+                      🖼️ 上传封面图片
+                      <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={(e) => { onCoverFile(e.target.files?.[0] || null); e.target.value = ''; }} />
+                    </label>
+                    {coverSrc && (
+                      <button onClick={doRemoveCover} className="w-full text-left px-3 py-2 rounded-md text-[13px] hover:bg-red-50 dark:hover:bg-red-950/40" style={{ color: '#dc2626', cursor: 'pointer' }}>
+                        移除封面
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               <div>
                 <span className="font-semibold text-[15px]" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>
                   {currentProject?.name || '未命名项目'}

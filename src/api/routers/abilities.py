@@ -51,6 +51,17 @@ class AbilityPatch(BaseModel):
     permissions: Optional[PermissionScope] = None
 
 
+class AbilityCreate(BaseModel):
+    """本地新增能力（自定义登记，不入 MARKET 预置：技能 / 插件 / MCP 均可）。"""
+    name: str = Field(..., min_length=1, max_length=60)
+    type: AbilityType
+    description: str = Field("", max_length=500)
+    source: str = Field("本地新增", max_length=200)
+    stars: Optional[int] = 0
+    runtime: Optional[str] = None
+    config: Optional[Dict[str, Any]] = {}
+
+
 # ── 能力市场预置（对齐原型：16 技能 / 8 插件 / 6 MCP；平台自研 + GitHub 开源） ──
 MARKET: List[Ability] = [
     # ── 平台自研技能（OpenNovel 内置，对齐原型「技能」Tab 已装列表） ──
@@ -110,6 +121,29 @@ async def market(type: Optional[AbilityType] = None, q: Optional[str] = None,
              and (not q or q.lower() in (a.name + a.description).lower())]
     installed = _installed()
     return [a.model_dump(mode="json") | {"installed": a.id in installed} for a in items]
+
+
+@router.post("/abilities")
+async def add_ability(payload: AbilityCreate, user: dict = Depends(require_auth)):
+    """本地新增能力（技能 / 插件 / MCP 自定义登记）：不入预置 MARKET，直接登记为已安装并启用，
+    用于开源/离线场景导入本地能力（如自研 skill、本地插件、自定义 MCP 声明）。"""
+    import uuid
+    aid = f"{payload.type.value[0:2]}-{uuid.uuid4().hex[:8]}"
+    item = {
+        "id": aid,
+        "name": payload.name,
+        "type": payload.type.value,
+        "source": payload.source or "本地新增",
+        "stars": payload.stars or 0,
+        "description": payload.description,
+        "permissions": PermissionScope().model_dump(mode="json"),
+        "runtime": payload.runtime or "任务内按需调用 · 可参与自动调度 · 不常驻",
+        "enabled": True,
+        "installed_at": datetime.utcnow().isoformat(),
+        "config": payload.config or {},
+    }
+    platform_store.put(NS, aid, item)
+    return item
 
 
 @router.get("/abilities")

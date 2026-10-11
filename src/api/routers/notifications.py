@@ -201,20 +201,7 @@ def _seed_events() -> None:
                 })
                 created.append(key)
 
-    # ── 定时任务：最近一次执行 ──
-    for sid, s in platform_store.list_all("schedules").items():
-        last_run = s.get("last_run")
-        if last_run:
-            key = f"sched_{sid}_run"
-            if not platform_store.get(NS, key):
-                platform_store.put(NS, key, {
-                    "type": TYPE_SCHED, "title": "定时任务执行成功",
-                    "body": f"「{s.get('title','')}」已执行（{s.get('action','')}），结果已回写",
-                    "time": last_run, "read": False,
-                    "target": "/schedules" + (f"?project={s.get('project_id','')}" if s.get("project_id") else ""),
-                    **dm,
-                })
-                created.append(key)
+    # ── 定时任务：执行记录已由 execute_action 主动推送（v1.55），此处不再推导 ──
 
     # ── 发布：章节发布 / 预检 ──
     for bid, b in platform_store.list_all("books").items():

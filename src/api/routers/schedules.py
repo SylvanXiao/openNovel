@@ -295,6 +295,8 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
     import uuid
     run_key = f"{schedule_id}#{uuid.uuid4().hex[:4]}"
     platform_store.put(NS_RUNS, run_key, result)
+    # v1.55：执行记录 → 通知中心（每次执行一条，含结果摘要；邮件 / 桌面按设置真实投递）
+    _push_notification(schedule_id, data, result, run_key)
     # v1.42.5：执行结果推送到对话流（前端对话页「定时任务产出」区块展示）
     feed_item = {
         "id": f"D{uuid.uuid4().hex[:8]}",
@@ -310,6 +312,42 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
     }
     platform_store.put(NS_DIALOG_FEED, feed_item["id"], feed_item)
     return result
+
+
+def _push_notification(schedule_id: str, data: dict, result: dict, run_key: str) -> None:
+    """定时任务执行记录 → 通知中心：每次执行写入一条「定时」通知（含结果摘要），
+    并按通知设置做真实投递（邮件 SMTP 发送 / 桌面推送 trigger），失败不阻断执行。"""
+    try:
+        from src.api.routers.notifications import (
+            _send_mail, _deliver_mark, _dnd_active, _get_settings,
+            NS as NS_NOTIF, TYPE_SCHED,
+        )
+        s = _get_settings()
+        muted = bool(s.get("dnd_enabled")) and _dnd_active(str(s.get("dnd_start", "22:00")), str(s.get("dnd_end", "08:00")))
+        dm = _deliver_mark(muted)
+        summary = (result.get("note") or result.get("idea")
+                   or (result.get("outputs") or [None])[0] if isinstance(result.get("outputs"), list) else result.get("note")
+                   or result.get("idea") or "")
+        ok = bool(result.get("ok")) and not any("失败" in str(x) or "模型未返回" in str(x) for x in (result.get("outputs") or []))
+        nkey = f"sched_{schedule_id}_run_{run_key.split('#')[-1]}"
+        ev = {
+            "type": TYPE_SCHED,
+            "title": f"定时任务执行{'成功' if ok else '完成'}",
+            "body": f"「{data.get('title','定时任务')}」{data.get('action','执行任务')}已完成"
+                    + (f"：{summary[:180]}" if summary else ""),
+            "time": result.get("at", datetime.utcnow().isoformat()),
+            "read": False,
+            "target": "/schedules" + (f"?project={data.get('project_id','')}" if data.get("project_id") else ""),
+            **dm,
+        }
+        if ev.get("email_push"):
+            ev["email_delivered"] = _send_mail(ev)
+        else:
+            ev["email_delivered"] = "off"
+        ev["desktop_state"] = "trigger" if ev.get("desktop_push") else "off"
+        platform_store.put(NS_NOTIF, nkey, ev)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("push schedule notification failed: %s", e)
 
 
 async def _generate_idea(data: dict) -> str:

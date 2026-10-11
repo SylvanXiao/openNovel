@@ -41,6 +41,7 @@ class ProjectInfo:
     volume_count: int = 5  # 卷数
     deleted: bool = False  # 回收站标记：True = 已删除（软删，保留 90 天）
     deleted_at: Optional[str] = None  # 删除时间 ISO，到期自动清空
+    cover: Optional[str] = None  # 封面（本地相对路径 /projects/{id}/cover 或外部 URL；v1.55 封面生成与修改）
     def to_dict(self):
         d = asdict(self)
         d["mode"] = self.mode.value

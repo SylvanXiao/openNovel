@@ -234,9 +234,13 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
                     </span>
                   )}
                   <div style={{ display: 'flex', gap: 12 }}>
-                    <div style={{ width: 56, height: 74, borderRadius: 8, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-foreground)', fontSize: 11, fontWeight: 700, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>
-                      {b.title.slice(0, 4)}
-                    </div>
+                    {b.cover ? (
+                      <img src={api.resolveAsset(b.cover)} alt={b.title} style={{ width: 56, height: 74, borderRadius: 8, objectFit: 'cover', flexShrink: 0, background: '#eee' }} />
+                    ) : (
+                      <div style={{ width: 56, height: 74, borderRadius: 8, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-foreground)', fontSize: 11, fontWeight: 700, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>
+                        {b.title.slice(0, 4)}
+                      </div>
+                    )}
                     <div style={{ minWidth: 0 }}>
                       <strong style={{ fontSize: 15, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.title}</strong>
                       <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: '4px 0' }}>{b.author} · {b.genre}</p>
@@ -304,7 +308,11 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
             <ArrowLeft size={13} /> 返回市场
           </button>
           <div style={{ display: 'flex', gap: 16 }}>
-            <div style={{ width: 120, height: 158, borderRadius: 10, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-foreground)', fontSize: 14, fontWeight: 700, textAlign: 'center', padding: 8, boxSizing: 'border-box', flexShrink: 0 }}>{detail.title.slice(0, 6)}</div>
+            {detail.cover ? (
+              <img src={api.resolveAsset(detail.cover)} alt={detail.title} style={{ width: 120, height: 158, borderRadius: 10, objectFit: 'cover', flexShrink: 0, background: '#eee' }} />
+            ) : (
+              <div style={{ width: 120, height: 158, borderRadius: 10, background: 'linear-gradient(135deg,#6366f1,#8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-foreground)', fontSize: 14, fontWeight: 700, textAlign: 'center', padding: 8, boxSizing: 'border-box', flexShrink: 0 }}>{detail.title.slice(0, 6)}</div>
+            )}
             <div style={{ flex: 1 }}>
               <h2 style={{ fontSize: 20, margin: 0 }}>{detail.title}</h2>
               <p style={{ fontSize: 13, color: 'var(--muted-foreground)', margin: '6px 0' }}>{detail.author} · {detail.genre} · 状态：{detail.status}</p>

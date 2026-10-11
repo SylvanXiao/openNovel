@@ -87,12 +87,15 @@ PUBLIC_PATHS = {
     "/docs", "/openapi.json", "/redoc",
 }
 
-async def _is_public_path(path: str) -> bool:
+async def _is_public_path(path: str, method: str = "GET") -> bool:
     """检查路径是否为公开路径"""
     if path in PUBLIC_PATHS:
         return True
     # 匹配静态资源
     if path.startswith("/static/") or path.startswith("/favicon"):
+        return True
+    # 封面图片读取（<img> 直连 / 市场展示）：仅 GET 公开；写操作仍走鉴权
+    if method == "GET" and path.startswith("/projects/") and path.endswith("/cover"):
         return True
     return False
 
@@ -102,7 +105,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         
         # 公开路径跳过认证
-        if await _is_public_path(path):
+        if await _is_public_path(path, request.method):
             return await call_next(request)
         
         # 验证 token

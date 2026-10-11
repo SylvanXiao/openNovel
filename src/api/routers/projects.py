@@ -766,3 +766,221 @@ async def get_progress(project_id: str, user: dict = Depends(require_auth)):
         "project_progress": progress,
         "workflow_progress": workflow_progress
     }
+
+
+# ═══════════════ 封面：生成 / 修改 / 读取（v1.55） ═══════════════
+
+_COVER_DIR = "封面"
+
+
+def _cover_path(project_dir: str) -> Optional[str]:
+    """定位项目封面文件（封面/cover.* 或项目根 cover.*）。"""
+    d = os.path.join(project_dir, _COVER_DIR)
+    for name in ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp"):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    for name in ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp"):
+        p = os.path.join(project_dir, name)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def _set_project_cover(project_id: str, cover_ref: str) -> None:
+    """更新 project.json 的 cover 字段（并同步已发布书籍 cover）。空串 = 移除。"""
+    info = project_manager._read_project(project_id)
+    if info:
+        info.cover = cover_ref or None
+        with project_manager._lock:
+            project_manager._save_project(info)
+    try:
+        from src.core import platform_store
+        for bid, b in platform_store.list_all("books").items():
+            if b.get("project_id") == project_id and b.get("cover") != cover_ref:
+                b["cover"] = cover_ref
+                platform_store.put("books", bid, b)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _download_to_file(url: str, dest: str) -> bool:
+    """把远程图片 URL 下载到本地文件（封面 AI 生成结果落地）。"""
+    import aiohttp
+    async def _dl():
+        timeout = aiohttp.ClientTimeout(total=60, sock_read=30)
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
+            async with s.get(url) as r:
+                if r.status != 200:
+                    return False
+                data = await r.read()
+                with open(dest, "wb") as f:
+                    f.write(data)
+                return True
+    try:
+        import asyncio
+        return asyncio.get_event_loop().run_until_complete(_dl())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _local_cover_fallback(project_dir: str, name: str, genre: str, style: str) -> Optional[str]:
+    """本地离线封面：Pillow 绘制 3:4 标题封面（无外部依赖，开源 / 无媒体 Key 兜底）。"""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return None
+    try:
+        w, h = 600, 800
+        # 渐变底（按 genre 取色系）
+        palette = {
+            "玄幻": [(74, 47, 108), (24, 16, 48)], "仙侠": [(46, 84, 132), (10, 24, 48)],
+            "都市": [(66, 96, 118), (18, 28, 38)], "科幻": [(28, 56, 84), (4, 12, 24)],
+            "悬疑": [(60, 48, 58), (16, 12, 16)], "言情": [(132, 62, 84), (40, 16, 28)],
+            "历史": [(96, 78, 48), (28, 20, 12)], "游戏": [(42, 84, 66), (8, 24, 18)],
+        }
+        c1, c2 = palette.get(genre, [(52, 66, 96), (14, 20, 34)])
+        img = Image.new("RGB", (w, h), c1)
+        px = img.load()
+        for y in range(h):
+            t = y / h
+            r = int(c1[0] + (c2[0] - c1[0]) * t)
+            g = int(c1[1] + (c2[1] - c1[1]) * t)
+            b = int(c1[2] + (c2[2] - c1[2]) * t)
+            for x in range(w):
+                px[x, y] = (r, g, b)
+        d = ImageDraw.Draw(img)
+        # 顶部类型 / 风格标签
+        try:
+            f_tag = ImageFont.truetype("msyh.ttc", 30)
+            f_title = ImageFont.truetype("msyhbd.ttc", 60)
+            f_sub = ImageFont.truetype("msyh.ttc", 28)
+        except Exception:  # noqa: BLE001
+            f_tag = f_title = f_sub = ImageFont.load_default()
+        tag = f"{genre} · {style}".strip(" ·") or "小说"
+        d.rounded_rectangle([36, 40, 36 + len(tag) * 30 + 40, 92], radius=26, fill=(255, 255, 255, 30))
+        d.text((56, 52), tag, fill=(240, 240, 255), font=f_tag)
+        # 书名（自动换行，最多 2 行）
+        name = name or "未命名小说"
+        line = ""
+        lines = []
+        for ch in name:
+            if len(line) >= 7:
+                lines.append(line)
+                line = ""
+            line += ch
+        lines.append(line)
+        lines = lines[:2]
+        cy = 300
+        for ln in lines:
+            d.text((60, cy), ln, fill=(255, 255, 255), font=f_title)
+            cy += 84
+        # 分隔线 + 占位插画区示意
+        d.line([60, cy + 40, w - 60, cy + 40], fill=(255, 255, 255, 60), width=2)
+        d.rounded_rectangle([120, cy + 70, w - 120, h - 180], radius=16, outline=(255, 255, 255, 90), width=3)
+        d.text((150, cy + 100), "OpenNovel · AI 小说创作", fill=(235, 235, 255, 220), font=f_sub)
+        os.makedirs(os.path.join(project_dir, _COVER_DIR), exist_ok=True)
+        dest = os.path.join(project_dir, _COVER_DIR, "cover.png")
+        img.save(dest, "PNG")
+        return dest
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@router.get("/projects/{project_id}/cover")
+async def get_cover(project_id: str):
+    """读取项目封面图片（公开：供 <img> 与市场展示直接加载）。"""
+    from fastapi.responses import FileResponse
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    path = _cover_path(project_dir)
+    if not path:
+        raise HTTPException(status_code=404, detail="项目暂无封面")
+    return FileResponse(path, media_type="image/png")
+
+
+class CoverIn(BaseModel):
+    url: Optional[str] = None   # 指定外部封面 URL（或 /projects/{id}/cover 本地引用）
+
+
+@router.post("/projects/{project_id}/cover")
+async def set_cover(project_id: str, request: Request, user: dict = Depends(require_auth)):
+    """修改封面：上传图片文件（multipart）或 JSON 指定外部 URL。"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        up = form.get("file")
+        if up is None or not getattr(up, "filename", None):
+            raise HTTPException(status_code=400, detail="请选择要上传的图片文件")
+        data = await up.read()
+        if len(data) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="图片超过 10MB")
+        os.makedirs(os.path.join(project_dir, _COVER_DIR), exist_ok=True)
+        ext = os.path.splitext(up.filename)[1].lower()
+        ext = ext if ext in (".png", ".jpg", ".jpeg", ".webp") else ".png"
+        dest = os.path.join(project_dir, _COVER_DIR, f"cover{ext}")
+        with open(dest, "wb") as f:
+            f.write(data)
+        # 清理其它扩展名旧封面
+        for old in ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp"):
+            p = os.path.join(project_dir, _COVER_DIR, old)
+            if p != dest and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        ref = f"/projects/{project_id}/cover"
+        _set_project_cover(project_id, ref)
+        return {"ok": True, "cover": ref, "source": "upload"}
+    body = await request.json()
+    url = (body or {}).get("url")
+    if url is not None:
+        # 空字符串 = 移除封面；非空 = 指定外部 URL
+        _set_project_cover(project_id, url or "")
+        return {"ok": True, "cover": url or "", "source": "url" if url else "clear"}
+    raise HTTPException(status_code=400, detail="请上传图片文件或提供 url")
+
+
+@router.post("/projects/{project_id}/cover/generate")
+async def generate_cover(project_id: str, user: dict = Depends(require_auth)):
+    """自动生成封面：配置 AGNES_API_KEY 时走真实文生图（agnes-image-2.5-flash），
+    否则本地 Pillow 生成标题封面（离线可用）。生成后更新项目 cover 并同步已发布书籍。"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    info = project_manager._read_project(project_id)
+    name = info.name if info else "未命名小说"
+    genre = info.genre if info else "科幻"
+    style = info.style if info else ""
+    os.makedirs(os.path.join(project_dir, _COVER_DIR), exist_ok=True)
+    dest = os.path.join(project_dir, _COVER_DIR, "cover.png")
+    source = "ai"
+    if getattr(media_generator, "configured", False):
+        try:
+            prompt = (f"小说封面设计，竖版图书封面 3:4。书名主题：{name}；题材：{genre}；"
+                      f"风格：{style or '大气'}。画面有强烈氛围与视觉冲击，构图适合放书名，"
+                      f"无文字、无水印、无印章。")
+            img = await media_generator.generate_image(prompt, size="2K", ratio="3:4")
+            img_url = img.get("url")
+            if img_url and _download_to_file(img_url, dest):
+                source = "ai"
+            else:
+                source = "ai_failed"
+                if not _local_cover_fallback(project_dir, name, genre, style):
+                    raise HTTPException(status_code=502, detail="封面生成失败（AI 无返回且本地兜底不可用）")
+        except Exception as e:  # noqa: BLE001
+            source = "ai_failed"
+            if not _local_cover_fallback(project_dir, name, genre, style):
+                raise HTTPException(status_code=502, detail=f"封面生成失败：{str(e)[:120]}")
+    else:
+        source = "local"
+        if not _local_cover_fallback(project_dir, name, genre, style):
+            raise HTTPException(status_code=502, detail="本地封面生成不可用（缺 Pillow）")
+    ref = f"/projects/{project_id}/cover"
+    _set_project_cover(project_id, ref)
+    return {"ok": True, "cover": ref, "source": source, "project_id": project_id}

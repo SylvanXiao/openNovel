@@ -262,19 +262,19 @@ export default function ProjectsPage() {
               <FileText size={48} className="mx-auto mb-4" style={{ color: 'var(--muted-foreground)' }} />
               <h2 className="text-xl font-semibold mb-2" style={{ fontFamily: 'var(--font-serif)' }}>导入项目</h2>
               <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                选择项目备份 JSON 文件（project.json 或 {`{ project, idea }`} 备份结构）导入为新项目
+                选择项目备份导入为新项目：.json（project.json 或 {`{ project, idea }`} 备份结构）本地解析，或 .zip 整包（章节 / 设定库 / 角色 / 成书）上传导入
               </p>
             </div>
             <label
               className="flex flex-col items-center justify-center gap-2 w-full border-2 border-dashed rounded-xl py-12 cursor-pointer transition-colors hover:bg-[var(--muted)]"
               style={{ borderColor: 'var(--border)' }}
             >
-              <Upload size={28} style={{ color: 'var(--muted-foreground)' }} />
-              <span className="text-sm" style={{ color: 'var(--primary)' }}>点击选择 .json 文件</span>
-              <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>本地解析，不经过网络上传</span>
+              <Upload size={28} style={{ color: 'var(--primary)' }} />
+              <span className="text-sm" style={{ color: 'var(--primary)' }}>点击选择 .json / .zip 文件</span>
+              <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>.json 本地解析 · .zip 整包上传导入</span>
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,application/json,.zip,application/zip"
                 className="hidden"
                 disabled={importBusy}
                 onChange={async (e) => {
@@ -284,15 +284,22 @@ export default function ProjectsPage() {
                   try {
                     setImportBusy(true);
                     setImportMsg(null);
-                    const text = await file.text();
-                    const parsed = JSON.parse(text);
-                    const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as any).project
-                      ? parsed
-                      : { project: parsed };
-                    const name = (payload.project as any)?.name;
-                    if (!name) throw new Error('备份中缺少项目书名（name 字段）');
-                    const res = await api.importProject(payload as { project: Record<string, unknown>; idea?: string });
-                    setImportMsg(`成功导入《${res.project.name || name}》`);
+                    if (file.name.toLowerCase().endsWith('.zip')) {
+                      // ZIP 整包：上传后端解压导入
+                      const res = await api.importProjectZip(file);
+                      setImportMsg(`成功导入《${res.project.name}》`);
+                    } else {
+                      // JSON：本地解析后提交
+                      const text = await file.text();
+                      const parsed = JSON.parse(text);
+                      const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as any).project
+                        ? parsed
+                        : { project: parsed };
+                      const name = (payload.project as any)?.name;
+                      if (!name) throw new Error('备份中缺少项目书名（name 字段）');
+                      const res = await api.importProject(payload as { project: Record<string, unknown>; idea?: string });
+                      setImportMsg(`成功导入《${res.project.name || name}》`);
+                    }
                     setTimeout(() => {
                       setTab('all');
                       router.replace('/projects', { scroll: false });
@@ -316,7 +323,7 @@ export default function ProjectsPage() {
               <p className="mt-4 text-sm text-center" style={{ color: 'var(--primary)' }}>{importMsg}</p>
             )}
             <div className="mt-6 p-3 rounded-lg text-xs leading-relaxed" style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
-              说明：导入会新建独立项目（新 project_id），并保留备份中的书名 / 类型 / 风格 / 目标字数 / 每章字数等元数据。ZIP 整包导入（含章节与创作资料）为规划中能力。
+              说明：导入会新建独立项目（新 project_id），并保留备份中的书名 / 类型 / 风格 / 目标字数 / 每章字数等元数据。ZIP 整包导入支持章节卷目录、设定库、成书与 idea.txt 一并恢复。
             </div>
           </div>
         ) : isLoading ? (

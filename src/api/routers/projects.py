@@ -4,15 +4,18 @@
 """
 import sys
 import os
+import io
 import json
 import re
 import asyncio
 import logging
+import zipfile
+import shutil
 from collections import OrderedDict
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header, UploadFile, File, Form
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -247,16 +250,21 @@ async def get_project_resources(project_id: str, user: dict = Depends(require_au
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
     
-    # 检查角色档案
+    # 检查角色档案（兼容 设定库/角色.md 与 创作资料/角色档案/）
     characters_dir = os.path.join(project_dir, "创作资料", "角色档案")
     has_characters = os.path.exists(characters_dir)
     character_count = 0
     if has_characters:
         character_files = [f for f in os.listdir(characters_dir) if f.endswith('.md')]
         character_count = len(character_files)
+    if not has_characters and os.path.exists(os.path.join(project_dir, "设定库", "角色.md")):
+        has_characters = True
+        character_count = 1
     
-    # 检查世界观设定
-    worldview_file = os.path.join(project_dir, "创作资料", "世界观手册.md")
+    # 检查世界观设定（兼容 设定库/世界观.md 与 创作资料/世界观手册.md）
+    worldview_file = os.path.join(project_dir, "设定库", "世界观.md")
+    if not os.path.exists(worldview_file):
+        worldview_file = os.path.join(project_dir, "创作资料", "世界观手册.md")
     has_worldview = os.path.exists(worldview_file)
     
     # 检查创作资料
@@ -268,7 +276,7 @@ async def get_project_resources(project_id: str, user: dict = Depends(require_au
         for root, dirs, files in os.walk(materials_dir):
             materials_count += len([f for f in files if f.endswith('.md')])
     
-    # 检查大纲
+    # 检查大纲（兼容 设定库/大纲.md 与 项目根/大纲/）
     outline_dir = os.path.join(project_dir, "大纲")
     has_outline = False
     outline_chapters = 0
@@ -276,6 +284,9 @@ async def get_project_resources(project_id: str, user: dict = Depends(require_au
         outline_files = [f for f in os.listdir(outline_dir) if f.endswith('.md')]
         outline_chapters = len(outline_files)
         has_outline = outline_chapters > 0
+    if not has_outline and os.path.exists(os.path.join(project_dir, "设定库", "大纲.md")):
+        has_outline = True
+        outline_chapters = 1
     
     # 检查章节
     chapters_dir = os.path.join(project_dir, "章节")
@@ -362,18 +373,36 @@ async def get_characters_list(project_id: str, user: dict = Depends(require_auth
                     "word_count": len(content),
                     "content": content,
                 })
+    else:
+        # 兼容新结构：设定库/角色.md 单文件
+        role_file = os.path.join(project_dir, "设定库", "角色.md")
+        if os.path.exists(role_file):
+            with open(role_file, "r", encoding="utf-8") as f:
+                content = f.read()
+            summary = content[:200] + "..." if len(content) > 200 else content
+            characters.append({
+                "filename": "角色.md",
+                "name": "角色设定",
+                "type": "character",
+                "type_label": "角色",
+                "summary": summary,
+                "word_count": len(content),
+                "content": content,
+            })
     
     return {"success": True, "characters": characters}
 
 @router.get("/projects/{project_id}/worldview")
 async def get_worldview(project_id: str, user: dict = Depends(require_auth)):
-    """获取世界观设定内容"""
+    """获取世界观设定内容（设定库/世界观.md 优先，兼容旧创作资料/世界观手册.md）"""
     project_id = _validate_project_id(project_id)
     project_dir = os.path.join(project_manager.projects_root, project_id)
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
     
-    worldview_file = os.path.join(project_dir, "创作资料", "世界观手册.md")
+    worldview_file = os.path.join(project_dir, "设定库", "世界观.md")
+    if not os.path.exists(worldview_file):
+        worldview_file = os.path.join(project_dir, "创作资料", "世界观手册.md")
     
     if not os.path.exists(worldview_file):
         return {"success": True, "has_worldview": False, "content": ""}
@@ -549,6 +578,99 @@ async def import_project(body: ProjectImport, user: dict = Depends(require_auth)
         return {"success": True, "project": result.to_dict(), "message": f"项目《{result.name}》导入成功"}
     except HTTPException:
         raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ZIP 整包导入：安全解压 + 项目结构识别
+_ZIP_MAX_BYTES = 50 * 1024 * 1024  # 50MB 上限
+_ZIP_ALLOWED_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".csv"}
+
+@router.post("/projects/import/zip")
+async def import_project_zip(
+    file: UploadFile = File(...),
+    name: Optional[str] = Form(None),
+    idea: Optional[str] = Form(None),
+    user: dict = Depends(require_auth),
+):
+    """导入项目（ZIP 整包）：章节/设定库/角色/成书等目录结构与 project.json 一起导入。
+    zip 根可为项目目录本身（单层公共目录自动剥离）。"""
+    try:
+        raw = await file.read()
+        if len(raw) > _ZIP_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="ZIP 包超过 50MB 上限")
+        if len(raw) == 0:
+            raise HTTPException(status_code=400, detail="ZIP 包为空")
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+        # 安全校验：拒绝路径穿越 / 绝对路径
+        entries = []
+        for info in zf.infolist():
+            norm = info.filename.replace("\\", "/")
+            if norm.startswith("/") or ".." in norm.split("/"):
+                raise HTTPException(status_code=400, detail=f"ZIP 包含非法路径：{info.filename}")
+            entries.append(norm)
+        if not entries:
+            raise HTTPException(status_code=400, detail="ZIP 包为空")
+
+        # 剥离顶层公共目录（zip 根为单个项目文件夹时）
+        tops = {e.split("/")[0] for e in entries if "/" in e}
+        strip = 0
+        if len(tops) == 1:
+            strip = len(list(tops)[0]) + 1
+
+        # 解析元数据：project.json（可选）
+        meta: Dict[str, Any] = {}
+        for e in entries:
+            rel = e[strip:] if strip else e
+            if rel == "project.json":
+                meta = json.loads(zf.read(e).decode("utf-8", errors="replace"))
+                break
+        if not meta:
+            if not name:
+                raise HTTPException(status_code=400, detail="ZIP 内无 project.json 且未提供 name 字段")
+            meta = {"name": name}
+        elif name:
+            meta["name"] = name
+
+        # 以 project.json 字段建项目（name 必填）
+        if not meta.get("name"):
+            raise HTTPException(status_code=400, detail="导入项目缺少 name 字段")
+        result = project_manager.import_project(meta)
+        project_dir = os.path.join(project_manager.projects_root, result.project_id)
+
+        # 解压文本类文件到项目目录（跳过元数据与系统文件）
+        copied = 0
+        for e in entries:
+            rel = e[strip:] if strip else e
+            if not rel or rel == "project.json":
+                continue
+            base = os.path.basename(rel)
+            if base in (".DS_Store", "Thumbs.db") or rel.startswith("__MACOSX/"):
+                continue
+            ext = os.path.splitext(base)[1].lower()
+            if ext not in _ZIP_ALLOWED_EXTS:
+                continue  # 仅导入文本类文件，忽略二进制资源
+            target = os.path.join(project_dir, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with zf.open(e) as src, open(target, "w", encoding="utf-8") as dst:
+                dst.write(src.read().decode("utf-8", errors="replace"))
+            copied += 1
+        zf.close()
+
+        # 写入创作构思（若提供）
+        if idea:
+            with open(os.path.join(project_dir, "idea.txt"), "w", encoding="utf-8") as f:
+                f.write(idea)
+        # 关联到当前用户（多用户隔离）
+        add_project_to_user(user["id"], result.project_id)
+        return {
+            "success": True,
+            "project": result.to_dict(),
+            "message": f"项目《{result.name}》导入成功（文本文件 {copied} 个）",
+        }
+    except HTTPException:
+        raise
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="不是有效的 ZIP 文件")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

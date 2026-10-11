@@ -321,6 +321,28 @@ class ApiClient {
     });
   }
 
+  // v1.63：ZIP 整包导入（章节 / 设定库 / 角色 / 成书等目录结构 + project.json）
+  async importProjectZip(file: File, name?: string, idea?: string): Promise<{
+    success: boolean;
+    project: Project;
+    message?: string;
+  }> {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (name) fd.append('name', name);
+    if (idea) fd.append('idea', idea);
+    // multipart 需浏览器自动生成 boundary，不能走默认 JSON header——独立 fetch
+    const url = this.baseUrl + '/projects/import/zip';
+    const headers: Record<string, string> = {};
+    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+    const response = await fetch(url, { method: 'POST', body: fd, headers });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'HTTP ' + response.status }));
+      throw new Error(error.detail || 'HTTP ' + response.status);
+    }
+    return response.json();
+  }
+
   async getProjectProgress(projectId: string): Promise<{
     project_progress: { words: number; chapters: number; percentage: number };
     workflow_progress: WorkflowProgress;

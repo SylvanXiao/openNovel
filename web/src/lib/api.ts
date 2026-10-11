@@ -1601,6 +1601,19 @@ class ApiClient {
     return this.request('/settings/mail/test', { method: 'POST' });
   }
 
+  // ── 本地邮件收件箱（v1.59：无 SMTP 时的本地邮件通道） ──
+  async listLocalMails(): Promise<any[]> {
+    return this.request('/mails');
+  }
+
+  async readLocalMail(mid: string): Promise<any> {
+    return this.request(`/mails/${mid}/read`, { method: 'POST' });
+  }
+
+  async deleteLocalMail(mid: string): Promise<any> {
+    return this.request(`/mails/${mid}`, { method: 'DELETE' });
+  }
+
   async bookDetail(bookId: string): Promise<any> {
     return this.request(`/market/books/${bookId}`);
   }

@@ -75,6 +75,13 @@ export async function POST(req: NextRequest) {
                 controller.enqueue(encoder.encode(`📎 本次对话注入设定：${ev.injected}\n\n`));
               } else if (ev.type === 'delta') {
                 controller.enqueue(encoder.encode(ev.content || ''));
+              } else if (ev.type === 'capability') {
+                // v1.63 对话自动调用技能：执行结果入流
+                const icon = ev.status === 'done' ? '✅' : '❌';
+                controller.enqueue(encoder.encode(`\n\n${icon} 技能「${ev.name}」${ev.status === 'done' ? '已自动执行' : '执行失败'}：${ev.result || ''}\n\n`));
+              } else if (ev.type === 'capability_confirm') {
+                // v1.63 需确认能力：提示用户在意图卡片确认执行
+                controller.enqueue(encoder.encode(`\n\n⚠️ 需确认：调用能力「${ev.name}」（${ev.reason || ''}），请在右侧意图卡片确认执行\n\n`));
               } else if (ev.type === 'error') {
                 controller.enqueue(encoder.encode(`\n\n（生成失败：${ev.error}）`));
               }

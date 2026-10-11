@@ -457,6 +457,61 @@ def _parse_chat_annotations(content: str) -> list:
             })
     return annotations
 
+
+def _parse_capability_annotations(content: str) -> list:
+    """v1.63：从AI回复中提取【能力：XXX】标注（对话自动调用技能/插件/MCP）。
+
+    模型在回复中按 prompt 约定，用【能力：能力名】声明需要调用的能力；
+    后端据此按用户三档确认边界自动执行（auto）或交用户确认（confirm）。
+    """
+    import re
+    caps = []
+    for m in re.finditer(r'【能力[：:]\s*([^】]+)】', content):
+        name = m.group(1).strip()
+        if name:
+            caps.append({"name": name, "start": m.start(), "end": m.end()})
+    return caps
+
+
+async def _run_capability_annotation(project_id: str, name: str, user: dict) -> Dict[str, Any]:
+    """v1.63：按用户三档确认边界执行能力标注（复用 execute_intent 能力分支，单一执行路径）。
+
+    - auto（A 档全部 / B 档只读）→ 直接执行能力并返回结果
+    - confirm（B 档敏感 / C 档全部）→ 返回需确认预览
+    - 未注册能力 → 跳过（静默，不影响回复）
+    """
+    from src.core.capability_registry import policy_for_user
+    u_policy = (user or {}).get("agent_policy", "balanced")
+    pol = policy_for_user(name, u_policy)
+    cap = pol.get("capability")
+    if cap is None:
+        return {"status": "skip", "name": name, "reason": "能力未注册"}
+    eff = pol["action"]
+    if eff == "confirm":
+        return {
+            "status": "confirm", "name": name, "capability": cap, "level": u_policy,
+            "reason": pol.get("reason", f"{cap.get('kind')} · {cap.get('side_effect')} → 需确认"),
+        }
+    # auto：真实执行（查询 / 统计 / 发布 / 已安装本地能力等）
+    from src.api.routers.generation import execute_intent, IntentExecuteRequest
+    try:
+        result = await execute_intent(
+            IntentExecuteRequest(
+                project_id=project_id,
+                intent={"action": name, "params": {}, "reply": f"自动调用能力「{name}」"},
+                confirmed=True,
+            ),
+            user,
+        )
+    except Exception as e:  # noqa: BLE001
+        return {"status": "error", "name": name, "result": f"能力执行异常：{str(e)[:200]}"}
+    return {
+        "status": "done" if result.get("success") else "error",
+        "name": name,
+        "result": result.get("result_text") or result.get("error") or "执行完成",
+        "detail": result.get("detail", "") or "",
+    }
+
 @router.post("/projects/{project_id}/chapter-chat/stream")
 async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
     """
@@ -466,7 +521,9 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
     - {"type":"start","chapter_id":"1-1"}
     - {"type":"model","model":"claude-3-5-sonnet-latest"}
     - {"type":"delta","content":"文本增量"}
-    - {"type":"done","chapter_id":"1-1","annotations":[...]}
+    - {"type":"capability","name":"敏感词查重","status":"done","result":"..."}   # v1.63 自动调用执行结果
+    - {"type":"capability_confirm","name":"平台发布助手","level":"balanced","reason":"..."}  # v1.63 需用户确认
+    - {"type":"done","chapter_id":"1-1","annotations":[...],"capability_annotations":[...]}
     - {"type":"error","error":"..."}
     """
     project_id = _validate_project_id(project_id)
@@ -545,11 +602,35 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
                     # 结束标记在下方统一发送（附带解析出的标注）
                     pass
 
+            # v1.63：对话自动调用技能链路——解析【能力：XX】标注并按三档确认边界执行
+            cap_annotations = _parse_capability_annotations(full_content)
+            if cap_annotations:
+                seen = set()
+                for ann in cap_annotations:
+                    cap_name = ann["name"]
+                    if cap_name in seen:
+                        continue
+                    seen.add(cap_name)
+                    cap_run = await _run_capability_annotation(project_id, cap_name, user)
+                    if cap_run["status"] == "confirm":
+                        yield sse({
+                            "type": "capability_confirm", "name": cap_name,
+                            "capability": cap_run.get("capability"),
+                            "level": cap_run.get("level"), "reason": cap_run.get("reason"),
+                        })
+                    elif cap_run["status"] in ("done", "error"):
+                        yield sse({
+                            "type": "capability", "name": cap_name, "status": cap_run["status"],
+                            "result": cap_run.get("result", ""),
+                        })
+                    # skip：未注册能力静默，不影响回复
+
             yield sse({
                 "type": "done",
                 "chapter_id": chapter_id,
                 "response": full_content,
                 "annotations": _parse_chat_annotations(full_content),
+                "capability_annotations": cap_annotations,
             })
         except Exception as e:
             yield sse({"type": "error", "error": str(e)})

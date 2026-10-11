@@ -1,9 +1,27 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, type ReactElement } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
 import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock } from 'lucide-react';
+// v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层）；编排层在服务端 /api/chat 桥接 Python
+import { useChat } from '@ai-sdk/react';
+import ReactMarkdown from 'react-markdown';
+import { getAuthToken } from '@/lib/api';
+
+// react-markdown 排版（与正文气泡一致的紧凑样式）
+const mdComponents: Record<string, (props: any) => ReactElement> = {
+  p: (props: any) => <p style={{ margin: '0 0 6px' }} {...props} />,
+  ul: (props: any) => <ul style={{ margin: '4px 0 8px', paddingLeft: 18 }} {...props} />,
+  ol: (props: any) => <ol style={{ margin: '4px 0 8px', paddingLeft: 18 }} {...props} />,
+  li: (props: any) => <li style={{ margin: '2px 0' }} {...props} />,
+  h1: (props: any) => <h1 style={{ fontSize: 16, margin: '8px 0 4px' }} {...props} />,
+  h2: (props: any) => <h2 style={{ fontSize: 15, margin: '8px 0 4px' }} {...props} />,
+  h3: (props: any) => <h3 style={{ fontSize: 14, margin: '6px 0 4px' }} {...props} />,
+  strong: (props: any) => <strong style={{ fontWeight: 700 }} {...props} />,
+  pre: (props: any) => <pre style={{ background: '#f6f8fa', borderRadius: 8, padding: 8, overflow: 'auto', fontSize: 12, lineHeight: 1.5 }} {...props} />,
+  code: (props: any) => <code style={{ background: '#f1f5f9', borderRadius: 4, padding: '0 3px', fontSize: 12.5 }} {...props} />,
+};
 
 type Dialog = {
   id: string;
@@ -49,9 +67,13 @@ export default function DialogsPage() {
   const [intentResult, setIntentResult] = useState<any>(null);
   const [intentBusy, setIntentBusy] = useState(false);
 
-  const [messages, setMessages] = useState<Msg[]>([]);
-  const [input, setInput] = useState('');
-  const [streaming, setStreaming] = useState(false);
+  // v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层：发送↔停止 / 重新生成 / 流式 / Markdown）
+  // 编排层保留在服务端 /api/chat（桥接 Python chapter-chat/stream：上下文注入 → 伙伴 → 技能 → 模型调度）
+  const { messages, input, handleInputChange, handleSubmit, append, setMessages, stop, isLoading, error: chatError } = useChat({
+    api: '/api/chat',
+    streamProtocol: 'text',
+  });
+  const streaming = isLoading;
   const [plusMenu, setPlusMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [ctxScope, setCtxScope] = useState<'project' | 'all'>('project');
@@ -76,7 +98,8 @@ export default function DialogsPage() {
     rd.readAsText(f);
     e.target.value = '';
   };
-  const [lastReply, setLastReply] = useState('');
+  // lastReply 派生自消息流（最后一条 AI 正文，排除「注入设定」行）
+  const lastReply = [...messages].reverse().find((m) => m.role === 'assistant' && !m.content.startsWith('📎'))?.content || '';
   const msgEndRef = useRef<HTMLDivElement | null>(null);
 
   // 对话框内可操作：伙伴 / 能力（技能·插件·MCP）/ 模型（参考 AI 编码工具与豆包工作）
@@ -205,7 +228,7 @@ export default function DialogsPage() {
       });
       persist([d, ...known.filter((k) => k.id !== d.id)]);
       setCurrent(d);
-      setMessages([]); setLastReply('');
+      setMessages([]);
       setShowNew(false);
       setForm({ chapter_ref: '', title: '' });
     } catch (e: any) {
@@ -227,100 +250,39 @@ export default function DialogsPage() {
     }
   };
 
-  const stop = async (d: Dialog) => {
-    try {
-      const r = await api.stopDialog(d.id, d.project_id);
-      setError(r.message || null);
-      await refreshStatus(d);
-    } catch (e: any) {
-      setError(e.message || '停止失败');
-    }
-  };
-
   const removeLocal = (id: string) => {
     persist(known.filter((k) => k.id !== id));
     if (current?.id === id) { setCurrent(null); setMessages([]); }
   };
 
-  const send = async () => {
-    if (!current || !input.trim() || streaming) return;
-    const msg = input.trim();
-    setInput('');
-    await streamReply(msg);
+  // 组装桥接请求体（参数与旧 SSE 编排一致：章节 / 伙伴 / 能力 / 本地资料 / 知识范围 / 模型）
+  const buildBody = (msg: string) => {
+    const ref = parseChapterRef(current?.chapter_ref);
+    return {
+      project_id: current?.project_id,
+      chapter_id: ref ? `${ref.vol}-${ref.ch}` : current?.id,
+      model: selModel === '自动调度' ? undefined : selModel,
+      partner: selPartner,
+      abilities,
+      context: attach?.text || undefined,   // v1.42.5：本地资料独立 context 注入
+      scope: ctxScope,                       // v1.42.5：知识范围（当前项目 / 全平台）
+      token: getAuthToken() || '',
+    };
   };
 
-  // 流式生成一条回复（发送与「重新生成」共用）；意图识别在对话中进行
-  const streamReply = async (msg: string, appendUser = true) => {
-    if (!current) return;
-    const chapterId = parseChapterRef(current.chapter_ref)
-      ? `${parseChapterRef(current.chapter_ref)!.vol}-${parseChapterRef(current.chapter_ref)!.ch}`
-      : current.id;
-    if (appendUser) setMessages((m) => [...m, { role: 'user', content: msg }]);
-    setStreaming(true);
-    let full = '';
-    setIntent(null); setIntentResult(null);
+  // v1.63：发送 → useChat（AI SDK v5）。意图识别仍在对话中并行进行
+  const send = () => {
+    if (!current || !input.trim() || streaming) return;
+    const msg = input.trim();
+    setIntent(null); setIntentResult(null); setError(null);
     api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
       setIntent(r);
     }).catch(() => { /* 识别失败不阻塞对话 */ });
-    const chatBody = {
-      chapter_id: chapterId,
-      message: msg,
-      model: selModel === '自动调度' ? undefined : selModel,
-      partner: selPartner,
-      abilities: abilities,
-      context: attach?.text || undefined,  // v1.42.5：本地资料独立 context 注入
-      scope: ctxScope,                     // v1.42.5：知识范围（当前项目 / 全平台）
-    };
-    try {
-      await api.chapterChatStream(
-        current.project_id,
-        chatBody,
-        {
-          onStart: (info) => {
-            // v1.46：注入设定摘要 → 对话流顶部感知气泡（仅当确有注入）
-            if (info?.injected) {
-              setMessages((m) => [...m, { role: 'assistant', content: `📎 本次对话注入设定：${info.injected}` }]);
-            }
-          },
-          onDelta: (_d, acc) => {
-            full = acc;
-            setMessages((m) => {
-              const arr = [...m];
-              const last = arr[arr.length - 1];
-              if (last && last.role === 'assistant') {
-                arr[arr.length - 1] = { role: 'assistant', content: acc };
-              } else {
-                arr.push({ role: 'assistant', content: acc });
-              }
-              return arr;
-            });
-          },
-          onModel: (model) => setCurrent((c) => (c ? { ...c, model } : c)),
-        }
-      );
-      setLastReply(full);
-      setCurrent((c) => (c ? { ...c, last_user_msg: msg, last_short: full.slice(0, 120) } : c));
-      const s = await api.dialogStatus(current.id).catch(() => null);
-      if (s) setCurrent((c) => (c ? { ...c, ...s } : c));
-    } catch (e: any) {
-      try {
-        const r = await api.chapterChat(current.project_id, { chapter_id: chapterId, message: msg, model: selModel === '自动调度' ? undefined : selModel, abilities, context: attach?.text || undefined, scope: ctxScope });
-        if (r.error) throw new Error(r.error);
-        const resp = r.response || '';
-        full = resp;
-        setMessages((m) => [...m, { role: 'assistant', content: resp }]);
-        setLastReply(resp);
-      } catch (e2: any) {
-        setError(e2.message || '生成失败');
-        setMessages((m) => [...m, { role: 'assistant', content: `（生成失败：${e2.message}）` }]);
-      }
-    } finally {
-      setStreaming(false);
-    }
+    handleSubmit(undefined as any, { body: buildBody(msg) });
   };
 
-  // 重新生成：落在每条 AI 生成内容下方，按当前伙伴 / 模型重跑该条对应的用户消息（其后消息移除）
-  const regenAt = async (idx: number) => {
+  // v1.63：重新生成 → 截断消息流后 append（按当前伙伴 / 模型重跑目标用户消息，其后消息移除）
+  const regenAt = (idx: number) => {
     if (!current || streaming) return;
     let userMsg: string | null = null;
     let cutIdx = 0;
@@ -328,10 +290,19 @@ export default function DialogsPage() {
       if (messages[i].role === 'user') { userMsg = messages[i].content; cutIdx = i; break; }
     }
     if (!userMsg) return;
-    setLastReply('');
-    setMessages((prev) => prev.slice(0, cutIdx + 1));
-    await streamReply(userMsg, false);
+    setError(null);
+    setMessages(messages.slice(0, cutIdx + 1));
+    setIntent(null); setIntentResult(null);
+    api.recognizeIntent({ user_input: userMsg, project_id: current.project_id }).then((r: any) => {
+      setIntent(r);
+    }).catch(() => { /* 识别失败不阻塞对话 */ });
+    append({ role: 'user', content: userMsg }, { body: buildBody(userMsg) });
   };
+
+  // v1.63：useChat 请求错误 → 并入现有 error 条
+  useEffect(() => {
+    if (chatError) setError((chatError as any)?.message || '对话请求失败');
+  }, [chatError]);
 
   const writeChapter = async () => {
     if (!current || !lastReply) return;
@@ -410,9 +381,9 @@ export default function DialogsPage() {
       // v1.47：意图执行结果并入对话流——只读动作自动执行后在对话中直接可见（参考 AI 编码工具）
       if (r?.success) {
         const modeTag = r.policy === 'auto' ? '（已自动执行）' : r.policy === 'confirm' ? '（已确认执行）' : '';
-        setMessages((m) => [...m, { role: 'assistant', content: `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}` }]);
+        setMessages((m) => [...m, { role: 'assistant', content: `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}` }] as any);
       } else {
-        setMessages((m) => [...m, { role: 'assistant', content: `⚠️ 意图「${intent.intent}」未完成：${r.result_text || '请查看上方详情或重试'}` }]);
+        setMessages((m) => [...m, { role: 'assistant', content: `⚠️ 意图「${intent.intent}」未完成：${r.result_text || '请查看上方详情或重试'}` }] as any);
       }
     } catch (e: any) {
       setError('意图执行失败：' + (e.message || e));
@@ -472,10 +443,7 @@ export default function DialogsPage() {
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>对话控制 · 章节会话</h1>
           <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>直接在对话中输入创作指令 → AI 流式回复并自动识别意图 · 伙伴 / 技能 / 插件 / MCP / 模型在对话框内操作</p>
         </div>
-        <Link href="/dialogs-new" style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
-          <Sparkles size={13} /> 新版对话
-        </Link>
-        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
+        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
           <History size={13} /> 项目版本
         </Link>
         <Link href="/workspace" style={{ fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
@@ -503,7 +471,7 @@ export default function DialogsPage() {
       <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 8 }}>
           {known.map((d) => (
-            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); setLastReply(''); refreshStatus(d); }}
+            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); refreshStatus(d); }}
               style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fff', cursor: 'pointer' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title || d.id}</strong>
@@ -566,15 +534,20 @@ export default function DialogsPage() {
               <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
                 {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>直接输入创作指令即可——AI 自动回复并识别意图（如写章节 / 查设定 / 生成大纲 / 发布等），需要确认的动作会在此展示</p>}
                 {messages.map((m, i) => {
-                  // 每条 AI 生成内容下方提供「重新生成」（排除设定注入气泡与失败占位；生成中隐藏避免误操作）
+                  // 每条 AI 生成内容下方提供「重新生成」（排除设定注入行与失败占位；生成中隐藏避免误操作）
                   const showRegen = m.role === 'assistant' && !streaming && !m.content.startsWith('📎') && !m.content.startsWith('（生成失败');
                   return (
                     <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
-                      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap',
-                        background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#2d2d2d',
-                        padding: '8px 12px', borderRadius: 10, border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
-                        {m.content}
-                      </p>
+                      {m.role === 'user' ? (
+                        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', background: '#6366f1', color: '#fff', padding: '8px 12px', borderRadius: 10 }}>
+                          {m.content}
+                        </p>
+                      ) : (
+                        // v1.63：AI 回复 Markdown 渲染（流式逐 token 更新）
+                        <div style={{ background: '#fff', color: '#2d2d2d', padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, lineHeight: 1.7, maxWidth: '100%', overflowWrap: 'break-word', minWidth: '60%' }}>
+                          <ReactMarkdown components={mdComponents as any}>{m.content}</ReactMarkdown>
+                        </div>
+                      )}
                       {showRegen && (
                         <button onClick={() => regenAt(i)} title="按当前伙伴 / 模型重新生成这条回复（其后的消息会移除）"
                           style={{ padding: '3px 10px', borderRadius: 6, border: '1px solid #e5e7eb', background: '#fff', color: '#6b7280', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -584,7 +557,7 @@ export default function DialogsPage() {
                     </div>
                   );
                 })}
-                {streaming && <p style={{ margin: 0, fontSize: 12, color: '#2563eb' }}>正在生成…</p>}
+                {streaming && <p style={{ margin: 0, fontSize: 12, color: '#2563eb' }}>正在思考…</p>}
                 {intent && (
                   <div style={{ marginTop: 2, fontSize: 13, background: '#faf5ff', border: '1px solid #e9d5ff', padding: 12, borderRadius: 10, display: 'grid', gap: 6, alignSelf: 'flex-start', width: '92%' }}>
                     <p style={{ margin: 0 }}><b>意图：</b>{intent.intent}（置信度 {Math.round((intent.confidence || 0) * 100)}%）</p>
@@ -694,10 +667,10 @@ export default function DialogsPage() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
-                  placeholder={streaming ? '正在生成…（点击右侧按钮停止）' : `向 ${selPartner} 发消息或创建任务… ｜ 使用技能 @ 添加资料`} disabled={streaming}
+                <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
+                  placeholder={streaming ? '正在思考…（点击右侧按钮停止）' : `向 ${selPartner} 发消息或创建任务… ｜ 使用技能 @ 添加资料`} disabled={streaming}
                   style={{ flex: 1, padding: '11px 14px', borderRadius: 22, border: '1px solid #ddd', fontSize: 13, outline: 'none' }} />
-                <button onClick={streaming ? () => stop(current) : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
+                <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
                   style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#dc2626' : '#6366f1', color: '#fff', cursor: (!streaming && !input.trim()) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   {streaming ? <Square size={16} /> : <Send size={18} />}
                 </button>

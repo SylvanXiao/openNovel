@@ -1,41 +1,102 @@
 import { NextRequest } from 'next/server';
-import { createOpenAI } from '@ai-sdk/openai';
-import { streamText } from 'ai';
-import fs from 'fs';
-import path from 'path';
 
-// 从 config/agent-config.json 读取 tokenhub（腾讯云 DeepSeek）凭据，key 只存在于服务端
-function loadTokenHub(): { baseUrl: string; apiKey: string; model: string } {
-  const cfgPath = path.resolve(process.cwd(), '../config/agent-config.json');
-  const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-  const creds = (raw.model_credentials || []) as any[];
-  const hub = creds.find(
-    (c: any) => c.status === 'active' && c.provider === 'openai' && (c.base_url || '').includes('tokenhub')
-  ) || creds.find((c: any) => c.status === 'active' && c.provider === 'openai');
-  if (!hub || !hub.api_key || hub.api_key.startsWith('${')) {
-    throw new Error('未找到可用的 tokenhub 模型凭据');
-  }
-  return { baseUrl: hub.base_url, apiKey: hub.api_key, model: hub.model_name };
-}
-
-const hub = loadTokenHub();
-const openai = createOpenAI({ baseURL: hub.baseUrl, apiKey: hub.apiKey });
+// 桥接层：useChat（AI SDK v5，text stream）→ 自研编排层（Python FastAPI chapter-chat/stream SSE）
+// 保留后端全部编排：章节上下文注入 → 伙伴人设 → 技能/插件能力 → 模型调度 → 流式生成
+const BACKEND = process.env.BACKEND_URL || 'http://127.0.0.1:8003';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, system } = await req.json();
-    const result = streamText({
-      model: openai(hub.model),
-      system:
-        system ||
-        '你是 OpenNovel（AI 小说创作平台）的创作助手「青鸾」。' +
-        '帮助用户进行小说创作：构思情节、打磨文笔、审校章节、设计人物与世界观。' +
-        '回答使用简体中文，条理清晰，创作建议具体可执行。',
-      messages,
+    const body = await req.json();
+    const messages: Array<{ role: string; content: string }> = body.messages || [];
+    const last = [...messages].reverse().find((m) => m.role === 'user');
+    if (!last) {
+      return new Response(JSON.stringify({ error: '缺少用户消息' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+    const msg = String(last.content || '');
+
+    // 编排参数（由前端 useChat body 传入，保持与旧 SSE 调用一致）
+    const projectId = body.project_id || '';
+    const chapterId = body.chapter_id || '';
+    const partner = body.partner || '青鸾';
+    const abilities: string[] = body.abilities || [];
+    const context = body.context || '';
+    const scope: 'project' | 'all' = body.scope === 'all' ? 'all' : 'project';
+    const model = body.model || undefined;
+    const token = body.token || '';
+
+    if (!projectId || !chapterId) {
+      return new Response(JSON.stringify({ error: '缺少 project_id / chapter_id（请选择项目内会话）' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    // 转发到 Python 编排 SSE；req.signal 支持 useChat stop() 的中断
+    const upstream = await fetch(`${BACKEND}/projects/${encodeURIComponent(projectId)}/chapter-chat/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ chapter_id: chapterId, message: msg, model, partner, abilities, context, scope }),
+      signal: req.signal,
     });
-    return result.toTextStreamResponse();
+
+    if (!upstream.ok || !upstream.body) {
+      const errText = await upstream.text().catch(() => '');
+      return new Response(
+        JSON.stringify({ error: `编排服务错误 ${upstream.status}：${errText.slice(0, 200)}` }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const reader = upstream.body.getReader();
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let buffer = '';
+        let injectedSent = false;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let idx;
+            while ((idx = buffer.indexOf('\n\n')) >= 0) {
+              const raw = buffer.slice(0, idx);
+              buffer = buffer.slice(idx + 2);
+              const dataLine = raw.split('\n').find((l) => l.startsWith('data:'));
+              if (!dataLine) continue;
+              let ev: Record<string, any>;
+              try { ev = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
+              if (ev.type === 'start' && ev.injected && !injectedSent) {
+                injectedSent = true;
+                controller.enqueue(encoder.encode(`📎 本次对话注入设定：${ev.injected}\n\n`));
+              } else if (ev.type === 'delta') {
+                controller.enqueue(encoder.encode(ev.content || ''));
+              } else if (ev.type === 'error') {
+                controller.enqueue(encoder.encode(`\n\n（生成失败：${ev.error}）`));
+              }
+            }
+          }
+        } catch (e: any) {
+          if (e?.name !== 'AbortError') {
+            controller.enqueue(encoder.encode(`\n\n（生成中断：${e?.message || e}）`));
+          }
+        } finally {
+          try { reader.releaseLock(); } catch { /* noop */ }
+          controller.close();
+        }
+      },
+      cancel() {
+        try { reader.cancel(); } catch { /* noop */ }
+      },
+    });
+
+    return new Response(stream, {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' },
+    });
   } catch (e: any) {
     return new Response(JSON.stringify({ error: e?.message || 'chat 代理失败' }), {
       status: 500,

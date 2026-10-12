@@ -1,17 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Serif_SC } from "next/font/google";
 import "./globals.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-});
-
-const notoSerif = Noto_Serif_SC({
-  subsets: ["latin"],
-  weight: ["400", "700"],
-  variable: "--font-serif",
-});
 
 // 首屏主题脚本：在 React 水合之前读取 localStorage 设置 data-theme，
 // 避免深色主题用户刷新时出现浅色闪烁（FOUC）。
@@ -42,7 +30,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className={`${inter.variable} ${notoSerif.variable} antialiased`}>
+      <body className="antialiased">
         {children}
       </body>
     </html>

@@ -8,6 +8,9 @@
 /* ---------- 主题 token：极简（纸感浅色，默认） ---------- */
 /* 对齐原型「暖纸工作台」：--page #F3F0E8 / --bg #FFFDF8 / 青墨 #176C6B 唯一强调 */
 :root {
+  /* 字体栈：本地系统字体，离线可构建（不再依赖 next/font/google 联网拉取） */
+  --font-sans: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Songti SC", "SimSun", "STSong", "Noto Serif CJK SC", Georgia, serif;
   --background: #f3f0e8;
   --foreground: #262119;
   --card: #fffdf8;

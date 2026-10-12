@@ -153,7 +153,7 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
       {groups.map((g) => (
         <div key={g.label} style={{ marginBottom: 20 }}>
           <h2 style={{ fontSize: 14, color: 'var(--muted-foreground)', margin: '0 0 10px' }}>{g.label}（{g.items.length}）</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 14 }}>
             {g.items.map((s) => {
               const sRuns = (runs[s.id] || []).slice(0, 2);
               return (

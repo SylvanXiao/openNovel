@@ -152,6 +152,18 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       if (genDialog === "setting") {
         const res = await api.executeIntent({ project_id: projectId, intent: { action: genKind, params: {} } });
         setGenMsg(res?.result_text || res?.error || "已执行");
+        // 生成成功：关闭弹窗，自动打开设定档案并展示对应页签，让用户立即看到生成结果
+        if (res?.success) {
+          setGenDialog(null);
+          try {
+            const m = await api.getMaterials(projectId);
+            setMaterials({ worldview: m.worldview, outline: m.outline, characters: m.characters || [] });
+            setMaterialsTab((genKind === "character" ? "characters" : genKind) as "worldview" | "outline" | "characters");
+            setMaterialsOpen(true);
+          } catch {
+            /* 面板保持关闭，提示信息仍可见 */
+          }
+        }
       } else if (genDialog === "chapter") {
         const res = await api.executeIntent({
           project_id: projectId,
@@ -1526,6 +1538,13 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             {genMsg && (
               <p className="mt-3 text-xs rounded-lg p-2 break-all" style={{ background: "var(--muted)" }}>
                 {genMsg}
+              </p>
+            )}
+
+            {genLoading && (
+              <p className="mt-3 text-xs opacity-60 flex items-center gap-2">
+                <span className="inline-block w-3 h-3 rounded-full border-2 border-[var(--primary)] border-t-transparent animate-spin" />
+                正在生成，首次约需 30~60 秒，请勿关闭弹窗…
               </p>
             )}
 

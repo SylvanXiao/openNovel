@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  MessageSquare, ListTodo, Rocket, BookOpen, Clock,
+  ListTodo, Clock,
   TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -175,22 +175,6 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>跳过</button>
           </div>
         )}
-
-        {/* 快捷操作条 */}
-        <div className="flex items-center gap-2 flex-wrap px-4 py-3 rounded-lg border"
-          style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
-          <span className="text-xs font-medium" style={{ color: "var(--muted-foreground)" }}>快捷操作</span>
-          <Link href={`/dialogs?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90 inline-flex items-center gap-1"
-            style={{ backgroundColor: "var(--primary)" }}><MessageSquare size={14} /> + 新对话</Link>
-          <Link href={`/tasks?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-            style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><ListTodo size={14} /> + 新任务</Link>
-          <Link href={`/market?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-            style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><Rocket size={14} /> 发布</Link>
-          <Link href={`/market`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-            style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><BookOpen size={14} /> 小说市场</Link>
-          <Link href={`/schedules?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-            style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><Clock size={14} /> 定时任务</Link>
-        </div>
 
         {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">

@@ -190,7 +190,6 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><BookOpen size={14} /> 小说市场</Link>
           <Link href={`/schedules?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
             style={{ borderColor: "var(--border)", color: "var(--foreground)" }}><Clock size={14} /> 定时任务</Link>
-          <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>工作台 = 项目速览 + 高频入口；完整功能在各 Tab</span>
         </div>
 
         {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}

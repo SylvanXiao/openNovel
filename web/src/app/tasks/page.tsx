@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { ListTodo, Plus, RefreshCw } from 'lucide-react';
+import { ListTodo, RefreshCw } from 'lucide-react';
 
 type Task = {
   id: string;
@@ -30,8 +30,6 @@ const STATUS_COLOR: Record<string, string> = {
   待验收: '#7c3aed', 进行中: '#2563eb', 排队: '#6b7280', 暂停: '#d97706', 已完成: '#059669', 阻塞: '#dc2626',
 };
 
-const EMPTY_FORM = { title: '', phase: '章节', brief: '', assign_type: '伙伴' as '伙伴' | '小队', assign_to: '青鸾', model: '自动调度', tier: '均衡' };
-
 export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: string }) {
   // 支持 ?project= 参数（平台侧栏「新工作任务」全局入口选项目后跳转）；内嵌工作台 tab 时直接用 prop
   const [projectId, setProjectId] = useState(embeddedProjectId || '');
@@ -44,13 +42,10 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Task | null>(null);
   const [list, setList] = useState<Task[]>([]);
-  const [partners, setPartners] = useState<string[]>([]);
   const [squads, setSquads] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
   const [editing, setEditing] = useState<Task | null>(null);
   const [editForm, setEditForm] = useState({ title: '', brief: '', phase: '章节', model: '自动调度', tier: '均衡' });
 
@@ -70,7 +65,6 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    api.listPartners?.().then((p) => setPartners(Object.keys(p || {}))).catch(() => {});
     api.listSquads?.().then((s) => setSquads(Object.keys(s || {}))).catch(() => {});
   }, []);
 
@@ -79,19 +73,6 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
   const summary = STATUSES.slice(1)
     .map((s) => `${s} ${list.filter((t) => t.status === s).length}`)
     .filter((x) => !x.endsWith(' 0')).join(' · ');
-
-  const create = async () => {
-    if (!form.title.trim()) { setError('请填写任务标题'); return; }
-    if (form.assign_type === '伙伴' && !form.assign_to) { setError('请选择指派伙伴'); return; }
-    try {
-      await api.createTask({ ...form, title: form.title.trim(), project_id: projectId });
-      setShowNew(false);
-      setForm(EMPTY_FORM);
-      await load();
-    } catch (e: any) {
-      setError(e.message || '创建失败');
-    }
-  };
 
   const openEdit = (t: Task) => {
     setEditing(t);
@@ -170,10 +151,6 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
             </button>
           </>
         )}
-        <button onClick={() => setShowNew(!showNew)} disabled={!projectId}
-          style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: projectId ? 'var(--primary)' : 'color-mix(in srgb, var(--primary) 45%, var(--card))', color: 'var(--primary-foreground)', cursor: projectId ? 'pointer' : 'not-allowed', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          　＋ 新建任务
-        </button>
       </div>
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
@@ -190,25 +167,6 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索任务 / 伙伴 / 阶段…"
           style={{ marginLeft: 'auto', padding: '6px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12, width: 220 }} />
       </div>
-
-      {showNew && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: 'var(--card)', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
-          <input placeholder="任务标题 *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <select value={form.phase} onChange={(e) => setForm({ ...form, phase: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
-            {PHASES.map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <select value={form.assign_type} onChange={(e) => setForm({ ...form, assign_type: e.target.value as '伙伴' | '小队', assign_to: e.target.value === '小队' && squads[0] ? squads[0] : '青鸾' })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
-            <option value="伙伴">伙伴 · 单点指派</option>
-            <option value="小队">小队 · 整队协作</option>
-          </select>
-          <select value={form.assign_to} onChange={(e) => setForm({ ...form, assign_to: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
-            {(form.assign_type === '伙伴' ? partners : squads).map((n) => <option key={n}>{n}</option>)}
-          </select>
-          <input placeholder="任务说明" value={form.brief} onChange={(e) => setForm({ ...form, brief: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <input placeholder="模型（默认自动调度）" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: 'var(--primary-foreground)', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
-        </div>
-      )}
 
       {editing && (
         <div style={{ border: '1px solid #6366f1', borderRadius: 12, padding: 16, marginBottom: 16, background: 'var(--card)', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
@@ -272,7 +230,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: 'var(--muted-foreground)', fontSize: 13 }}>暂无任务（切换筛选或新建任务）</td></tr>
+                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: 'var(--muted-foreground)', fontSize: 13 }}>暂无任务（切换筛选；新建任务请在左侧「创作工具 → 新工作任务」）</td></tr>
               )}
             </tbody>
           </table>

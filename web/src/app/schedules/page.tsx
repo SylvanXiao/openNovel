@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { Clock, Plus, Play, Trash2, RefreshCw, Package } from 'lucide-react';
+import { Clock, Play, Trash2, RefreshCw, Package } from 'lucide-react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 
 type Schedule = {
@@ -31,9 +31,6 @@ type Run = {
   note?: string;
 };
 
-const FREQS = ['每日', '每周', '仅执行一次', '自定义周期'];
-const ACTIONS = ['执行任务', '发布检查', '生成灵感'];
-
 export default function SchedulesPage({ embedded, embeddedProjectId }: { embedded?: boolean; embeddedProjectId?: string }) {
   const [projectId, setProjectId] = useState(embeddedProjectId || '');
   const [projectName, setProjectName] = useState('');
@@ -43,20 +40,15 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<{ title: string; detail: string } | null>(null);
 
-  const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ project_id: '', title: '', freq: '每日' as string, action: '执行任务', partner: '自动调度', phase: '章节' });
-
   // 项目内 Tab 跳转带 ?project=：自动预填并只显示本项目 + 平台级任务（不跳转平台页语义）
   useEffect(() => {
     if (embeddedProjectId) {
       setProjectId(embeddedProjectId);
-      setForm((f) => ({ ...f, project_id: embeddedProjectId }));
       return;
     }
     const p = new URLSearchParams(window.location.search).get('project');
     if (p) {
       setProjectId(p);
-      setForm((f) => ({ ...f, project_id: p }));
       api
         .listProjects()
         .then((r) => {
@@ -87,25 +79,6 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
   }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
-
-  const create = async () => {
-    if (!form.title.trim()) { setError('请填写定时任务标题'); return; }
-    try {
-      await api.createSchedule({
-        project_id: form.project_id || undefined,
-        title: form.title.trim(),
-        freq: form.freq as any,
-        action: form.action,
-        partner: form.partner,
-        phase: form.phase,
-      });
-      setShowNew(false);
-      setForm({ project_id: '', title: '', freq: '每日', action: '执行任务', partner: '自动调度', phase: '章节' });
-      await load();
-    } catch (e: any) {
-      setError(e.message || '创建失败');
-    }
-  };
 
   const runNow = async (s: Schedule) => {
     try {
@@ -151,7 +124,7 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
           </h1>
           <p style={{ margin: '2px 0 0', color: 'var(--muted-foreground)', fontSize: 13 }}>
             {projectId
-              ? '当前只显示「本项目 + 平台级」任务 · 新建默认归属本项目 · 不跳转平台页'
+              ? '只显示「本项目 + 平台级」任务 · 新建定时任务在左侧「创作工具 → 新工作任务（勾选创建为定时任务）」'
               : '平台级与项目级分组展示；执行记录（execute_action 产物）随卡回显；项目内只显示「本项目 + 平台级」'}
           </p>
         </div>
@@ -166,28 +139,7 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
         <button onClick={load} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer' }}>
           <RefreshCw size={15} />
         </button>
-        <button onClick={() => setShowNew(!showNew)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          <Plus size={14} /> 新定时任务
-        </button>
       </div>
-
-      {showNew && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: 'var(--card)', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))' }}>
-          <input placeholder="任务标题 *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <input placeholder="项目 ID（留空=平台级）" value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <select value={form.freq} onChange={(e) => setForm({ ...form, freq: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
-            {FREQS.map((f) => <option key={f}>{f}</option>)}
-          </select>
-          <select value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
-            {ACTIONS.map((a) => <option key={a}>{a}</option>)}
-          </select>
-          <select value={form.phase} onChange={(e) => setForm({ ...form, phase: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }}>
-            {['章节', '大纲', '设定', '人物', '审校', '复盘'].map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <input placeholder="指派伙伴（默认自动调度）" value={form.partner} onChange={(e) => setForm({ ...form, partner: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: 'var(--primary-foreground)', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
-        </div>
-      )}
 
       {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
       {loading && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>加载中…</p>}

@@ -24,6 +24,8 @@ interface Props {
   onContinue: (chapter?: WorkspaceChapter) => void;
   targetWords?: number;
   onOpenMediaStudio?: () => void;
+  /** 点击创作流程阶段 → 发起该阶段创作任务（父组件打开新建任务弹窗并预填阶段） */
+  onStartPhase?: (phase: string) => void;
 }
 
 interface TaskItem {
@@ -38,7 +40,7 @@ interface TaskItem {
 
 const AVATAR_COLORS = ['#C4633F', '#2E6B63', '#5B4BD1', '#B77A16', '#7C7262', '#B4485E', '#176C6B', '#8B5CF6', '#0E7490', '#B45309'];
 
-export function WorkspaceDashboard({ projectId, projectName, chapters, onContinue, targetWords = 0, onOpenMediaStudio }: Props) {
+export function WorkspaceDashboard({ projectId, projectName, chapters, onContinue, targetWords = 0, onOpenMediaStudio, onStartPhase }: Props) {
   const [progress, setProgress] = useState<{ words: number; chapters: number; percentage: number } | null>(null);
   const [phase, setPhase] = useState<string>("");
   const [completedPhases, setCompletedPhases] = useState<string[]>([]);
@@ -285,7 +287,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
         <div className="rounded-lg border" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
           <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
             <h2 className="text-sm font-semibold serif" style={{ color: "var(--foreground)" }}>创作流程</h2>
-            <span className="ml-2 text-xs" style={{ color: "var(--muted-foreground)" }}>点击阶段筛选任务</span>
+            <span className="ml-2 text-xs" style={{ color: "var(--muted-foreground)" }}>点击阶段发起创作任务</span>
             <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>
               {phase ? `${phase} 阶段` : "章节阶段"} · 进度 {Math.round((flowStep / 8) * 100)}%
             </span>
@@ -296,15 +298,20 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               const cur = !done && i === flowStep;
               return (
                 <div key={s} className="flex items-center gap-1 shrink-0">
-                  <div className={`flex flex-col items-center gap-1 px-2 py-1 rounded-lg ${cur ? "border" : ""}`}
-                    style={cur ? { borderColor: "var(--primary)", backgroundColor: "color-mix(in srgb, var(--primary) 8%, transparent)" } : undefined}>
+                  <button
+                    type="button"
+                    onClick={() => onStartPhase?.(s)}
+                    title={`发起「${s}」创作任务`}
+                    className={`flex flex-col items-center gap-1 px-2 py-1 rounded-lg transition-colors cursor-pointer hover:bg-[var(--muted)] ${cur ? "border" : ""}`}
+                    style={cur ? { borderColor: "var(--primary)", backgroundColor: "color-mix(in srgb, var(--primary) 8%, transparent)" } : undefined}
+                  >
                     <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${
                       done ? "text-white" : cur ? "text-[var(--primary)]" : ""}`}
                       style={done ? { backgroundColor: "var(--primary)" } : cur ? { border: "1px solid var(--primary)" } : { backgroundColor: "var(--muted)", color: "var(--muted-foreground)" }}>
                       {done ? <CheckCircle2 size={14} /> : i + 1}
                     </span>
                     <span className="text-[11px]" style={{ color: done || cur ? "var(--foreground)" : "var(--muted-foreground)" }}>{s}</span>
-                  </div>
+                  </button>
                   {i < FLOW_STEPS.length - 1 && (
                     <span className="text-[var(--border)]"><ArrowRight size={14} /></span>
                   )}

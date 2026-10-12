@@ -3733,6 +3733,12 @@ export default function WorkspacePage() {
                   if (ch) setExternalChapterRequest({ volume: ch.volume, chapter: ch.chapter, seq: Date.now() });
                 }}
                 onOpenMediaStudio={() => setShowMediaStudio(true)}
+                onStartPhase={(phase) => {
+                  // 创作流程阶段点击 → 通知侧栏打开「新建工作任务」弹窗并预选该阶段
+                  try {
+                    window.dispatchEvent(new CustomEvent('opennovel:createtask', { detail: { phase } }));
+                  } catch { /* ignore */ }
+                }}
               />
             ) : activeWorkTab === 'tasks' ? (
               <TasksPage embeddedProjectId={currentProject.project_id} />

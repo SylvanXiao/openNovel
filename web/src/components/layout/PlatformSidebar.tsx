@@ -152,6 +152,24 @@ export function PlatformSidebar() {
     setCreateKind('task');
   };
 
+  // 工作台「创作流程」阶段点击 → 打开新建任务弹窗并预选阶段（设定/世界观/大纲/人物…）
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { phase?: string } | undefined;
+      const phase = detail?.phase;
+      if (!phase) return;
+      setCreateErr(null);
+      setTaskForm((f) => ({
+        ...f,
+        phase,
+        project_id: f.project_id || projects[0]?.project_id || '',
+      }));
+      setCreateKind('task');
+    };
+    window.addEventListener('opennovel:createtask', handler);
+    return () => window.removeEventListener('opennovel:createtask', handler);
+  }, [projects]);
+
   const doCreateTask = async () => {
     if (!taskForm.title.trim()) { setCreateErr('请填写任务名称'); return; }
     const pid = taskForm.project_id || projects[0]?.project_id;

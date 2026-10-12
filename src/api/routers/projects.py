@@ -520,6 +520,52 @@ async def get_materials_list(project_id: str, user: dict = Depends(require_auth)
     
     return {"success": True, "materials": materials, "count": len(materials)}
 
+@router.get("/projects/{project_id}/setting-archive")
+async def get_setting_archive(project_id: str, user: dict = Depends(require_auth)):
+    """获取项目设定档案（各创作阶段生成内容的查看入口）：世界观 / 大纲 / 角色
+
+    现行结构：设定库/世界观.md、设定库/大纲.md、设定库/角色.md（对话/意图生成落点）
+    兼容旧结构：创作资料/世界观手册.md、创作资料/角色档案/*.md、大纲/总大纲.md
+    """
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    def read_if_exists(path: str) -> Optional[str]:
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        return None
+
+    worldview = (
+        read_if_exists(os.path.join(project_dir, "设定库", "世界观.md"))
+        or read_if_exists(os.path.join(project_dir, "创作资料", "世界观手册.md"))
+    )
+    outline = (
+        read_if_exists(os.path.join(project_dir, "设定库", "大纲.md"))
+        or read_if_exists(os.path.join(project_dir, "大纲", "总大纲.md"))
+    )
+
+    characters = []
+    chars_md = read_if_exists(os.path.join(project_dir, "设定库", "角色.md"))
+    if chars_md:
+        characters.append({"name": "角色设定", "content": chars_md})
+    chars_dir = os.path.join(project_dir, "创作资料", "角色档案")
+    if os.path.isdir(chars_dir):
+        for fn in sorted(os.listdir(chars_dir)):
+            if fn.endswith(".md"):
+                content = read_if_exists(os.path.join(chars_dir, fn))
+                if content:
+                    characters.append({"name": fn.replace(".md", ""), "content": content})
+
+    return {
+        "success": True,
+        "worldview": worldview,
+        "outline": outline,
+        "characters": characters,
+    }
+
 @router.delete("/projects/{project_id}")
 async def delete_project(project_id: str, user: dict = Depends(require_auth)):
     """删除项目 → 移入回收站（软删，保留 90 天到期自动清空；可恢复）"""

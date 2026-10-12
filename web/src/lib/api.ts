@@ -434,6 +434,17 @@ class ApiClient {
     });
   }
 
+  // ============== 设定档案（各阶段生成内容查看） ==============
+
+  async getMaterials(projectId: string): Promise<{
+    success: boolean;
+    worldview?: string | null;
+    outline?: string | null;
+    characters?: Array<{ name: string; content: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/setting-archive`, { method: 'GET' });
+  }
+
   // ============== 角色设计 ==============
 
   async designCharacter(

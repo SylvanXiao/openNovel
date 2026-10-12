@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useRef } from "react";
-import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal } from "lucide-react";
+import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal, FileText } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -93,6 +93,25 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [genInstruction, setGenInstruction] = useState("");
   const [genLoading, setGenLoading] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
+
+  // 设定档案面板：集中查看各创作阶段生成内容（世界观 / 大纲 / 角色卡）
+  const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [materialsTab, setMaterialsTab] = useState<'worldview' | 'outline' | 'characters'>('worldview');
+  const [materials, setMaterials] = useState<{ worldview?: string | null; outline?: string | null; characters?: Array<{ name: string; content: string }> } | null>(null);
+  const [materialsLoading, setMaterialsLoading] = useState(false);
+  const openMaterials = async () => {
+    setMaterialsOpen(true);
+    if (materials) return;
+    setMaterialsLoading(true);
+    try {
+      const res = await api.getMaterials(projectId);
+      setMaterials({ worldview: res.worldview, outline: res.outline, characters: res.characters || [] });
+    } catch {
+      setMaterials({ worldview: null, outline: null, characters: [] });
+    } finally {
+      setMaterialsLoading(false);
+    }
+  };
 
   const runGen = async () => {
     setGenLoading(true);
@@ -649,6 +668,14 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0 justify-end overflow-visible">
+            <button
+              onClick={openMaterials}
+              className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1 shrink-0"
+              title="查看世界观 / 大纲 / 角色档案"
+            >
+              <FileText size={14} />
+              设定档案
+            </button>
             <div className="relative">
               <button
                 onClick={() => setGenOpen(!genOpen)}
@@ -1485,6 +1512,74 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               >
                 {genLoading ? "生成中..." : "开始生成"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 设定档案面板：集中查看各创作阶段生成内容 */}
+      {materialsOpen && (
+        <div
+          onClick={() => setMaterialsOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-6"
+          style={{ backgroundColor: "rgba(0,0,0,.45)", backdropFilter: "blur(2px)" }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="rounded-xl shadow-2xl border flex flex-col"
+            style={{ backgroundColor: "var(--card)", borderColor: "var(--border)", width: 780, maxWidth: "92vw", height: "82vh" }}
+          >
+            <div className="flex items-center px-5 py-4 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
+              <h3 className="text-base font-semibold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)" }}>设定档案</h3>
+              <span className="ml-2 text-xs" style={{ color: "var(--muted-foreground)" }}>各创作阶段生成的内容（世界观 / 大纲 / 角色）</span>
+              <button onClick={() => setMaterialsOpen(false)} className="ml-auto p-1.5 rounded-lg hover:bg-[var(--muted)]">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="flex gap-1 px-5 pt-3 shrink-0">
+              {([
+                ["worldview", "世界观"],
+                ["outline", "大纲"],
+                ["characters", "角色档案"],
+              ] as const).map(([k, label]) => (
+                <button
+                  key={k}
+                  onClick={() => setMaterialsTab(k)}
+                  className={`px-3 py-1.5 text-sm rounded-lg ${materialsTab === k ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "hover:bg-[var(--muted)]"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 min-h-0">
+              {materialsLoading ? (
+                <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>加载中…</p>
+              ) : materialsTab === "worldview" ? (
+                materials?.worldview ? (
+                  <pre className="text-sm whitespace-pre-wrap font-sans leading-relaxed" style={{ color: "var(--foreground)" }}>{materials.worldview}</pre>
+                ) : (
+                  <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>尚未生成世界观设定。可在右上角「生成 → 世界观」发起，或在对话中说“帮我构建世界观”。</p>
+                )
+              ) : materialsTab === "outline" ? (
+                materials?.outline ? (
+                  <pre className="text-sm whitespace-pre-wrap font-sans leading-relaxed" style={{ color: "var(--foreground)" }}>{materials.outline}</pre>
+                ) : (
+                  <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>尚未生成大纲。可在右上角「生成 → 故事大纲」发起，或在对话中说“帮我规划大纲”。</p>
+                )
+              ) : (
+                (materials?.characters && materials.characters.length > 0) ? (
+                  <div className="space-y-4">
+                    {materials.characters.map((c) => (
+                      <div key={c.name} className="rounded-lg border p-4" style={{ borderColor: "var(--border)" }}>
+                        <b className="text-sm" style={{ color: "var(--foreground)" }}>{c.name}</b>
+                        <pre className="mt-2 text-sm whitespace-pre-wrap font-sans leading-relaxed" style={{ color: "var(--foreground)" }}>{c.content}</pre>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>尚未生成角色档案。可在右上角「生成 → 角色档案」发起，或在对话中说“设计主角 / 女主 / 反派”。</p>
+                )
+              )}
             </div>
           </div>
         </div>

@@ -191,32 +191,32 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
 
       {!loading && projectId && (
         <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, overflow: 'hidden', background: 'var(--card)' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ background: 'var(--muted)', color: 'var(--muted-foreground)', textAlign: 'left' }}>
                 <th style={{ padding: '10px 12px', fontWeight: 600, width: '26%' }}>任务</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>阶段</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>负责伙伴</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>模式档</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>模型</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>状态</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>截止</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600, width: 64 }}>操作</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '9%' }}>阶段</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '13%' }}>负责伙伴</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '7%' }}>模式档</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '15%' }}>模型</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '12%' }}>状态</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '9%' }}>截止</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '9%' }}>操作</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((t) => (
                 <tr key={t.id} onClick={() => setSelected(t)} style={{ borderTop: '1px solid #f3f4f6', cursor: 'pointer' }}>
                   <td style={{ padding: '10px 12px' }}>
-                    <div style={{ fontWeight: 600, color: 'var(--foreground)' }}>{t.title}</div>
-                    <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 2, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {t.brief || `#${t.id}`}
                     </div>
                   </td>
                   <td style={{ padding: '10px 8px' }}><span style={{ fontSize: 11, background: '#eef2ff', color: '#3730a3', padding: '2px 8px', borderRadius: 999 }}>{t.phase}</span></td>
-                  <td style={{ padding: '10px 8px', color: 'var(--muted-foreground)' }}>{t.assign_to_display || t.assign_to || '—'}</td>
+                  <td style={{ padding: '10px 8px', color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.assign_to_display || t.assign_to || '—'}</td>
                   <td style={{ padding: '10px 8px', fontSize: 12 }}>{t.tier || '—'}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 12, color: 'var(--muted-foreground)', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.model || '自动调度'}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 12, color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.model || '自动调度'}</td>
                   <td style={{ padding: '10px 8px' }}>
                     <span style={{ fontSize: 11, color: STATUS_COLOR[t.status] || 'var(--foreground)', background: 'var(--muted)', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>{t.status}</span>
                     {t.schedule_id && <div style={{ fontSize: 10, color: '#92400e', marginTop: 2 }}>定时 {t.schedule_id}</div>}

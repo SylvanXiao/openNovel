@@ -99,6 +99,10 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [materialsTab, setMaterialsTab] = useState<'worldview' | 'outline' | 'characters'>('worldview');
   const [materials, setMaterials] = useState<{ worldview?: string | null; outline?: string | null; characters?: Array<{ name: string; content: string }> } | null>(null);
   const [materialsLoading, setMaterialsLoading] = useState(false);
+  const [materialsEdit, setMaterialsEdit] = useState(false);
+  const [materialsDraft, setMaterialsDraft] = useState('');
+  const [materialsSaving, setMaterialsSaving] = useState(false);
+  const [materialsSavedMsg, setMaterialsSavedMsg] = useState<string | null>(null);
   const openMaterials = async () => {
     setMaterialsOpen(true);
     if (materials) return;
@@ -110,6 +114,34 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       setMaterials({ worldview: null, outline: null, characters: [] });
     } finally {
       setMaterialsLoading(false);
+    }
+  };
+  const startMaterialsEdit = () => {
+    setMaterialsSavedMsg(null);
+    if (materialsTab === 'worldview') setMaterialsDraft(materials?.worldview || '');
+    else if (materialsTab === 'outline') setMaterialsDraft(materials?.outline || '');
+    else setMaterialsDraft(materials?.characters?.[0]?.content || '');
+    setMaterialsEdit(true);
+  };
+  const saveMaterials = async () => {
+    if (!materialsDraft.trim()) return;
+    setMaterialsSaving(true);
+    try {
+      const res = await api.updateSettingArchive(projectId, { kind: materialsTab, content: materialsDraft });
+      setMaterialsSavedMsg(`已保存到设定库/${res.file}（修改前已自动备份）`);
+      setMaterialsEdit(false);
+      // 就地更新已加载内容
+      setMaterials((prev) => {
+        if (!prev) return prev;
+        if (materialsTab === 'character') {
+          return { ...prev, characters: prev.characters?.length ? [{ ...prev.characters[0], content: materialsDraft }] : prev.characters };
+        }
+        return { ...prev, [materialsTab]: materialsDraft };
+      });
+    } catch {
+      setMaterialsSavedMsg('保存失败，请重试');
+    } finally {
+      setMaterialsSaving(false);
     }
   };
 
@@ -1532,9 +1564,26 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="flex items-center px-5 py-4 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
               <h3 className="text-base font-semibold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)" }}>设定档案</h3>
               <span className="ml-2 text-xs" style={{ color: "var(--muted-foreground)" }}>各创作阶段生成的内容（世界观 / 大纲 / 角色）</span>
-              <button onClick={() => setMaterialsOpen(false)} className="ml-auto p-1.5 rounded-lg hover:bg-[var(--muted)]">
-                <X size={16} />
-              </button>
+              {!materialsEdit && (
+                <button
+                  onClick={startMaterialsEdit}
+                  disabled={materialsLoading || (materialsTab !== 'worldview' && materialsTab !== 'outline' && (!materials?.characters || materials.characters.length !== 1))}
+                  className="ml-auto px-2.5 py-1 text-xs rounded-lg border hover:bg-[var(--muted)] disabled:opacity-40"
+                  title={materialsTab === 'character' && materials?.characters && materials.characters.length > 1 ? '多角色档案暂不支持面板编辑，可在对话中说「修改角色设定：…」' : '修改当前设定并保存（修改前自动备份）'}
+                >
+                  编辑
+                </button>
+              )}
+              {!materialsEdit && (
+                <button onClick={() => setMaterialsOpen(false)} className="ml-2 p-1.5 rounded-lg hover:bg-[var(--muted)]">
+                  <X size={16} />
+                </button>
+              )}
+              {materialsEdit && (
+                <button onClick={() => setMaterialsEdit(false)} className="ml-auto px-2.5 py-1 text-xs rounded-lg border hover:bg-[var(--muted)]">
+                  取消
+                </button>
+              )}
             </div>
             <div className="flex gap-1 px-5 pt-3 shrink-0">
               {([
@@ -1554,6 +1603,38 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="flex-1 overflow-y-auto p-5 min-h-0">
               {materialsLoading ? (
                 <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>加载中…</p>
+              ) : materialsEdit ? (
+                <div className="flex flex-col h-full">
+                  <textarea
+                    value={materialsDraft}
+                    onChange={(e) => setMaterialsDraft(e.target.value)}
+                    rows={18}
+                    className="w-full flex-1 px-3 py-2 text-sm rounded-lg border resize-none font-mono leading-relaxed"
+                    style={{ borderColor: "var(--border)", minHeight: 320 }}
+                  />
+                  {materialsSavedMsg && (
+                    <p className="mt-2 text-xs rounded-lg p-2" style={{ background: "var(--muted)" }}>{materialsSavedMsg}</p>
+                  )}
+                  <div className="mt-3 flex items-center gap-2 justify-end">
+                    <span className="text-xs mr-auto" style={{ color: "var(--muted-foreground)" }}>
+                      保存将覆写设定库/{materialsTab === 'worldview' ? '世界观.md' : materialsTab === 'outline' ? '大纲.md' : '角色.md'}，修改前自动备份
+                    </span>
+                    <button
+                      onClick={() => setMaterialsEdit(false)}
+                      disabled={materialsSaving}
+                      className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50"
+                    >
+                      取消
+                    </button>
+                    <button
+                      onClick={saveMaterials}
+                      disabled={materialsSaving || !materialsDraft.trim()}
+                      className="px-3 py-1.5 text-sm rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
+                    >
+                      {materialsSaving ? "保存中…" : "保存"}
+                    </button>
+                  </div>
+                </div>
               ) : materialsTab === "worldview" ? (
                 materials?.worldview ? (
                   <pre className="text-sm whitespace-pre-wrap font-sans leading-relaxed" style={{ color: "var(--foreground)" }}>{materials.worldview}</pre>

@@ -566,6 +566,40 @@ async def get_setting_archive(project_id: str, user: dict = Depends(require_auth
         "characters": characters,
     }
 
+@router.put("/projects/{project_id}/setting-archive")
+async def update_setting_archive(project_id: str, request: dict, user: dict = Depends(require_auth)):
+    """修改项目设定档案：覆写 设定库/世界观.md、大纲.md、角色.md（修改前自动备份）"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    kind = (request.get("kind") or "").strip()
+    content = (request.get("content") or "").strip()
+    kind_file = {"worldview": "世界观.md", "outline": "大纲.md", "character": "角色.md"}
+    if kind not in kind_file:
+        raise HTTPException(status_code=400, detail="kind 必须为 worldview / outline / character")
+    if not content:
+        raise HTTPException(status_code=400, detail="content 不能为空")
+
+    setting_dir = os.path.join(project_dir, "设定库")
+    os.makedirs(setting_dir, exist_ok=True)
+    target = os.path.join(setting_dir, kind_file[kind])
+
+    # 修改前自动备份（设定库/备份/<kind>_<时间戳>.md）
+    import shutil
+    if os.path.exists(target):
+        backup_dir = os.path.join(setting_dir, "备份")
+        os.makedirs(backup_dir, exist_ok=True)
+        stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        backup_path = os.path.join(backup_dir, f"{kind}_{stamp}.md")
+        shutil.copy2(target, backup_path)
+
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(content)
+
+    return {"success": True, "kind": kind, "file": kind_file[kind], "word_count": len(content)}
+
 @router.delete("/projects/{project_id}")
 async def delete_project(project_id: str, user: dict = Depends(require_auth)):
     """删除项目 → 移入回收站（软删，保留 90 天到期自动清空；可恢复）"""

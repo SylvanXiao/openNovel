@@ -445,6 +445,16 @@ class ApiClient {
     return this.request(`/projects/${projectId}/setting-archive`, { method: 'GET' });
   }
 
+  async updateSettingArchive(
+    projectId: string,
+    data: { kind: 'worldview' | 'outline' | 'character'; content: string }
+  ): Promise<{ success: boolean; kind?: string; file?: string; word_count?: number }> {
+    return this.request(`/projects/${projectId}/setting-archive`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
   // ============== 角色设计 ==============
 
   async designCharacter(

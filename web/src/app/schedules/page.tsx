@@ -115,7 +115,7 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
   return (
     <div className="flex" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', minHeight: embedded ? 'auto' : '100vh' }}>
       {!embedded && <PlatformSidebar />}
-      <main style={{ flex: 1, minWidth: 0, maxWidth: embedded ? 'none' : 1000, margin: '0 auto', padding: embedded ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif', width: '100%' }}>
+      <main style={{ flex: 1, minWidth: 0, maxWidth: embedded ? 'none' : 1000, margin: '0 auto', padding: embedded ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif', width: '100%', overflowY: embedded ? 'auto' : undefined, alignSelf: 'stretch' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
         <Clock size={26} color="#6366f1" />
         <div>

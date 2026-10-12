@@ -129,7 +129,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
   };
 
   return (
-    <main style={{ maxWidth: embeddedProjectId ? 'none' : 1100, margin: '0 auto', padding: embeddedProjectId ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <main style={{ flex: 1, minWidth: 0, maxWidth: embeddedProjectId ? 'none' : 1100, margin: '0 auto', padding: embeddedProjectId ? '16px 8px' : '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif', width: '100%', overflowY: embeddedProjectId ? 'auto' : undefined, alignSelf: 'stretch' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
         <ListTodo size={26} color="#6366f1" />
         <div>

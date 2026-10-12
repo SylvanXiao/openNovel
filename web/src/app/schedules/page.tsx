@@ -153,14 +153,14 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
       {groups.map((g) => (
         <div key={g.label} style={{ marginBottom: 20 }}>
           <h2 style={{ fontSize: 14, color: 'var(--muted-foreground)', margin: '0 0 10px' }}>{g.label}（{g.items.length}）</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12 }}>
             {g.items.map((s) => {
               const sRuns = (runs[s.id] || []).slice(0, 2);
               return (
-                <div key={s.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: 'var(--card)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <strong style={{ fontSize: 15 }}>{s.title}</strong>
-                    <span style={{ fontSize: 11, background: s.scope === 'platform' ? '#eef2ff' : '#fef3c7', color: s.scope === 'platform' ? '#3730a3' : '#92400e', padding: '2px 8px', borderRadius: 999 }}>{s.scope === 'platform' ? '平台级' : '项目级'}</span>
+                <div key={s.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, background: 'var(--card)', minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                    <strong style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{s.title}</strong>
+                    <span style={{ fontSize: 11, background: s.scope === 'platform' ? '#eef2ff' : '#fef3c7', color: s.scope === 'platform' ? '#3730a3' : '#92400e', padding: '2px 6px', borderRadius: 999, flexShrink: 0 }}>{s.scope === 'platform' ? '平台级' : '项目级'}</span>
                   </div>
                   <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: '8px 0' }}>
                     {s.freq} · {s.action}{s.phase ? `（${s.phase}）` : ''} · 指派 {s.partner} · {s.enabled ? '已启用' : '已停用'}

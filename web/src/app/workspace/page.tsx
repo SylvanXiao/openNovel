@@ -3720,7 +3720,7 @@ export default function WorkspacePage() {
         )}
         
         {currentProject ? (
-          <div className="flex-1 flex overflow-hidden">
+          <div className="flex-1 flex overflow-hidden min-w-0">
             {activeWorkTab === 'workbench' ? (
               <WorkspaceDashboard
                 projectId={currentProject.project_id}

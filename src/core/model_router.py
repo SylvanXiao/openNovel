@@ -11,12 +11,15 @@
 """
 import asyncio
 import aiohttp
+import logging
 from typing import Dict, List, Optional, Any, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 import json
 import random
+
+logger = logging.getLogger("model_router")
 
 
 class ModelStatus(Enum):
@@ -33,6 +36,25 @@ class TaskComplexity(Enum):
     MEDIUM = "medium"      # 中等任务：角色设计、大纲
     COMPLEX = "complex"    # 复杂任务：章节撰写、世界观
     REASONING = "reasoning"  # 推理任务：科学验证、逻辑分析
+
+
+def _is_retryable_error(err: str) -> bool:
+    """瞬时类错误判定（同模型重试可缓解）：
+    - 余额误判 / 限流：Insufficient Balance / 429
+    - 网络瞬时：timeout / 超时 / Cannot connect / Connection / reset
+    - 服务端 5xx
+    非瞬时（401 认证、404 模型不存在、400 参数错误）不重试，直接切换模型。
+    """
+    if not err:
+        return False
+    low = err.lower()
+    retry_keys = (
+        "insufficient balance", "balance", "429", "too many requests", "限流",
+        "timeout", "timed out", "超时", "cannot connect", "connection",
+        "reset by peer", "temporarily", "unavailable", "internal server",
+        "service unavailable", "502", "503", "504",
+    )
+    return any(k in low for k in retry_keys)
 
 
 @dataclass
@@ -418,28 +440,36 @@ class ModelRouter:
                     original_model=original_model or ""
                 )
             
-            # 调用模型
-            start_time = datetime.now()
-            result = await self._call_model(model_name, prompt, max_tokens, messages=messages, **kwargs)
-            response_time = (datetime.now() - start_time).total_seconds()
-            
-            # 更新统计
-            self._update_model_stats(model_name, result["success"], response_time)
-            
-            if result["success"]:
-                return ModelCallResult(
-                    success=True,
-                    content=result["content"],
-                    model_used=model_name,
-                    response_time=response_time,
-                    fallback_used=(model_name != original_model) if original_model else False,
-                    original_model=original_model or ""
-                )
+            # 调用模型：瞬时类错误（余额误判/限流/网络抖动）同模型重试最多 3 次，再切换模型
+            last_result = None
+            for r in range(3):
+                start_time = datetime.now()
+                result = await self._call_model(model_name, prompt, max_tokens, messages=messages, **kwargs)
+                response_time = (datetime.now() - start_time).total_seconds()
+                
+                # 更新统计
+                self._update_model_stats(model_name, result["success"], response_time)
+                
+                if result["success"]:
+                    return ModelCallResult(
+                        success=True,
+                        content=result["content"],
+                        model_used=model_name,
+                        response_time=response_time,
+                        fallback_used=(model_name != original_model) if original_model else False,
+                        original_model=original_model or ""
+                    )
+                
+                last_result = result
+                if r < 2 and _is_retryable_error(result.get("error") or ""):
+                    await asyncio.sleep(0.6 * (r + 1))
+                    continue
+                break  # 非瞬时错误或重试用尽 → 切换模型
             
             # 失败，准备故障转移
             exclude_models.append(model_name)
             preferred_model = None  # 清除首选，让路由选择下一个
-            last_error = result.get("error") or last_error
+            last_error = (last_result or {}).get("error") or last_error
             
             if not self.enable_fallback:
                 break
@@ -474,6 +504,8 @@ class ModelRouter:
                     post_kwargs["proxy"] = model.proxy
                 async with session.post(url, **post_kwargs) as resp:
                     result = await resp.json()
+                    if resp.status != 200 or "error" in result:
+                        logger.error("[model_router] %s non-stream HTTP %s: %s", model_name, resp.status, str(result)[:500])
 
                     if model.provider == "anthropic":
                         return self._parse_anthropic_response(resp.status, result)
@@ -646,6 +678,7 @@ class ModelRouter:
         exclude_models = []
         original_model = preferred_model
         attempts = 0
+        model_errors = {}
 
         while attempts < self.max_fallback_attempts:
             attempts += 1
@@ -664,38 +697,49 @@ class ModelRouter:
 
             yield {"type": "model", "model": model_name}
 
-            start_time = datetime.now()
-            got_delta = False
-            stream_failed = False
-            error_msg = ""
+            # 瞬时类错误（余额误判/限流/网络抖动）同模型重试最多 3 次，再切换模型
+            last_error = ""
+            for r in range(3):
+                start_time = datetime.now()
+                got_delta = False
+                stream_failed = False
+                error_msg = ""
 
-            try:
-                async for event in self._call_model_stream(
-                    model_name, prompt or "", max_tokens, messages=messages, **kwargs
-                ):
-                    if event.get("type") == "delta":
-                        got_delta = True
-                        yield event
-                    elif event.get("type") == "error":
-                        stream_failed = True
-                        error_msg = event.get("error", "流式调用失败")
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                stream_failed = True
-                error_msg = str(e)
+                try:
+                    async for event in self._call_model_stream(
+                        model_name, prompt or "", max_tokens, messages=messages, **kwargs
+                    ):
+                        if event.get("type") == "delta":
+                            got_delta = True
+                            yield event
+                        elif event.get("type") == "error":
+                            stream_failed = True
+                            error_msg = event.get("error", "流式调用失败")
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    stream_failed = True
+                    error_msg = str(e)
 
-            response_time = (datetime.now() - start_time).total_seconds()
-            self._update_model_stats(model_name, not stream_failed, response_time)
+                response_time = (datetime.now() - start_time).total_seconds()
+                self._update_model_stats(model_name, not stream_failed, response_time)
 
-            if not stream_failed:
-                yield {"type": "done", "model": model_name}
-                return
+                if not stream_failed:
+                    yield {"type": "done", "model": model_name}
+                    return
 
-            # 已经吐过内容后中途失败，无法干净地切换模型，直接报错
-            if got_delta:
-                yield {"type": "error", "error": f"生成中断: {error_msg}"}
-                return
+                # 已经吐过内容后中途失败，无法干净地切换模型，直接报错
+                if got_delta:
+                    yield {"type": "error", "error": f"生成中断: {error_msg}"}
+                    return
+
+                last_error = error_msg
+                model_errors[model_name] = error_msg
+                if r < 2 and _is_retryable_error(error_msg):
+                    yield {"type": "retry", "model": model_name, "attempt": r + 2}
+                    await asyncio.sleep(0.6 * (r + 1))
+                    continue
+                break  # 非瞬时错误或重试用尽 → 切换模型
 
             # 尚未产生内容 → 故障转移到下一个模型
             exclude_models.append(model_name)
@@ -703,7 +747,7 @@ class ModelRouter:
             if not self.enable_fallback:
                 break
 
-        yield {"type": "error", "error": f"所有模型尝试失败，已尝试: {exclude_models}"}
+        yield {"type": "error", "error": f"所有模型尝试失败，已尝试: {exclude_models}（各模型错误: {json.dumps(model_errors, ensure_ascii=False)[:600]}）"}
 
     async def _call_model_stream(
         self,
@@ -738,6 +782,7 @@ class ModelRouter:
                 async with session.post(url, **post_kwargs) as resp:
                     if resp.status != 200:
                         error_text = await resp.text()
+                        logger.error("[model_router] %s HTTP %s: %s", model_name, resp.status, error_text[:500])
                         yield {"type": "error", "error": f"HTTP {resp.status}: {error_text[:300]}"}
                         return
 
@@ -771,6 +816,13 @@ class ModelRouter:
                 chunk = json.loads(payload)
             except json.JSONDecodeError:
                 continue
+            # v1.64：显式处理 SSE 帧内的 error（OpenAI 兼容供应商以 HTTP 200 + error 帧返回业务错误）
+            if chunk.get("error"):
+                err = chunk["error"]
+                err_text = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                logger.error("[model_router] %s SSE error: %s", resp.url, str(chunk)[:500])
+                yield {"type": "error", "error": f"{err_text}"}
+                return
             choices = chunk.get("choices") or []
             if not choices:
                 continue

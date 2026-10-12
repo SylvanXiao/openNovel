@@ -584,10 +584,10 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
             if request.model:
                 # 显式指定模型：保留角色注入，覆盖角色绑定模型
                 gen = model_manager.call_model_stream(
-                    request.model, agent._build_full_prompt(chat_prompt), max_tokens=2048
+                    request.model, agent._build_full_prompt(chat_prompt), max_tokens=8192
                 )
             else:
-                gen = agent.call_model_stream(chat_prompt, max_tokens=2048)
+                gen = agent.call_model_stream(chat_prompt, max_tokens=8192)
             async for event in gen:
                 event_type = event.get("type")
                 if event_type == "delta":

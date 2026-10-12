@@ -368,7 +368,7 @@ async def _generate_idea(data: dict) -> str:
     prompt = f"""你是灵感策划「星尘」。为小说平台生成创作灵感。{project_hint}
 主题方向：{data.get('title', '每日创作灵感')}
 请输出 2-3 条可用灵感，每条一行「灵感名｜一句话点子」，聚焦情节推进、人物冲突或世界观扩展。"""
-    result = await router.call(prompt=prompt, task_type="write_chapter", max_tokens=1500,
+    result = await router.call(prompt=prompt, task_type="write_chapter", max_tokens=5120,
                                preferred_model="deepseek-v4-pro-202606")
     return result.content if result.success else ""
 

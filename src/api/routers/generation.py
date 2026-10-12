@@ -1426,7 +1426,7 @@ async def _run_local_ability(cap: dict, params: Dict[str, Any], pid: Optional[st
 能力说明：{cap.get('desc', '')}
 用户指令：{instruction}{setting_block}
 请以该能力为方法论完成任务并直接输出结果（不超过 800 字）。"""
-    content = await _llm(prompt, task_type="chapter_write", max_tokens=1600)
+    content = await _llm(prompt, task_type="chapter_write", max_tokens=5120)
     if not content:
         return {"success": False, "action": action, "capability": cap.get("name"),
                 "result_text": f"本地能力「{cap.get('name')}」注入式执行未返回内容（请检查模型配置）",
@@ -1489,7 +1489,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
 修订指令：{instruction or '优化文笔与节奏'}
 现章节开头：{old or '（章节不存在，将新建）'}{setting_block}
 输出修订后正文（约 800 字），严格遵循设定库，只输出正文。"""
-            content = await _llm(prompt, task_type="chapter_write", max_tokens=1400)
+            content = await _llm(prompt, task_type="chapter_write", max_tokens=5120)
             if not content:
                 return {"success": False, "action": action, "result_text": "模型未返回内容（请检查模型配置）", "skill_used": skill_used}
             existed = os.path.exists(ch_path)
@@ -1535,7 +1535,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {volume} 卷第 {ch} 章的正文。
 设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。{setting_block}{prev_block}{inst_block}
 要求：严格遵循设定库，与上一章情节自然衔接，保持人物性格 / 世界观 / 大纲主线一致，保留章节悬念；约 800 字，只输出正文，不要标题与解释。"""
-                content = (await _llm(prompt, task_type="chapter_write", max_tokens=1400)).strip()
+                content = (await _llm(prompt, task_type="chapter_write", max_tokens=5120)).strip()
                 if not content:
                     results.append(f"第{ch}章生成失败（模型无返回）")
                     continue

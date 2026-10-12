@@ -200,9 +200,18 @@ export default function NewProjectPage() {
         }),
       });
       const data = await response.json();
-      setBookNameSuggestions(data.suggestions || []);
-      if (data.suggestions?.length > 0) {
-        setSelectedBookName(data.suggestions[0].name);
+      const suggestions = data.suggestions || [];
+      if (suggestions.length > 0) {
+        setBookNameSuggestions(suggestions);
+        setSelectedBookName(suggestions[0].name);
+      } else {
+        // 接口成功但无推荐：兜底默认书名，避免确认页无书名可选
+        const fallback = [
+          { name: `${formData.protagonist_name}传奇`, reason: '经典叙事风格', agent: '世建' },
+          { name: `${formData.genre}纪元`, reason: '结合题材设定', agent: '情策' },
+        ];
+        setBookNameSuggestions(fallback);
+        setSelectedBookName(fallback[0].name);
       }
     } catch (err) {
       console.error('Failed to fetch book names:', err);
@@ -248,17 +257,13 @@ export default function NewProjectPage() {
 
   // 创建项目
   const handleCreateProject = async () => {
-    const projectName = customBookName || selectedBookName || formData.name;
-    if (!projectName.trim()) {
-      console.error('项目名称为空');
-      return;
-    }
-    
-    console.log('正在创建项目:', projectName);
+    const projectName = (customBookName || selectedBookName || formData.name || '').trim();
+    // 书名为空不再静默拦截：交由后端「未命名」兜底并进入 AI 讨论书名流程，避免按钮点击无响应
+    console.log('正在创建项目:', projectName || '(未命名)');
     
     try {
       const project = await createProject({
-        name: projectName,
+        name: projectName || undefined,
         genre: formData.genre,
         style: formData.style,
         target_words: formData.target_words,

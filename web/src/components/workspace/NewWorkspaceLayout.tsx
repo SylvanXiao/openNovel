@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useRef } from "react";
-import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal, FileText } from "lucide-react";
+import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, BookmarkCheck, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal, FileText } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
@@ -81,6 +81,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [ttsRole, setTtsRole] = useState<"narration" | "male" | "female">("narration");
+
+  // v1.60：正文划词浮动工具条（选中文字自动出现：润色 / 收藏选中 / 取消收藏）
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [selToolbar, setSelToolbar] = useState<{ x: number; y: number; text: string; quoted: boolean } | null>(null);
+  const [quotesLoaded, setQuotesLoaded] = useState(false);
 
   // v1.46：工作台直接发起「生成设定 / 大纲 / 章节 / 批量章节」
   const [genOpen, setGenOpen] = useState(false);
@@ -342,6 +347,18 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [selectedChapter, onChapterReview]);
 
+  // v1.60：统一读取正文选区（textarea 优先，兼容非 textarea 场景）
+  const getEditorSelection = useCallback((): string => {
+    const ta = textareaRef.current;
+    if (ta) {
+      const s = ta.selectionStart ?? 0;
+      const e = ta.selectionEnd ?? 0;
+      const t = ta.value.slice(s, e).trim();
+      if (t) return t;
+    }
+    return (window.getSelection()?.toString() || "").trim();
+  }, []);
+
   const handleContinue = useCallback(async () => {
     if (!selectedChapter) return;
     setAssistLoading(true);
@@ -364,11 +381,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [projectId, selectedChapter]);
 
-  const handlePolish = useCallback(async () => {
+  const handlePolish = useCallback(async (selOverride?: string) => {
     if (!selectedChapter) return;
-    const sel = (window.getSelection()?.toString() || "").trim();
+    const sel = (selOverride ?? getEditorSelection()).trim();
     if (!sel) {
-      setAssistError("请先在正文中选中要润色的段落");
+      setAssistError("请先在正文中选中要润色的段落（选中后会自动出现工具条）");
       return;
     }
     setAssistSelection(sel);
@@ -391,7 +408,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     } finally {
       setAssistLoading(false);
     }
-  }, [projectId, selectedChapter]);
+  }, [projectId, selectedChapter, getEditorSelection]);
 
   const handleApplyAssist = useCallback(async () => {
     if (!selectedChapter || !assistResult) return;
@@ -433,13 +450,18 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, []);
 
-  const loadQuotes = useCallback(async () => {
+  const loadQuotes = useCallback(async (): Promise<any[]> => {
     setQuotesLoading(true);
     try {
       const res = await api.listQuotes(projectId);
-      if (res.success) setQuotes(res.quotes || []);
+      if (res.success) {
+        setQuotes(res.quotes || []);
+        setQuotesLoaded(true);
+        return res.quotes || [];
+      }
+      return [];
     } catch {
-      /* 忽略 */
+      return [];
     } finally {
       setQuotesLoading(false);
     }
@@ -450,11 +472,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     loadQuotes();
   }, [loadQuotes]);
 
-  const handleCollectSelection = useCallback(async () => {
+  const handleCollectSelection = useCallback(async (selOverride?: string) => {
     if (!selectedChapter) return;
-    const sel = (window.getSelection()?.toString() || "").trim();
+    const sel = (selOverride ?? getEditorSelection()).trim();
     if (!sel) {
-      setQuoteMsg("请先在正文中选中要收藏的句子");
+      setQuoteMsg("请先在正文中选中要收藏的句子（选中后会自动出现工具条）");
       setTimeout(() => setQuoteMsg(null), 2500);
       return;
     }
@@ -462,12 +484,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       await api.addQuote(projectId, sel, `第${selectedChapter.volume}卷 第${selectedChapter.chapter}章 ${selectedChapter.title || ""}`);
       setQuoteMsg("已收藏金句");
       setTimeout(() => setQuoteMsg(null), 2500);
-      if (quoteOpen) loadQuotes();
+      loadQuotes(); // 划词场景也刷新收藏态，便于下次选中显示「取消收藏」
     } catch {
       setQuoteMsg("收藏失败，请重试");
       setTimeout(() => setQuoteMsg(null), 2500);
     }
-  }, [projectId, selectedChapter, quoteOpen, loadQuotes]);
+  }, [projectId, selectedChapter, quoteOpen, loadQuotes, getEditorSelection]);
 
   const handleDeleteQuote = useCallback(async (id: string) => {
     try {
@@ -477,6 +499,44 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       /* 忽略 */
     }
   }, [projectId, loadQuotes]);
+
+  // v1.60：按文本取消收藏（划词工具条「取消收藏」）
+  const handleDeleteQuoteByText = useCallback(async (text: string) => {
+    const q = quotes.find((x) => (x.text || "").trim() === text.trim());
+    if (q) {
+      await handleDeleteQuote(q.id);
+      setQuotesLoaded(false); // 下次选中重新判断收藏态
+    }
+  }, [quotes, handleDeleteQuote]);
+
+  // v1.60：正文选区变化 → 显示/隐藏划词工具条
+  const handleTextSelection = useCallback(async () => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    const s = ta.selectionStart ?? 0;
+    const e = ta.selectionEnd ?? 0;
+    const sel = ta.value.slice(s, e).trim();
+    if (!sel) {
+      setSelToolbar(null);
+      return;
+    }
+    let list = quotes;
+    if (!quotesLoaded) {
+      try {
+        list = await loadQuotes();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    const quoted = list.some((x) => (x.text || "").trim() === sel);
+    const r = ta.getBoundingClientRect();
+    setSelToolbar({
+      x: Math.max(12, Math.min(r.left + 20, window.innerWidth - 240)),
+      y: Math.max(8, r.top - 48),
+      text: sel,
+      quoted,
+    });
+  }, [quotesLoaded, quotes, loadQuotes]);
 
   const handleCollectIdea = useCallback(async (idea: string) => {
     try {
@@ -795,9 +855,6 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   className="absolute right-0 top-full mt-1 z-50 w-52 rounded-lg border shadow-lg bg-background overflow-hidden py-1"
                   style={{ borderColor: "var(--border)" }}
                 >
-                  <button onClick={() => { setToolMoreOpen(false); handlePolish(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
-                    <Wand2 size={14} /> 润色
-                  </button>
                   <button onClick={() => { setToolMoreOpen(false); setIdeasOpen(true); setIdeasError(null); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
                     <Lightbulb size={14} /> 灵感
                   </button>
@@ -830,13 +887,6 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                       <option value="female">女主</option>
                     </select>
                   </div>
-                  <button
-                    onClick={() => { setToolMoreOpen(false); handleCollectSelection(); }}
-                    disabled={!selectedChapter}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)] disabled:opacity-50"
-                  >
-                    <Bookmark size={13} /> 收藏选中
-                  </button>
                 </div>
               )}
             </div>
@@ -900,8 +950,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           ) : selectedChapter ? (
             <div className="flex flex-col max-w-3xl mx-auto w-full px-10 py-6 h-full">
               <textarea
+                ref={textareaRef}
                 value={chapterContent}
                 onChange={(e) => handleEditorChange(e.target.value)}
+                onMouseUp={handleTextSelection}
+                onKeyUp={handleTextSelection}
+                onBlur={() => setTimeout(() => setSelToolbar(null), 200)}
                 spellCheck={false}
                 placeholder="在这里直接编辑章节正文…"
                 className="w-full flex-1 resize-none outline-none rounded-lg paper-card shadow-md text-[15px] leading-[2.05] p-6"
@@ -1682,6 +1736,37 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* v1.60：正文划词浮动工具条 —— 选中文字自动出现（润色 / 收藏选中 / 取消收藏） */}
+      {selToolbar && (
+        <div
+          className="fixed z-[90] flex items-center gap-1 px-1.5 py-1 rounded-lg border shadow-xl bg-background"
+          style={{ top: selToolbar.y, left: selToolbar.x, borderColor: "var(--border)" }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <button
+            onClick={() => { setSelToolbar(null); handlePolish(selToolbar.text); }}
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md hover:bg-[var(--muted)]"
+          >
+            <Wand2 size={13} /> 润色
+          </button>
+          {selToolbar.quoted ? (
+            <button
+              onClick={() => { handleDeleteQuoteByText(selToolbar.text); setSelToolbar(null); }}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md hover:bg-[var(--muted)]"
+            >
+              <BookmarkCheck size={13} /> 取消收藏
+            </button>
+          ) : (
+            <button
+              onClick={() => { handleCollectSelection(selToolbar.text); setSelToolbar(null); }}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md hover:bg-[var(--muted)]"
+            >
+              <Bookmark size={13} /> 收藏选中
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -125,13 +125,21 @@ export default function NewProjectPage() {
       });
       const data = await response.json();
       
-      // 转换为带结构的创意
-      const ideas: IdeaSuggestion[] = (data.ideas || []).map((idea: string, index: number) => ({
-        title: `创意${index + 1}`,
-        description: idea,
-        genre: guessGenre(idea),
-      }));
-      setAiIdeas(ideas);
+      // 转换为带结构的创意；接口成功但列表为空时兜底预设创意，避免创意区空白
+      const rawIdeas: string[] = (data.ideas || []).filter(Boolean);
+      if (rawIdeas.length > 0) {
+        setAiIdeas(rawIdeas.map((idea: string, index: number) => ({
+          title: `创意${index + 1}`,
+          description: idea,
+          genre: guessGenre(idea),
+        })));
+      } else {
+        setAiIdeas([
+          { title: '穿越AI', description: '现代人穿越到1966年附身世界第一台AI机器人Shakey', genre: '科幻' },
+          { title: '修仙科技', description: '程序员穿越到修仙世界，用代码思维修炼功法', genre: '仙侠' },
+          { title: '读心职场', description: '职场小白获得读心术能力，在商界纵横捭阖', genre: '都市' },
+        ]);
+      }
       setLoadingMessage('创意生成完成！');
     } catch (err) {
       console.error('Failed to fetch ideas:', err);

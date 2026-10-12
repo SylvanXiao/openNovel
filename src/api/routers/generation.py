@@ -161,6 +161,18 @@ async def generate_ideas(request: GenerateIdeasRequest, user: dict = Depends(req
     
     result = await shijian.process(task_data)
     
+    # 预设灵感兜底（AI 无结果/失败时使用）
+    default_ideas = [
+        "一个程序员意外穿越到修仙世界，用代码思维修炼功法，发现代码可以改写天道规则",
+        "现代中医穿越到古代，用现代医学知识救死扶伤，却卷入宫廷阴谋",
+        "普通大学生获得系统，可以穿越各个小说世界完成任务，逐渐发现世界真相",
+        "退役特种兵重生回到高中时代，用前世记忆改变命运，却在关键时刻发现重生并非偶然",
+        "职场小白获得「读心术」能力，在商界纵横捭阖，却发现这能力背后有惊天秘密",
+        "科学家穿越到魔法世界，用科学解析魔法，引发魔法工业革命",
+        "古代将军穿越到现代娱乐圈，成为功夫巨星，却发现自己只是棋子",
+        "未来星际指挥官重生到现代，改写人类命运，却发现改变历史需要付出代价",
+    ]
+    
     if result.success:
         # 解析生成的灵感
         ideas = []
@@ -173,23 +185,20 @@ async def generate_ideas(request: GenerateIdeasRequest, user: dict = Depends(req
                 if cleaned:
                     ideas.append(cleaned)
         
+        if ideas:
+            return {
+                "ideas": ideas[:request.count],
+                "market_trends": hot_trends[:5] if hot_trends else [],
+                "source": "ai_with_web_search"
+            }
+        # AI 成功但解析为空 → 回退预设灵感，避免前端创意区空白
         return {
-            "ideas": ideas[:request.count],
+            "ideas": default_ideas[:request.count],
             "market_trends": hot_trends[:5] if hot_trends else [],
-            "source": "ai_with_web_search"
+            "source": "fallback_empty"
         }
     else:
         # 返回预设灵感
-        default_ideas = [
-            "一个程序员意外穿越到修仙世界，用代码思维修炼功法，发现代码可以改写天道规则",
-            "现代中医穿越到古代，用现代医学知识救死扶伤，却卷入宫廷阴谋",
-            "普通大学生获得系统，可以穿越各个小说世界完成任务，逐渐发现世界真相",
-            "退役特种兵重生回到高中时代，用前世记忆改变命运，却在关键时刻发现重生并非偶然",
-            "职场小白获得「读心术」能力，在商界纵横捭阖，却发现这能力背后有惊天秘密",
-            "科学家穿越到魔法世界，用科学解析魔法，引发魔法工业革命",
-            "古代将军穿越到现代娱乐圈，成为功夫巨星，却发现自己只是棋子",
-            "未来星际指挥官重生到现代，改写人类命运，却发现改变历史需要付出代价",
-        ]
         return {
             "ideas": default_ideas[:request.count],
             "market_trends": [],

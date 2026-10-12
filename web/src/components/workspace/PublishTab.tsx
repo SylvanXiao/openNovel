@@ -69,9 +69,11 @@ export default function PublishTab({
         api.discoverBooks(),
         api.listSchedules(projectId),
       ]);
-      setChapters((ch as any).chapters || []);
-      setBooks((bk as any[]) || []);
-      setSchedules((sd as any[]) || []);
+      setChapters((ch as any)?.chapters || []);
+      // discoverBooks 返回 {items,total}（市场分页结构），兼容数组/对象两种形态
+      const booksRaw: any = bk as any;
+      setBooks(Array.isArray(booksRaw) ? (booksRaw as any[]) : ((booksRaw?.items as any[]) || []));
+      setSchedules(Array.isArray(sd) ? (sd as any[]) : []);
     } catch (e: any) {
       setError(e.message || "加载失败");
     } finally {

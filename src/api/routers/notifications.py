@@ -259,7 +259,7 @@ def _seed_events() -> None:
     if not platform_store.get(NS, key):
         platform_store.put(NS, key, {
             "type": TYPE_SYSTEM, "title": "模型健康检查",
-            "body": "当前模型凭证：deepseek/deepseek-flash 可用；其余供应商未配置或不可用，自动调度已按回退链处理",
+            "body": "当前模型凭证：deepseek-v4-pro-202606 可用；其余供应商未配置或不可用，自动调度已按回退链处理",
             "time": now, "read": False,
             "target": "/models",
             **dm,

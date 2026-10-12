@@ -1140,7 +1140,7 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
                 prompt=_prompt,
                 task_type="intent_parse",
                 max_tokens=500,
-                preferred_model="deepseek/deepseek-flash"
+                preferred_model="deepseek-v4-pro-202606"
             )
             if result.success:
                 # json 已在文件顶部导入
@@ -1316,7 +1316,7 @@ async def _llm(prompt: str, task_type: str = "intent_parse", max_tokens: int = 9
     if not available:
         router._load_config()
     result = await router.call(prompt=prompt, task_type=task_type, max_tokens=max_tokens,
-                               preferred_model="deepseek/deepseek-flash")
+                               preferred_model="deepseek-v4-pro-202606")
     return result.content if result.success else ""
 
 

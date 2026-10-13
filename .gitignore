@@ -66,3 +66,6 @@ worktrees/
 test-results/
 ui_shots/
 screenshots/
+
+# 本地构建日志
+web/build_out.txt

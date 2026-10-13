@@ -12,6 +12,16 @@ import { LoadingIndicator, SimpleLoading } from '@/components/ui/LoadingIndicato
 const GENRES = ['科幻', '奇幻', '都市', '武侠', '仙侠', '历史', '悬疑', '言情', '其他'];
 const STYLES = ['轻松幽默', '严肃深沉', '热血激昂', '温馨治愈', '黑暗压抑', '硬核专业', '混合风格'];
 
+// 与 api.ts 保持一致：从 localStorage 读取 token，为需要鉴权的后端接口补上 Authorization 头
+const authJsonHeaders = (): Record<string, string> => {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('token');
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+};
+
 // 默认值配置
 const DEFAULTS = {
   targetWords: 500000,
@@ -120,7 +130,7 @@ export default function NewProjectPage() {
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}/generate-ideas`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authJsonHeaders(),
         body: JSON.stringify({ count: 5 }),
       });
       const data = await response.json();
@@ -197,7 +207,7 @@ export default function NewProjectPage() {
       const context = selectedIdea?.description || userIdea || '';
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}/generate-book-names`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authJsonHeaders(),
         body: JSON.stringify({
           context,
           genre: formData.genre,
@@ -208,7 +218,8 @@ export default function NewProjectPage() {
         }),
       });
       const data = await response.json();
-      const suggestions = data.suggestions || [];
+      // 过滤空书名条目，避免确认页出现《》空卡片
+      const suggestions = ((data.suggestions || []) as Array<{ name?: string }>).filter((s) => s && String(s.name || '').trim());
       if (suggestions.length > 0) {
         setBookNameSuggestions(suggestions);
         setSelectedBookName(suggestions[0].name);
@@ -242,7 +253,7 @@ export default function NewProjectPage() {
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}/book-name/check`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authJsonHeaders(),
         body: JSON.stringify({ book_name: name }),
       });
       const data = await response.json();

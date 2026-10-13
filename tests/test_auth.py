@@ -51,8 +51,8 @@ class TestUserRegistration:
     def test_register_duplicate_user(self):
         """注册重复用户名应失败"""
         username = unique_name("dupuser")
-        register_user(username, "pass123")
-        result = register_user(username, "pass456")
+        register_user(username, "pass12345")
+        result = register_user(username, "pass45678")
         assert result["success"] is False
         assert "已存在" in result["error"]
 
@@ -63,21 +63,21 @@ class TestUserLogin:
     def test_login_with_correct_password(self):
         """正确密码登录应成功"""
         username = unique_name("loginuser")
-        register_user(username, "correctpass")
-        result = login_user(username, "correctpass")
+        register_user(username, "correctpass1")
+        result = login_user(username, "correctpass1")
         assert result["success"] is True
         assert "token" in result
     
     def test_login_with_wrong_password(self):
         """错误密码登录应失败"""
         username = unique_name("wronguser")
-        register_user(username, "rightpass")
-        result = login_user(username, "wrongpass")
+        register_user(username, "rightpass1")
+        result = login_user(username, "wrongpass1")
         assert result["success"] is False
     
     def test_login_nonexistent_user(self):
         """不存在的用户登录应失败"""
-        result = login_user(unique_name("nobody"), "anypass")
+        result = login_user(unique_name("nobody"), "anypass123")
         assert result["success"] is False
 
 
@@ -87,7 +87,7 @@ class TestTokenValidation:
     def test_valid_token_returns_user(self):
         """有效 token 应返回用户"""
         username = unique_name("tokenuser")
-        result = register_user(username, "tokenpass")
+        result = register_user(username, "tokenpass1")
         token = result["token"]
         user = get_user_by_token(token)
         assert user is not None

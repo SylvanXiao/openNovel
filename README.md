@@ -291,10 +291,35 @@ cd web && npm run build
 - **日志**：结构化格式 `时间 | 级别 | logger | 消息`；`RequestLogMiddleware` 记录每次请求的方法/路径/状态码/耗时，超 2s 的慢请求自动告警。
 - **启动自动备份**：设置环境变量 `BACKUP_ON_START=1` 后，服务启动前自动执行一次数据备份（输出至 `~/.opennovel/backups`，保留最近 10 份；失败仅告警不影响启动）。
 
+## 数据目录迁移（强烈建议，脱离同步盘）
+
+`data/`（SQLite + 用户 JSON）与 `projects/`（全部创作项目）默认位于项目根下。若项目放在百度同步盘等网盘目录内，
+SQLite WAL 文件被并发同步存在损坏风险。现已支持用环境变量把这两个目录迁到同步盘之外：
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `OPENNOVEL_DATA_DIR` | `<项目根>/data` | 数据库与用户/偏好数据目录 |
+| `OPENNOVEL_PROJECTS_DIR` | `<项目根>/projects` | 创作项目目录 |
+
+迁移步骤：
+
+```bat
+:: 1. 停止服务（start.bat -stop）
+:: 2. 复制数据到同步盘之外
+robocopy "%CD%\data"     "%LOCALAPPDATA%\OpenNovel\data"     /E /COPYALL
+robocopy "%CD%\projects" "%LOCALAPPDATA%\OpenNovel\projects" /E /COPYALL
+:: 3. 设置用户级环境变量（新开终端生效）
+setx OPENNOVEL_DATA_DIR     "%LOCALAPPDATA%\OpenNovel\data"
+setx OPENNOVEL_PROJECTS_DIR "%LOCALAPPDATA%\OpenNovel\projects"
+:: 4. 重启并确认项目/章节数据完整后，再删除项目根下的旧 data/ 与 projects/
+```
+
+未设置环境变量时行为与之前完全一致，可随时回退。
+
 ## 数据备份
 
 项目数据位于 `data/`（SQLite 数据库 + 用户/偏好 JSON）与 `projects/`（全部创作项目）。
-两者均在百度同步盘内，数据库文件被同步盘并发同步存在损坏风险，建议定期备份到**同步盘之外**：
+两者默认在项目根下（可能被百度同步盘覆盖），数据库文件被同步盘并发同步存在损坏风险，建议定期备份到**同步盘之外**：
 
 ```bash
 python scripts/backup.py                 # 备份到 ~/.opennovel/backups，保留最近 10 份
@@ -303,6 +328,10 @@ python scripts/backup.py --keep 20       # 调整保留份数
 ```
 
 建议通过 Windows 任务计划 / cron 每周执行一次。恢复时将备份 zip 内的 `data/`、`projects/` 解压回项目根目录即可。
+
+补充：后端启动时自带每日 03:00 定时备份（`src/api/main.py`，输出到 `~/.opennovel/backups`，保留 10 份，
+`BACKUP_ENABLED=0` 关闭 / `BACKUP_HOUR` / `BACKUP_KEEP` 可调）。若后端不长期运行，可双击
+`scripts/setup_backup_task.bat` 注册 Windows 计划任务（每日 03:30）作为兜底。
 
 ## Docker 部署（docker-compose）
 

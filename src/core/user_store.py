@@ -17,7 +17,10 @@ import os
 import sqlite3
 import threading
 
-_DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
+from src.config import DATA_DIR as _CONFIG_DATA_DIR
+
+_DATA_DIR = str(_CONFIG_DATA_DIR)
+os.makedirs(_DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(_DATA_DIR, "opennovel.db")
 
 USERS_FILE = os.path.join(_DATA_DIR, "users.json")

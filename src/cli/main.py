@@ -127,7 +127,8 @@ class OpenNovelCLI:
     """OpenNovel CLI 主类"""
     
     def __init__(self):
-        self.project_manager = ProjectManager(projects_root=os.path.join(_project_root, "projects"))
+        from src.config import PROJECTS_DIR as _cli_projects_dir
+        self.project_manager = ProjectManager(projects_root=str(_cli_projects_dir))
         self.model_manager = ModelManager(config_path="config/agent-config.json")
         self.memory_manager = None  # 加载项目后初始化
         self.agents = {}

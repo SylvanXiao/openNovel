@@ -10,6 +10,12 @@ from typing import Dict, Any
 # 项目根目录
 PROJECT_ROOT = Path(__file__).parent.parent
 
+# 数据目录（可通过环境变量迁移到同步盘之外，避免 SQLite WAL / 项目文件被网盘并发同步损坏）
+#   OPENNOVEL_DATA_DIR     默认 <项目根>/data
+#   OPENNOVEL_PROJECTS_DIR 默认 <项目根>/projects
+DATA_DIR = Path(os.getenv("OPENNOVEL_DATA_DIR") or (PROJECT_ROOT / "data"))
+PROJECTS_DIR = Path(os.getenv("OPENNOVEL_PROJECTS_DIR") or (PROJECT_ROOT / "projects"))
+
 # API 配置
 API_HOST = os.getenv("API_HOST", "127.0.0.1")
 # 统一端口：start_backend.bat / README / 前端默认值均使用 8003
@@ -24,7 +30,7 @@ TOKEN_EXPIRE_HOURS = 24 * 7  # 7天
 PASSWORD_HASH_ROUNDS = 12
 
 # 项目配置
-PROJECT_DATA_DIR = PROJECT_ROOT / "data" / "projects"
+PROJECT_DATA_DIR = DATA_DIR / "projects"
 PROJECT_MAX_NAME_LENGTH = 64
 PROJECT_ID_PATTERN = r'^[a-zA-Z0-9_-]{1,64}$'
 

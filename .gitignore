@@ -69,3 +69,6 @@ screenshots/
 
 # 本地构建日志
 web/build_out.txt
+
+# WorkBuddy 工作区数据
+.workbuddy-ai/

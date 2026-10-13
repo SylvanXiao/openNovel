@@ -14,8 +14,10 @@ from typing import Optional, Dict, Any
 from dataclasses import dataclass, asdict
 from pydantic import BaseModel
 
-# 数据目录固定在项目根下，避免依赖启动时的当前工作目录
-_DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
+# 数据目录：默认项目根下 data/，可用 OPENNOVEL_DATA_DIR 迁移到同步盘之外
+from src.config import DATA_DIR as _CONFIG_DATA_DIR
+
+_DATA_DIR = str(_CONFIG_DATA_DIR)
 USERS_FILE = os.path.join(_DATA_DIR, "users.json")
 TOKENS_FILE = os.path.join(_DATA_DIR, "tokens.json")
 USER_PROJECTS_FILE = os.path.join(_DATA_DIR, "user_projects.json")

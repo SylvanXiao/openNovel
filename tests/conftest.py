@@ -24,6 +24,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,::1")
 os.environ.setdefault("no_proxy", "localhost,127.0.0.1,::1")
 
+# 测试隔离：未显式指定时，把 data/ 与 projects/ 指向临时目录，避免测试污染真实数据库
+# （历史上测试直接写生产 data/opennovel.db，累积了上百个 testuser_*/dupuser_* 残留账号）
+if not os.getenv("OPENNOVEL_DATA_DIR"):
+    _TEST_ROOT = tempfile.mkdtemp(prefix="opennovel_testdata_")
+    os.environ["OPENNOVEL_DATA_DIR"] = _TEST_ROOT
+    os.environ.setdefault("OPENNOVEL_PROJECTS_DIR", os.path.join(_TEST_ROOT, "projects"))
+
 
 @pytest.fixture
 def temp_project_dir():

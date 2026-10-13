@@ -28,8 +28,11 @@ from src.agents import (
 # 项目根目录（基于本文件位置推导，不依赖当前工作目录）
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# 创作项目目录：默认 <根>/projects，可用 OPENNOVEL_PROJECTS_DIR 迁移到同步盘之外
+from src.config import PROJECTS_DIR as _PROJECTS_DIR
+
 # 全局实例
-project_manager = ProjectManager(projects_root=os.path.join(PROJECT_ROOT, "projects"))
+project_manager = ProjectManager(projects_root=str(_PROJECTS_DIR))
 model_manager = ModelManager(config_path=os.path.join(PROJECT_ROOT, "config", "agent-config.json"))
 # Agnes 媒体生成（图像 / 视频），从 AGNES_API_KEY 读取凭证
 media_generator = MediaGenerator()

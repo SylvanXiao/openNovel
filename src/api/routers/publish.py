@@ -8,6 +8,7 @@
 from typing import Optional, Dict, Any, List
 from datetime import datetime, date
 from enum import Enum
+import uuid
 
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -78,6 +79,11 @@ class ReviewCreate(BaseModel):
     rating: float = Field(5.0, ge=1.0, le=5.0)
 
 
+class ReviewUpdate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=500)
+    rating: float = Field(5.0, ge=1.0, le=5.0)
+
+
 # ── 存储：platform_store（namespace=books / follows / stars / reviews） ──
 
 
@@ -93,8 +99,44 @@ def _stars() -> dict:
     return platform_store.list_all(NS_STARS)
 
 
+def _review_author_name(uid: Optional[str]) -> str:
+    """书评作者展示名（不暴露用户 id）。"""
+    if not uid:
+        return "匿名读者"
+    try:
+        from src.core.auth import _get_users
+        u = _get_users().get(uid)
+        return u.username if u else uid[:8]
+    except Exception:
+        return uid[:8]
+
+
 def _reviews() -> dict:
     return platform_store.list_all(NS_REVIEWS)
+
+
+def _ensure_review_ids(book_id: str, revs: List[dict]) -> None:
+    """存量书评无 id：按发布时间补稳定 id 并回写，保证删除/修改可定位。"""
+    changed = False
+    for r in revs:
+        if not r.get("id"):
+            r["id"] = f"legacy-{r.get('at') or datetime.utcnow().isoformat()}"
+            changed = True
+    if changed:
+        platform_store.put(NS_REVIEWS, book_id, revs)
+
+
+def _recalc_stats(book_id: str) -> None:
+    """删除/修改书评后重算均分与读者数（add_review 亦复用）。"""
+    b = platform_store.get(NS_BOOKS, book_id)
+    if not b:
+        return
+    revs = _reviews().get(book_id, [])
+    ratings = [r["rating"] for r in revs]
+    b["stats"] = dict(b.get("stats") or {})
+    b["stats"]["rating"] = round(sum(ratings) / len(ratings), 1) if ratings else 0.0
+    b["stats"]["readers"] = len(_follows().get(book_id, [])) + len(revs)
+    platform_store.put(NS_BOOKS, book_id, b)
 
 
 def _demo_id() -> str:
@@ -454,10 +496,19 @@ async def book_detail(book_id: str, user: dict = Depends(require_auth)):
         raise HTTPException(404, "作品不存在或已下架")
     uid = user.get("id")
     b["stats"] = _aggregate_stats(book_id, b.get("stats") or {})
+    revs = _reviews().get(book_id, [])
+    _ensure_review_ids(book_id, revs)
+    rev_out = []
+    for r in revs:
+        item = dict(r)
+        item.pop("user", None)          # 不向读者暴露用户 id
+        item["mine"] = r.get("user") == uid
+        item["author"] = _review_author_name(r.get("user"))
+        rev_out.append(item)
     return b | {
         "my_follow": uid in _follows().get(book_id, []),
         "my_star": uid in _stars().get(book_id, []),
-        "reviews": _reviews().get(book_id, []),
+        "reviews": rev_out,
     }
 
 
@@ -534,11 +585,54 @@ async def add_review(book_id: str, payload: ReviewCreate, user: dict = Depends(r
     if not ok:
         raise HTTPException(422, f"评论未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     revs = _reviews().get(book_id, [])
-    revs.append({"user": uid, "content": payload.content, "rating": payload.rating,
-                 "at": datetime.utcnow().isoformat()})
+    rev = {"id": uuid.uuid4().hex[:12], "user": uid, "content": payload.content, "rating": payload.rating,
+           "at": datetime.utcnow().isoformat()}
+    revs.append(rev)
     platform_store.put(NS_REVIEWS, book_id, revs)
-    ratings = [r["rating"] for r in revs]
-    b["stats"]["rating"] = round(sum(ratings) / len(ratings), 1)
-    b["stats"]["readers"] = len(_follows().get(book_id, [])) + len(revs)
-    platform_store.put(NS_BOOKS, book_id, b)
-    return revs[-1]
+    _recalc_stats(book_id)
+    return rev
+
+
+@router.put("/market/books/{book_id}/reviews/{review_id}")
+async def update_review(book_id: str, review_id: str, payload: ReviewUpdate,
+                        user: dict = Depends(require_auth)):
+    """修改自己的书评（重算均分）。"""
+    if not platform_store.get(NS_BOOKS, book_id):
+        raise HTTPException(404, "作品不存在")
+    uid = user.get("id")
+    revs = _reviews().get(book_id, [])
+    _ensure_review_ids(book_id, revs)
+    target = next((r for r in revs if r.get("id") == review_id), None)
+    if not target:
+        raise HTTPException(404, "书评不存在")
+    if target.get("user") != uid:
+        raise HTTPException(403, "只能修改自己的书评")
+    from src.core.content_review import review_review
+    ok, hits = review_review(payload.content)
+    if not ok:
+        raise HTTPException(422, f"评论未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
+    target["content"] = payload.content
+    target["rating"] = payload.rating
+    target["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS_REVIEWS, book_id, revs)
+    _recalc_stats(book_id)
+    return target
+
+
+@router.delete("/market/books/{book_id}/reviews/{review_id}")
+async def delete_review(book_id: str, review_id: str, user: dict = Depends(require_auth)):
+    """删除自己的书评（重算均分）。"""
+    if not platform_store.get(NS_BOOKS, book_id):
+        raise HTTPException(404, "作品不存在")
+    uid = user.get("id")
+    revs = _reviews().get(book_id, [])
+    _ensure_review_ids(book_id, revs)
+    target = next((r for r in revs if r.get("id") == review_id), None)
+    if not target:
+        raise HTTPException(404, "书评不存在")
+    if target.get("user") != uid:
+        raise HTTPException(403, "只能删除自己的书评")
+    revs.remove(target)
+    platform_store.put(NS_REVIEWS, book_id, revs)
+    _recalc_stats(book_id)
+    return {"deleted": review_id}

@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Feather, RefreshCw, Check, Plus, Shield, Users, Wrench, Plug, Puzzle, Trash2, GitBranch } from 'lucide-react';
+import { Feather, RefreshCw, Check, Plus, Shield, Users, Wrench, Plug, Puzzle, Trash2, GitBranch, Pause, Play } from 'lucide-react';
 
 type Ability = {
   id: string;
@@ -94,6 +94,15 @@ export default function AbilitiesPage() {
       await load();
     } catch (e: any) {
       setError(e.message || '卸载失败');
+    }
+  };
+
+  const toggleEnable = async (a: Ability) => {
+    try {
+      await api.enableAbility(a.id, !a.enabled);
+      await load();
+    } catch (e: any) {
+      setError(e.message || '启停失败');
     }
   };
 
@@ -207,9 +216,14 @@ export default function AbilitiesPage() {
         </div>
       )}
       {installedIds.has(a.id) ? (
-        <button disabled className="w-full py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)' }}>
-          <Check size={13} style={{ verticalAlign: -2 }} /> 已安装{installedIds.has(a.id) && !a.enabled ? '（停用）' : ''}
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={() => toggleEnable(a)} className="flex-1 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)', cursor: 'pointer' }}>
+            {a.enabled ? <><Pause size={13} style={{ verticalAlign: -2 }} /> 停用</> : <><Play size={13} style={{ verticalAlign: -2 }} /> 启用</>}
+          </button>
+          <button onClick={() => uninstall(a.id)} className="px-3 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, #ef4444 8%, transparent)', color: '#ef4444', border: '1px solid color-mix(in srgb, #ef4444 40%, transparent)', cursor: 'pointer' }}>
+            <Trash2 size={13} style={{ verticalAlign: -2 }} /> 卸载
+          </button>
+        </div>
       ) : (
         <button onClick={() => install(a.id)} className="w-full py-2 rounded-lg text-[13px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
           <Plus size={13} style={{ verticalAlign: -2 }} /> 安装并启用

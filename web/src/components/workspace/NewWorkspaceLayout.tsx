@@ -62,7 +62,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [reviewLoading, setReviewLoading] = useState(false);
   const [toolMoreOpen, setToolMoreOpen] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
-  const [assistResult, setAssistResult] = useState<{ mode: "continue" | "polish"; text: string } | null>(null);
+  const [assistResult, setAssistResult] = useState<{ mode: "continue" | "polish"; text: string; saved?: boolean } | null>(null);
   const [assistLoading, setAssistLoading] = useState(false);
   const [assistError, setAssistError] = useState<string | null>(null);
   const [assistSelection, setAssistSelection] = useState<string>("");
@@ -399,7 +399,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
         target_text: sel,
       });
       if (res.success && res.text) {
-        setAssistResult({ mode: "polish", text: res.text });
+        setAssistResult({ mode: "polish", text: res.text, saved: res.saved });
       } else {
         setAssistError(res.error || "润色失败，请重试");
       }
@@ -941,7 +941,10 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               <div className="whitespace-pre-wrap text-sm leading-relaxed bg-[var(--muted)] p-4 rounded-lg">
                 {assistResult.text}
               </div>
-              <p className="text-xs text-[var(--muted-foreground)]">共 {assistResult.text.length} 字，应用后将保存为新版本</p>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                共 {assistResult.text.length} 字，应用后将保存为新版本
+                {assistResult.saved && <span style={{ color: "#059669", marginLeft: 8 }}>✓ 已存入章节审校记录</span>}
+              </p>
             </div>
           ) : contentLoading ? (
             <div className="flex items-center justify-center h-full">

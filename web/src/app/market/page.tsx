@@ -12,7 +12,7 @@ type Book = {
   stats: { followers: number; stars: number; rating: number; readers: number };
   chapters?: Chapter[]; updated_at: string; created_at?: string;
   last_ch?: string; last_ch_title?: string; last_update?: string;
-  my_follow?: boolean; my_star?: boolean; reviews?: Array<{ author: string; content: string; rating: number; created_at?: string }>;
+  my_follow?: boolean; my_star?: boolean; reviews?: Array<{ id?: string; author: string; content: string; rating: number; mine?: boolean; created_at?: string }>;
 };
 type Reader = { title: string; content: string; word_count?: number; status?: string };
 
@@ -31,6 +31,8 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
   const [reader, setReader] = useState<{ book: Book; vol: number; ch: number } | null>(null);
   const [readData, setReadData] = useState<Reader | null>(null);
   const [reviewText, setReviewText] = useState('');
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [editReviewText, setEditReviewText] = useState('');
   // 阅读体验：字号 / 背景（白 / 纸色护眼 / 墨绿夜读）+ 进度记忆
   const [fontSize, setFontSize] = useState(16);
   const [readerBg, setReaderBg] = useState<'white' | 'paper' | 'dark'>('paper');
@@ -168,6 +170,34 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
       await openDetail(book.id);
     } catch (e: any) {
       setError(e.message || '书评发布失败');
+    }
+  };
+
+  const startEditReview = (r: NonNullable<Book['reviews']>[number]) => {
+    setEditingReviewId(r.id || null);
+    setEditReviewText(r.content);
+  };
+
+  const saveEditReview = async (book: Book) => {
+    if (!editingReviewId || !editReviewText.trim()) return;
+    try {
+      await api.updateReview(book.id, editingReviewId, editReviewText, 5);
+      setEditingReviewId(null);
+      setEditReviewText('');
+      await openDetail(book.id);
+    } catch (e: any) {
+      setError(e.message || '书评修改失败');
+    }
+  };
+
+  const deleteReview = async (book: Book, reviewId?: string) => {
+    if (!reviewId) return;
+    if (!window.confirm('确定删除这条书评吗？')) return;
+    try {
+      await api.deleteReview(book.id, reviewId);
+      await openDetail(book.id);
+    } catch (e: any) {
+      setError(e.message || '书评删除失败');
     }
   };
 
@@ -369,9 +399,28 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
             </button>
           </div>
           {(detail.reviews || []).map((r, i) => (
-            <p key={i} style={{ fontSize: 13, color: 'var(--muted-foreground)', background: 'var(--muted)', padding: '8px 12px', borderRadius: 8, margin: '0 0 6px' }}>
-              <b>{r.author}</b> ★{r.rating}：{r.content}
-            </p>
+            <div key={r.id || i} style={{ background: 'var(--muted)', padding: '8px 12px', borderRadius: 8, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
+              {editingReviewId === r.id ? (
+                <>
+                  <input autoFocus value={editReviewText} onChange={(e) => setEditReviewText(e.target.value)}
+                    style={{ flex: 1, padding: '6px 10px', borderRadius: 6, border: '1px solid #ddd', fontSize: 13 }} />
+                  <button onClick={() => saveEditReview(detail)} style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', cursor: 'pointer', fontSize: 12 }}>保存</button>
+                  <button onClick={() => setEditingReviewId(null)} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12 }}>取消</button>
+                </>
+              ) : (
+                <>
+                  <span style={{ flex: 1, fontSize: 13, color: 'var(--muted-foreground)' }}>
+                    <b>{r.author}</b> ★{r.rating}：{r.content}
+                  </span>
+                  {r.mine && (
+                    <span style={{ display: 'flex', gap: 6 }}>
+                      <button onClick={() => startEditReview(r)} style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 11, color: 'var(--muted-foreground)' }}>编辑</button>
+                      <button onClick={() => deleteReview(detail, r.id)} style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #fca5a5', background: 'var(--card)', cursor: 'pointer', fontSize: 11, color: '#dc2626' }}>删除</button>
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           ))}
         </div>
       )}

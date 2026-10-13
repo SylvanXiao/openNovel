@@ -534,8 +534,9 @@ export default function DialogsPage() {
               <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
                 {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>直接输入创作指令即可——AI 自动回复并识别意图（如写章节 / 查设定 / 生成大纲 / 发布等），需要确认的动作会在此展示</p>}
                 {messages.map((m, i) => {
-                  // 每条 AI 生成内容下方提供「重新生成」（排除设定注入行与失败占位；生成中隐藏避免误操作）
-                  const showRegen = m.role === 'assistant' && !streaming && !m.content.startsWith('📎') && !m.content.startsWith('（生成失败');
+                  // 每条 AI 生成内容下方提供「重新生成」（仅排除纯设定注入短行与失败占位；注入+回复的混合消息同样可重新生成；生成中仅隐藏正在流式的最后一条）
+                  const isPureInject = m.content.startsWith('📎') && m.content.length < 120;
+                  const showRegen = m.role === 'assistant' && !isPureInject && !m.content.startsWith('（生成失败') && !(streaming && i === messages.length - 1);
                   return (
                     <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
                       {m.role === 'user' ? (
@@ -550,7 +551,7 @@ export default function DialogsPage() {
                       )}
                       {showRegen && (
                         <button onClick={() => regenAt(i)} title="按当前伙伴 / 模型重新生成这条回复（其后的消息会移除）"
-                          style={{ padding: '3px 10px', borderRadius: 6, border: '1px solid #e5e7eb', background: '#fff', color: '#6b7280', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          style={{ padding: '4px 12px', borderRadius: 6, border: '1px solid #d1d5db', background: '#f9fafb', color: '#4b5563', cursor: 'pointer', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, width: 'fit-content', boxShadow: '0 1px 2px rgba(0,0,0,.04)' }}>
                           <RotateCcw size={11} /> 重新生成
                         </button>
                       )}

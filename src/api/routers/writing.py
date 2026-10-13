@@ -2291,9 +2291,56 @@ async def chapter_assist(
     if not result.success:
         raise HTTPException(status_code=502, detail=result.error or "AI 生成失败")
 
+    # 落盘审校记录：润色 / 续写产出持久化（含原文片段，可追溯）
+    record_dir = os.path.join(project_dir, "审校记录", f"卷{volume}")
+    try:
+        os.makedirs(record_dir, exist_ok=True)
+        record_file = os.path.join(record_dir, f"第{chapter:03d}章.json")
+        records: List[dict] = []
+        if os.path.exists(record_file):
+            try:
+                with open(record_file, "r", encoding="utf-8") as f:
+                    records = json.load(f)
+            except Exception:
+                records = []
+        records.append({
+            "time": datetime.now().isoformat(),
+            "mode": mode,
+            "target": ((request.target_text or "")[:200] if mode == "polish" else (request.anchor or "")[:200]),
+            "result": result.content,
+            "word_count": len(result.content),
+        })
+        with open(record_file, "w", encoding="utf-8") as f:
+            json.dump(records, f, ensure_ascii=False, indent=2)
+        saved = True
+        saved_to = os.path.join("审校记录", f"卷{volume}", f"第{chapter:03d}章.json")
+    except Exception:
+        saved, saved_to = False, ""
+
     return {
         "success": True,
         "mode": mode,
         "text": result.content,
         "word_count": len(result.content),
+        "saved": saved,
+        "saved_to": saved_to,
     }
+
+
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/assist-records")
+async def chapter_assist_records(project_id: str, volume: int, chapter: int,
+                                 user: dict = Depends(require_auth)):
+    """读取章节审校记录（润色 / 续写历史，含时间与原文片段）。"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    record_file = os.path.join(project_dir, "审校记录", f"卷{volume}", f"第{chapter:03d}章.json")
+    if not os.path.exists(record_file):
+        return {"success": True, "records": []}
+    try:
+        with open(record_file, "r", encoding="utf-8") as f:
+            records = json.load(f)
+    except Exception:
+        records = []
+    return {"success": True, "records": records}

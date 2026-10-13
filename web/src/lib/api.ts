@@ -1141,11 +1141,15 @@ class ApiClient {
   async chapterAssist(
     projectId: string,
     data: { volume: number; chapter: number; mode: 'continue' | 'polish'; target_text?: string; anchor?: string; instruction?: string }
-  ): Promise<{ success: boolean; mode?: string; text?: string; word_count?: number; error?: string }> {
+  ): Promise<{ success: boolean; mode?: string; text?: string; word_count?: number; saved?: boolean; saved_to?: string; error?: string }> {
     return this.request(`/projects/${projectId}/chapters/${data.volume}/${data.chapter}/assist`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async chapterAssistRecords(projectId: string, volume: number, chapter: number): Promise<{ success: boolean; records?: any[] }> {
+    return this.request(`/projects/${projectId}/chapters/${volume}/${chapter}/assist-records`);
   }
 
   // ============== 灵感与金句 ==============
@@ -1656,6 +1660,17 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ content, rating }),
     });
+  }
+
+  async updateReview(bookId: string, reviewId: string, content: string, rating: number): Promise<any> {
+    return this.request(`/market/books/${bookId}/reviews/${reviewId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, rating }),
+    });
+  }
+
+  async deleteReview(bookId: string, reviewId: string): Promise<{ deleted: string }> {
+    return this.request(`/market/books/${bookId}/reviews/${reviewId}`, { method: 'DELETE' });
   }
 
   // ============== 对话控制（PRD 21.2 / v1.10-v1.11） ==============

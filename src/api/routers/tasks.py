@@ -70,13 +70,16 @@ class TaskUpdate(BaseModel):
 
 
 class TaskOut(BaseModel):
+    # 说明：输出模型的 phase/status/assign_type 放宽为 str，以兼容历史/意图任务
+    # 已持久化的枚举外字符串（如 "世界观构建"、"灵感"），避免列表接口整体 500（BUG-3）。
+    # 输入模型 TaskCreate/TaskUpdate 仍使用严格枚举，保证新数据归一化。
     id: str
     project_id: str
     title: str
-    phase: TaskPhase
-    status: TaskStatus
+    phase: str
+    status: str
     brief: str
-    assign_type: AssignType
+    assign_type: str
     assign_to: Optional[str]
     assign_to_display: Optional[str]    # 小队整队 → "创作小队 · 全体成员"
     model: str

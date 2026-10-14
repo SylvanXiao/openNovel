@@ -3,11 +3,14 @@
 import { useEffect, useState, useRef, type ReactElement } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock } from 'lucide-react';
+import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock, Copy, Check, Sparkle } from 'lucide-react';
 // v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层）；编排层在服务端 /api/chat 桥接 Python
 import { useChat } from '@ai-sdk/react';
 import ReactMarkdown from 'react-markdown';
 import { getAuthToken } from '@/lib/api';
+
+// 复制文本（代码块 / 全文共用）
+const copyRaw = (t: string) => { try { navigator.clipboard?.writeText(t); } catch { /* 剪贴板不可用时忽略 */ } };
 
 // react-markdown 排版（与正文气泡一致的紧凑样式）
 const mdComponents: Record<string, (props: any) => ReactElement> = {
@@ -19,7 +22,19 @@ const mdComponents: Record<string, (props: any) => ReactElement> = {
   h2: (props: any) => <h2 style={{ fontSize: 15, margin: '8px 0 4px' }} {...props} />,
   h3: (props: any) => <h3 style={{ fontSize: 14, margin: '6px 0 4px' }} {...props} />,
   strong: (props: any) => <strong style={{ fontWeight: 700 }} {...props} />,
-  pre: (props: any) => <pre style={{ background: '#f6f8fa', borderRadius: 8, padding: 8, overflow: 'auto', fontSize: 12, lineHeight: 1.5 }} {...props} />,
+  pre: (props: any) => {
+    const codeNode = (props.children as any)?.props?.children || '';
+    const codeText = Array.isArray(codeNode) ? codeNode.join('') : String(codeNode);
+    return (
+      <div style={{ position: 'relative', margin: '4px 0 8px' }}>
+        <pre style={{ background: '#f6f8fa', borderRadius: 8, padding: '26px 8px 8px', overflow: 'auto', fontSize: 12, lineHeight: 1.5 }} {...props} />
+        <button onClick={() => copyRaw(codeText)} title="复制代码"
+          style={{ position: 'absolute', top: 6, right: 6, border: 'none', background: '#e2e8f0', color: '#475569', borderRadius: 6, padding: '2px 8px', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
+          <Copy size={10} /> 复制
+        </button>
+      </div>
+    );
+  },
   code: (props: any) => <code style={{ background: '#f1f5f9', borderRadius: 4, padding: '0 3px', fontSize: 12.5 }} {...props} />,
 };
 
@@ -66,6 +81,21 @@ export default function DialogsPage() {
   const [intent, setIntent] = useState<any>(null);
   const [intentResult, setIntentResult] = useState<any>(null);
   const [intentBusy, setIntentBusy] = useState(false);
+  // v1.64：复制反馈（AI 消息全文复制后短暂显示 ✓）
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const copyMsg = (i: number, t: string) => {
+    copyRaw(t);
+    setCopiedId(i);
+    setTimeout(() => setCopiedId((c) => (c === i ? null : c)), 1600);
+  };
+  // v1.64：建议问题（空会话时快捷提问，直接发起一轮对话）
+  const SUGGESTIONS = ['写一章 2000 字左右的正文（接续当前章节）', '润色并优化上一条生成内容', '查一下设定库里的人物关系', '规划下一章的大纲与冲突点'];
+  const quickAsk = (sg: string) => {
+    if (!current || streaming) return;
+    setIntent(null); setIntentResult(null); setError(null);
+    api.recognizeIntent({ user_input: sg, project_id: current.project_id }).then((r: any) => setIntent(r)).catch(() => { /* 识别失败不阻塞对话 */ });
+    append({ role: 'user', content: sg }, { body: buildBody(sg) });
+  };
 
   // v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层：发送↔停止 / 重新生成 / 流式 / Markdown）
   // 编排层保留在服务端 /api/chat（桥接 Python chapter-chat/stream：上下文注入 → 伙伴 → 技能 → 模型调度）
@@ -437,6 +467,7 @@ export default function DialogsPage() {
 
   return (
     <main style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+      <style>{`@keyframes onBlink{0%,100%{opacity:1}50%{opacity:0}}.stream-cursor{animation:onBlink 1s step-end infinite}@keyframes onDot{0%,80%,100%{opacity:.25;transform:scale(.85)}40%{opacity:1;transform:scale(1)}}.stream-dot{animation:onDot 1.2s ease-in-out infinite}.stream-dot:nth-child(2){animation-delay:.2s}.stream-dot:nth-child(3){animation-delay:.4s}`}</style>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
         <MessageSquare size={26} color="#6366f1" />
         <div>
@@ -532,21 +563,50 @@ export default function DialogsPage() {
               </div>
 
               <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
-                {messages.length === 0 && <p style={{ color: '#999', fontSize: 12, margin: 0 }}>直接输入创作指令即可——AI 自动回复并识别意图（如写章节 / 查设定 / 生成大纲 / 发布等），需要确认的动作会在此展示</p>}
+                {messages.length === 0 && (
+                  <div style={{ display: 'grid', gap: 10, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '18px 0' }}>
+                    <Sparkle size={22} color="#a5b4fc" />
+                    <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>直接输入创作指令即可——AI 自动回复并识别意图<br/>（写章节 / 查设定 / 生成大纲 / 发布…），需要确认的动作会在此展示</p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 }}>
+                      {SUGGESTIONS.map((sg) => (
+                        <button key={sg} onClick={() => quickAsk(sg)}
+                          style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4, boxShadow: '0 1px 2px rgba(0,0,0,.03)' }}>
+                          <Sparkles size={12} color="#6366f1" /> {sg}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {messages.map((m, i) => {
                   // 每条 AI 生成内容下方提供「重新生成」（仅排除纯设定注入短行与失败占位；注入+回复的混合消息同样可重新生成；生成中仅隐藏正在流式的最后一条）
                   const isPureInject = m.content.startsWith('📎') && m.content.length < 120;
                   const showRegen = m.role === 'assistant' && !isPureInject && !m.content.startsWith('（生成失败') && !(streaming && i === messages.length - 1);
+                  const isLastStreaming = streaming && i === messages.length - 1;
                   return (
-                    <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
+                    <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '92%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
                       {m.role === 'user' ? (
-                        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', background: '#6366f1', color: '#fff', padding: '8px 12px', borderRadius: 10 }}>
+                        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', background: '#6366f1', color: '#fff', padding: '9px 13px', borderRadius: '12px 12px 4px 12px' }}>
                           {m.content}
                         </p>
                       ) : (
-                        // v1.63：AI 回复 Markdown 渲染（流式逐 token 更新）
-                        <div style={{ background: '#fff', color: '#2d2d2d', padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, lineHeight: 1.7, maxWidth: '100%', overflowWrap: 'break-word', minWidth: '60%' }}>
-                          <ReactMarkdown components={mdComponents as any}>{m.content}</ReactMarkdown>
+                        // v1.64：AI 消息 = 伙伴头像 + 名称 + Markdown（流式逐 token）+ 复制全文 + 流式光标
+                        <div style={{ display: 'flex', gap: 8, maxWidth: '100%', alignItems: 'flex-start' }}>
+                          <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerColor(selPartner) }}>
+                            {selPartner[0]}
+                          </span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: partnerColor(selPartner) }}>{selPartner}</span>
+                              <button onClick={() => copyMsg(i, m.content)} title="复制这条回复"
+                                style={{ border: 'none', background: 'transparent', color: copiedId === i ? '#059669' : '#9ca3af', cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3, padding: 0 }}>
+                                {copiedId === i ? <Check size={11} /> : <Copy size={11} />} {copiedId === i ? '已复制' : '复制'}
+                              </button>
+                            </div>
+                            <div style={{ background: '#fff', color: '#2d2d2d', padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, lineHeight: 1.7, maxWidth: '100%', overflowWrap: 'break-word' }}>
+                              <ReactMarkdown components={mdComponents as any}>{m.content}</ReactMarkdown>
+                              {isLastStreaming && <span className="stream-cursor" style={{ color: '#6366f1' }}>▍</span>}
+                            </div>
+                          </div>
                         </div>
                       )}
                       {showRegen && (
@@ -558,7 +618,17 @@ export default function DialogsPage() {
                     </div>
                   );
                 })}
-                {streaming && <p style={{ margin: 0, fontSize: 12, color: '#2563eb' }}>正在思考…</p>}
+                {streaming && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                    <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerColor(selPartner) }}>
+                      {selPartner[0]}
+                    </span>
+                    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
+                      {[0, 1, 2].map((d) => <span key={d} className="stream-dot" style={{ width: 6, height: 6, borderRadius: '50%', background: '#c7d2fe', display: 'inline-block' }} />)}
+                      <span style={{ fontSize: 12, color: '#94a3b8', marginLeft: 4 }}>正在思考…</span>
+                    </div>
+                  </div>
+                )}
                 {intent && (
                   <div style={{ marginTop: 2, fontSize: 13, background: '#faf5ff', border: '1px solid #e9d5ff', padding: 12, borderRadius: 10, display: 'grid', gap: 6, alignSelf: 'flex-start', width: '92%' }}>
                     <p style={{ margin: 0 }}><b>意图：</b>{intent.intent}（置信度 {Math.round((intent.confidence || 0) * 100)}%）</p>

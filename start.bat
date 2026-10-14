@@ -67,7 +67,7 @@ if not errorlevel 1 goto :fe_up
 if "%PROD%"=="1" goto :fe_prod
 echo [3/4] Starting frontend dev server on port %FRONTEND_PORT% ...
 pushd web
-start "OpenNovel-Frontend" /min cmd /c "call npm run dev > web-dev.log 2>&1"
+start "OpenNovel-Frontend" /min cmd /c "call npm run dev -- -p %FRONTEND_PORT% > web-dev.log 2>&1"
 popd
 goto :fe_done
 :fe_prod
@@ -79,7 +79,7 @@ if errorlevel 1 (
   echo [ERROR] next build failed. See messages above.
   goto :fail
 )
-start "OpenNovel-Frontend" /min cmd /c "call npm run start > web-server.log 2>&1"
+start "OpenNovel-Frontend" /min cmd /c "call npm run start -- -p %FRONTEND_PORT% > web-server.log 2>&1"
 popd
 goto :fe_done
 :fe_up

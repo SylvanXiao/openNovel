@@ -21,7 +21,7 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 
 ### 多Agent协作
 - **专业团队模拟**：7人核心创作团队 + 4人推广运营团队
-- **多模型支持**：OpenAI 兼容通道（豆包方舟 / DeepSeek / GPT 等可配置）
+- **多模型支持**：OpenAI 兼容通道（DeepSeek / GPT / tokenhub 等可配置）
 - **智能对话**：@团队成员 可直接与特定Agent对话
 
 ### 创作功能
@@ -55,7 +55,7 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 
 - **后端**：Python + FastAPI + SQLite（平台数据持久化）
 - **前端**：Next.js + React + TypeScript + Tailwind CSS + Vercel AI SDK v5
-- **AI模型**：OpenAI 兼容通道（豆包方舟 / DeepSeek / GPT 等，可多通道故障转移）
+- **AI模型**：OpenAI 兼容通道（DeepSeek / GPT / tokenhub 等，可多通道故障转移）
 
 ## 快速开始
 
@@ -65,8 +65,8 @@ pip install -r requirements.txt
 
 # 2. 配置模型通道（二选一）
 #   方式 A（推荐）：编辑 config/agent-config.json 的 model_credentials，
-#   填入任一 OpenAI 兼容通道（豆包方舟 / DeepSeek / GPT / tokenhub 等），
-#   API Key 支持环境变量占位（如 "${ARK_API_KEY}"），服务启动时自动读取；
+#   填入任一 OpenAI 兼容通道（DeepSeek / GPT / tokenhub 等），
+#   API Key 支持环境变量占位（如 "${TOKENHUB_API_KEY}"），服务启动时自动读取；
 #   也可用模型管理页（前端 /abilities）在线新增/切换。
 #   方式 B：复制 .env.example 为 .env 并填入密钥（兼容旧方式）
 copy .env.example .env

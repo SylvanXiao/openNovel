@@ -257,19 +257,6 @@ const PROVIDERS: {
     ],
     defaultBaseUrl: 'https://spark-api-open.xf-yun.com/v1',
   },
-  {
-    id: 'doubao',
-    name: '字节豆包',
-    iconSlug: 'doubao',
-    fallbackIcon: '🫛',
-    region: 'china',
-    models: [
-      { id: 'doubao-pro-4k', name: '豆包 Pro 4K (推荐)' },
-      { id: 'doubao-pro-32k', name: '豆包 Pro 32K' },
-      { id: 'doubao-pro-128k', name: '豆包 Pro 128K' },
-    ],
-    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-  },
   // ===== 国外供应商 =====
   {
     id: 'openrouter',

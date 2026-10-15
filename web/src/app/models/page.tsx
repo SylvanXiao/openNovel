@@ -213,7 +213,7 @@ export default function ModelsPage() {
                   <b style={{ fontSize: 14 }}>{c.provider}</b>
                   <code style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>{c.model_name}</code>
                 </div>
-                <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: c.status === 'active' && c.api_key ? 'color-mix(in srgb, #22c55e 14%, transparent)' : 'color-mix(in srgb, #f59e0b 14%, transparent)', color: c.status === 'active' && c.api_key ? '#22c55e' : '#f59e0b' }}>{c.status === 'active' && c.api_key ? '已启用' : '未启用'}</span>
+                <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: c.status === 'active' && hasRealKey(c) ? 'color-mix(in srgb, #22c55e 14%, transparent)' : 'color-mix(in srgb, #f59e0b 14%, transparent)', color: c.status === 'active' && hasRealKey(c) ? '#22c55e' : '#f59e0b' }}>{c.status === 'active' && hasRealKey(c) ? '已启用' : '未启用'}</span>
               </div>
               <p className="mt-2 flex items-center gap-1.5" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
                 <KeyRound size={11} />{maskKey(c.api_key)} <Server size={11} style={{ marginLeft: 8 }} />{c.base_url || '—'}

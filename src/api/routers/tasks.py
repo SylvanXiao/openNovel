@@ -262,8 +262,26 @@ async def create_partner(name: str, role: str, model: Optional[str] = None,
     p = _partners()
     if name in p:
         raise HTTPException(409, f"伙伴已存在：{name}")
-    p[name] = {"role": role, "model": model or "自动调度", "tier": tier or "均衡",
+    p[name] = {"role": role, "model": model or "自动调配", "tier": tier or "均衡",
                "persona": (persona or "").strip()}
+    _save_partners(p)
+    return p[name]
+
+
+@router.patch("/partners/{name}")
+async def update_partner(name: str, model: Optional[str] = None, tier: Optional[str] = None,
+                         persona: Optional[str] = None, user: dict = Depends(require_auth)):
+    """更新伙伴模型 / 档位 / 人设。
+    model 留空或「自动调配」= 按 token 费用从低到高 + 角色能力匹配度自动选择。"""
+    p = _partners()
+    if name not in p:
+        raise HTTPException(404, f"伙伴不存在：{name}")
+    if model is not None:
+        p[name]["model"] = model or "自动调配"
+    if tier is not None:
+        p[name]["tier"] = tier or "均衡"
+    if persona is not None:
+        p[name]["persona"] = (persona or "").strip()
     _save_partners(p)
     return p[name]
 

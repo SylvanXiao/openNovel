@@ -47,19 +47,29 @@ export default function AbilitiesPage() {
   // ── 伙伴 / 小队（平台级，API 驱动） ──
   const [partners, setPartners] = useState<Record<string, { role: string; model: string; tier: string }>>({});
   const [squads, setSquads] = useState<Record<string, { captain: string; members: string[]; org: string[] }>>({});
+  const [avail, setAvail] = useState<string[]>([]);
   const [showPartnerModal, setShowPartnerModal] = useState(false);
   const [showSquadModal, setShowSquadModal] = useState(false);
   const [orgSquad, setOrgSquad] = useState<string | null>(null);
 
   const loadTeam = useCallback(async () => {
     try {
-      const [p, s] = await Promise.all([api.listPartners(), api.listSquads()]);
+      const [p, s, mc] = await Promise.all([api.listPartners(), api.listSquads(), api.getModelConfig()]);
       setPartners(p);
       setSquads(s);
+      setAvail((mc.available_models || []).filter(Boolean));
     } catch (e: any) {
       setError(e.message || '伙伴库加载失败');
     }
   }, []);
+
+  // 伙伴模型：默认自动调配（按 token 费用从低到高 + 角色能力匹配度自动选择）
+  const savePartnerModel = async (name: string, model: string) => {
+    try {
+      await api.updatePartner(name, model);
+      setPartners((prev) => ({ ...prev, [name]: { ...prev[name], model } }));
+    } catch (e: any) { setError(e.message || '模型更新失败'); }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -309,7 +319,7 @@ export default function AbilitiesPage() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
-                <b style={{ color: 'var(--foreground)' }}>伙伴</b><span className="ml-2">归属平台 · 各项目按需调用 · 默认即为小说创作团队</span>
+                <b style={{ color: 'var(--foreground)' }}>伙伴</b><span className="ml-2">归属平台 · 各项目按需调用 · 每个伙伴可从已有模型选择，默认「自动调配」= 按 token 费用从低到高 + 角色能力匹配度自动选择</span>
               </p>
               <button onClick={() => { setNp({ name: '', role: '', model: '', tier: '均衡' }); setShowPartnerModal(true); }} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
                 ＋ 新增伙伴
@@ -327,9 +337,21 @@ export default function AbilitiesPage() {
                     <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ROLE_DESC[p.role] || `职责：${p.role}`}</p>
                   </div>
                   <div className="text-right shrink-0" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-                    <div>{p.model} · {p.tier}档</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+                      <span>模型</span>
+                      <select
+                        value={p.model === '自动调度' ? '自动调配' : (p.model || '自动调配')}
+                        onChange={(e) => savePartnerModel(name, e.target.value)}
+                        className="rounded-md px-1.5 py-0.5 text-[11px]"
+                        title="自动调配：按 token 费用从低到高 + 角色能力匹配度自动选择模型"
+                        style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none', maxWidth: 130 }}
+                      >
+                        <option value="自动调配">⚙ 自动调配</option>
+                        {avail.map((m) => <option key={m} value={m}>{m}</option>)}
+                      </select>
+                    </div>
                     <div className="mt-1" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ color: '#22c55e' }}>●</span> 就绪
+                      <span style={{ color: '#22c55e' }}>●</span> 就绪 · {p.tier}档
                       <button onClick={() => removePartner(name)} title="删除伙伴" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--muted-foreground)' }}>
                         <Trash2 size={13} />
                       </button>

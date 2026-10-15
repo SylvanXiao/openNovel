@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Cpu, Plus, RefreshCw, Check, Shield, AlertTriangle, KeyRound, Server, Gauge } from 'lucide-react';
+import { Cpu, Plus, Shield, AlertTriangle, KeyRound, Server } from 'lucide-react';
 
 type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string; isDefault?: boolean };
 
@@ -28,12 +28,6 @@ const VENDOR_PRESETS: VendorPreset[] = [
   { provider: '01ai', label: '零一万物 Yi', badge: 'YI', color: '#5F6B1F', desc: 'yi-lightning / yi-large', region: 'cn', baseUrl: 'https://api.lingyiwanwu.com/v1' },
 ];
 
-const ROLES = ['世建', '情策', '人设', '笔墨', '校审', '科渊', '史料'];
-const ROLE_DESC: Record<string, string> = {
-  世建: '世界观架构师', 情策: '剧情策划师', 人设: '角色设计师', 笔墨: '主笔作家',
-  校审: '编辑校对', 科渊: '科学顾问', 史料: '历史顾问',
-};
-
 type Cred = { provider: string; model_name: string; api_key?: string; base_url?: string; status?: string; proxy?: string };
 
 function maskKey(k?: string) {
@@ -55,7 +49,6 @@ export default function ModelsPage() {
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [savingRole, setSavingRole] = useState<string | null>(null);
 
   // 添加供应商表单
   const [fProvider, setFProvider] = useState('openai');
@@ -97,19 +90,6 @@ export default function ModelsPage() {
       setFName(''); setFBase(''); setFKey('');
       await load();
     } catch (e: any) { setError(e.message || '保存失败'); }
-  };
-
-  const saveRole = async (role: string, model: string) => {
-    setSavingRole(role);
-    setError(null);
-    try {
-      const r = await api.setAgentModel(role, model);
-      if (!r.success) { setError(r.error || '更新失败'); return; }
-      setRoleMap((m) => ({ ...m, [role]: model }));
-      setMsg(`角色「${role}」已切换至 ${model}`);
-    } catch (e: any) { setError(e.message || '更新失败'); } finally {
-      setSavingRole(null);
-    }
   };
 
   const vendorCard = (p: VendorPreset) => {
@@ -177,7 +157,7 @@ export default function ModelsPage() {
           {[
             { k: '池内模型', v: `${avail.length}`, foot: `${providers.length} 家供应商` },
             { k: '已启用', v: `${activeCount}`, foot: 'Key 有效 · 状态 active' },
-            { k: '角色映射', v: `${Object.keys(roleMap).length}/7`, foot: '伙伴角色均已指定模型' },
+            { k: '角色映射', v: `${Object.keys(roleMap).length}/7`, foot: '伙伴模型请在「能力 → 伙伴」配置' },
             { k: '自定义接入', v: `${customCount}`, foot: 'OpenAI 兼容接口' },
           ].map((x) => (
             <div key={x.k} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
@@ -230,42 +210,15 @@ export default function ModelsPage() {
           ))}
         </div>
 
-        {/* 角色模型映射 */}
-        <div className="rounded-xl border p-4 mb-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
-            <p style={{ margin: 0, fontSize: 13 }}><b>伙伴角色 → 模型</b><span className="ml-2" style={{ color: 'var(--muted-foreground)' }}>指定后任务按角色调用对应模型；留「自动调度」由平台按场景选择</span></p>
-            <span className="ml-auto flex items-center gap-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}><Gauge size={12} /> 调度：手动指定 → 项目级覆盖 → 场景模型 → 任务类型映射 → 池优先级</span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 10 }}>
-            {ROLES.map((role) => (
-              <div key={role} className="rounded-lg px-3 py-2.5" style={{ border: '1px solid var(--border)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>{role.slice(0, 1)}</span>
-                  <div className="flex-1 min-w-0">
-                    <b style={{ fontSize: 13 }}>{role}</b>
-                    <span className="block text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{ROLE_DESC[role]}</span>
-                  </div>
-                  <select
-                    value={roleMap[role] || '自动调度'}
-                    disabled={savingRole === role}
-                    onChange={(e) => saveRole(role, e.target.value)}
-                    className="rounded-md px-2 py-1 text-[12px]"
-                    style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none', maxWidth: 150 }}
-                  >
-                    <option value="自动调度">⚙ 自动调度</option>
-                    {avail.map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        {/* 伙伴 → 模型：已迁移至「能力 → 伙伴」页面 */}
+        <p className="mb-6 text-[12.5px]" style={{ color: 'var(--muted-foreground)' }}>伙伴 → 模型配置已迁移至<b style={{ color: 'var(--foreground)' }}>「能力 → 伙伴」</b>页面：每个伙伴可从已有模型中选择（默认「自动调配」= 按 token 费用从低到高 + 角色能力匹配度自动选择）。</p>
 
-        {/* 自动调度策略 + 优先级链 */}
+        {/* 自动调配规则（伙伴页默认策略） */}
         <div className="rounded-xl border p-4 mb-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-          <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2"><Shield size={15} style={{ color: 'var(--primary)' }} />自动调度策略</h3>
+          <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2"><Shield size={15} style={{ color: 'var(--primary)' }} />自动调配规则</h3>
           <div className="space-y-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}>
-            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>回退链：</b>DeepSeek-R1 → GPT-4o → Gemini-2.5 Flash → DeepSeek-V3（按场景权重排序）</p>
+            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>费用优先：</b>token 费用从低到高排序，便宜模型优先（成本等级参与评分）</p>
+            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>匹配度加分：</b>角色能力映射命中（如世建=世界观/创意）加匹配分，同等费用选更匹配的模型</p>
             <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>健康降权：</b>成功率 &lt; 99.5% 自动降权并提示停用 · 连续失败 3 次熔断 60s</p>
             <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>快照固化：</b>任务创建时固化模型快照；执行中仅「模型停用 / Key 吊销」触发回退</p>
             <p style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}><AlertTriangle size={13} style={{ color: '#f59e0b' }} />当前仅 deepseek/deepseek-flash（TokenHub）可用；DeepSeek 直连余额不足、agnes 域名解析失败、OPENAI/Anthropic/Gemini 未配 Key——补 Key 后自动进入调度池</p>

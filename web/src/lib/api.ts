@@ -1476,6 +1476,13 @@ class ApiClient {
     return this.request(`/partners/${encodeURIComponent(name)}`, { method: 'DELETE' });
   }
 
+  async updatePartner(name: string, model?: string, tier?: string): Promise<any> {
+    const params = new URLSearchParams();
+    if (model) params.set('model', model);
+    if (tier) params.set('tier', tier);
+    return this.request(`/partners/${encodeURIComponent(name)}?${params.toString()}`, { method: 'PATCH' });
+  }
+
   async listSquads(): Promise<Record<string, any>> {
     return this.request('/squads');
   }

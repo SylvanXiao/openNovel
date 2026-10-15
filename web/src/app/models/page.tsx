@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { Cpu, Plus, RefreshCw, Check, Shield, AlertTriangle, KeyRound, Server, Gauge } from 'lucide-react';
 
-type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string };
+type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string; isDefault?: boolean };
 
 const VENDOR_PRESETS: VendorPreset[] = [
   // 国际
@@ -16,7 +16,7 @@ const VENDOR_PRESETS: VendorPreset[] = [
   { provider: 'xai', label: 'xAI Grok', badge: 'GR', color: '#1F2937', desc: 'grok-2-latest / grok-2-mini', region: 'intl', baseUrl: 'https://api.x.ai/v1' },
   { provider: 'perplexity', label: 'Perplexity', badge: 'PX', color: '#0E7490', desc: 'sonar-pro / sonar', region: 'intl', baseUrl: 'https://api.perplexity.ai' },
   // 国内
-  { provider: 'deepseek', label: 'DeepSeek', badge: 'DS', color: '#2E6B63', desc: 'deepseek-chat / deepseek-reasoner', region: 'cn', baseUrl: 'https://api.deepseek.com/v1' },
+  { provider: 'deepseek', label: 'DeepSeek', badge: 'DS', color: '#2E6B63', desc: 'deepseek-chat / deepseek-reasoner', region: 'cn', baseUrl: 'https://api.deepseek.com/v1', isDefault: true },
   { provider: 'tencent', label: '腾讯云 · 混元 / DeepSeek', badge: 'TC', color: '#1B6B8A', desc: 'deepseek-v4-pro / hunyuan-lite（TokenHub）', region: 'cn', baseUrl: 'https://tokenhub.tencentmaas.com/v1' },
   { provider: 'aliyun', label: '阿里云 · 通义千问', badge: 'QY', color: '#C2410C', desc: 'qwen-plus / qwen-turbo（DashScope 兼容）', region: 'cn', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
   { provider: 'zhipu', label: '智谱 GLM', badge: 'GL', color: '#4D5AA8', desc: 'glm-4-plus / glm-4-flash', region: 'cn', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' },
@@ -38,8 +38,13 @@ type Cred = { provider: string; model_name: string; api_key?: string; base_url?:
 
 function maskKey(k?: string) {
   if (!k) return '';
-  if (k.startsWith('${')) return '环境变量注入';
+  if (k.trim().startsWith('${')) return '环境变量注入';
   return k.length > 10 ? `${k.slice(0, 8)}••••${k.slice(-4)}` : '••••••';
+}
+
+// 真实 Key：非空且不以 ${ 开头（环境变量注入不算界面已配置）
+function hasRealKey(c: Cred) {
+  return !!c.api_key && !c.api_key.trim().startsWith('${');
 }
 
 export default function ModelsPage() {
@@ -77,7 +82,7 @@ export default function ModelsPage() {
   useEffect(() => { load(); }, [load]);
 
   const providers = [...new Set(creds.map((c) => c.provider))];
-  const activeCount = creds.filter((c) => (c.status === 'active') && c.api_key).length;
+  const activeCount = creds.filter((c) => (c.status === 'active') && hasRealKey(c)).length;
   const customCount = creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length;
 
   const saveCred = async () => {
@@ -107,8 +112,10 @@ export default function ModelsPage() {
     }
   };
 
-  const vendorCard = (provider: string, label: string, badge: string, color: string, desc: string) => {
+  const vendorCard = (p: VendorPreset) => {
+    const { provider, label, badge, color, desc, isDefault } = p;
     const items = creds.filter((c) => c.provider === provider);
+    const enabled = items.some((c) => c.status === 'active' && hasRealKey(c));
     return (
       <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -117,19 +124,25 @@ export default function ModelsPage() {
             <b style={{ fontSize: 14 }}>{label}</b>
             <p style={{ margin: 0, fontSize: 11.5, color: 'var(--muted-foreground)' }}>{desc}</p>
           </div>
-          {items.some((c) => c.status === 'active' && c.api_key) ? (
+          {enabled ? (
             <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: 'color-mix(in srgb, #22c55e 14%, transparent)', color: '#22c55e' }}>已启用</span>
+          ) : isDefault ? (
+            <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 14%, transparent)', color: 'var(--primary)' }}>官方默认</span>
           ) : (
             <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: 'color-mix(in srgb, #f59e0b 14%, transparent)', color: '#f59e0b' }}>未启用</span>
           )}
         </div>
         <div className="mt-3 space-y-1.5">
-          {items.length === 0 && <p style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>未配置 · 添加供应商后填入 API Key 即启用</p>}
+          {items.length === 0 && <p style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>未启用 · 不可直接编辑，需在「添加供应商」中填入 API Key</p>}
           {items.map((c) => (
             <div key={c.model_name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-              <i className="w-2 h-2 rounded-full shrink-0" style={{ background: c.status === 'active' && c.api_key ? '#22c55e' : '#d1d5db' }} />
+              <i className="w-2 h-2 rounded-full shrink-0" style={{ background: c.status === 'active' && hasRealKey(c) ? '#22c55e' : '#d1d5db' }} />
               <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12 }}>{c.model_name}</code>
-              <span className="flex items-center gap-1" style={{ color: 'var(--muted-foreground)', fontSize: 11 }}><KeyRound size={11} />{maskKey(c.api_key)}</span>
+              <span
+                className="flex items-center gap-1"
+                title={!hasRealKey(c) && c.api_key?.trim().startsWith('${') ? 'Key 为环境变量引用（${变量名}），运行时从环境变量 / 后端 .env 读取，不落盘配置文件。若想在模型配置界面直接输入真实 Key：删除 ${} 占位符，在「添加供应商」中重新填真实 Key 保存。' : ''}
+                style={{ color: 'var(--muted-foreground)', fontSize: 11 }}
+              ><KeyRound size={11} />{maskKey(c.api_key)}</span>
               <span style={{ color: 'var(--muted-foreground)', fontSize: 10.5, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.base_url || ''}</span>
             </div>
           ))}
@@ -178,11 +191,11 @@ export default function ModelsPage() {
         {/* 预设供应商 */}
         <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>国内供应商</b><span className="ml-2">平台预置 · 填入 API Key 即启用（Base URL 已预填，可改）</span></p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
-          {VENDOR_PRESETS.filter((o) => o.region === 'cn').map((o) => <div key={o.provider}>{vendorCard(o.provider, o.label, o.badge, o.color, o.desc)}</div>)}
+          {VENDOR_PRESETS.filter((o) => o.region === 'cn').map((o) => <div key={o.provider}>{vendorCard(o)}</div>)}
         </div>
         <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>国际供应商</b><span className="ml-2">需可直连 / 代理访问对应 API</span></p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 20 }}>
-          {VENDOR_PRESETS.filter((o) => o.region === 'intl').map((o) => <div key={o.provider}>{vendorCard(o.provider, o.label, o.badge, o.color, o.desc)}</div>)}
+          {VENDOR_PRESETS.filter((o) => o.region === 'intl').map((o) => <div key={o.provider}>{vendorCard(o)}</div>)}
         </div>
 
         {/* 自定义供应商 */}

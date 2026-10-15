@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Cpu, Shield, AlertTriangle, KeyRound, Server } from 'lucide-react';
+import { Cpu, KeyRound, Server, Plus, X, Check } from 'lucide-react';
 
 type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string; isDefault?: boolean };
 
@@ -36,10 +36,11 @@ function maskKey(k?: string) {
   return k.length > 10 ? `${k.slice(0, 8)}••••${k.slice(-4)}` : '••••••';
 }
 
-// 真实 Key：非空且不以 ${ 开头（环境变量注入不算界面已配置）
 function hasRealKey(c: Cred) {
   return !!c.api_key && !c.api_key.trim().startsWith('${');
 }
+
+type RowModel = { model: string; enabled: boolean; hasKey: boolean; base: string; status?: string };
 
 export default function ModelsPage() {
   const [creds, setCreds] = useState<Cred[]>([]);
@@ -48,26 +49,18 @@ export default function ModelsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  // 详情面板
+  const [sel, setSel] = useState<string | null>(null);
+  const [selBase, setSelBase] = useState('');
+  const [selKey, setSelKey] = useState('');
+  const [selModels, setSelModels] = useState<RowModel[]>([]);
+  const [addModel, setAddModel] = useState('');
+  // 添加供应商面板
   const [addOpen, setAddOpen] = useState(false);
-
-  // 供应商配置弹窗（点击供应商卡片打开；自定义接入 provider 可编辑）
-  const [vendorOpen, setVendorOpen] = useState(false);
-  const [vendorCustom, setVendorCustom] = useState(false);
-  const [vProvider, setVProvider] = useState('openai');
-  const [vLabel, setVLabel] = useState('');
-  const [vModels, setVModels] = useState('');
-  const [vBase, setVBase] = useState('');
-  const [vKey, setVKey] = useState('');
-
-  const openVendor = (p: VendorPreset | null) => {
-    setVendorCustom(!p);
-    setVProvider(p ? p.provider : '');
-    setVLabel(p ? p.label : '自定义接入');
-    setVModels(p ? p.desc.split(' / ')[0] : '');
-    setVBase(p ? p.baseUrl : '');
-    setVKey('');
-    setVendorOpen(true);
-  };
+  const [cOpen, setCOpen] = useState(false);
+  const [cProvider, setCProvider] = useState('');
+  const [cBase, setCBase] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,193 +80,225 @@ export default function ModelsPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const providers = [...new Set(creds.map((c) => c.provider))];
-  const activeCount = creds.filter((c) => (c.status === 'active') && hasRealKey(c)).length;
-  const customCount = creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length;
+  const openProvider = useCallback((p: string, baseUrl: string) => {
+    const items = creds.filter((c) => c.provider === p);
+    setSel(p);
+    setSelBase(baseUrl);
+    setSelKey('');
+    const existing = items.map((c) => ({ model: c.model_name, enabled: c.status === 'active', hasKey: hasRealKey(c), base: c.base_url || baseUrl, status: c.status }));
+    const preset = VENDOR_PRESETS.find((v) => v.provider === p);
+    const cands = preset ? preset.desc.split(' / ').map((s) => s.trim()).filter(Boolean) : [];
+    const merged = [...existing];
+    cands.forEach((m) => { if (!merged.some((x) => x.model === m)) merged.push({ model: m, enabled: false, hasKey: false, base: baseUrl }); });
+    setSelModels(merged);
+    setAddOpen(false);
+    setCOpen(false);
+  }, [creds]);
 
-  const saveCred = async () => {
-    if (!vProvider.trim() || !vModels.trim() || !vKey.trim()) { setError('供应商、模型名称与 API Key 必填'); return; }
-    const models = vModels.split(/[,，]/).map((m) => m.trim()).filter(Boolean);
-    if (!models.length) { setError('模型名称必填'); return; }
-    const next = [...creds.filter((c) => !(c.provider === vProvider.trim() && models.includes(c.model_name)))];
-    models.forEach((m) => next.push({ provider: vProvider.trim(), model_name: m, api_key: vKey.trim(), base_url: vBase.trim() || undefined, status: 'active' }));
+  const toggleModel = (m: string) => setSelModels((prev) => prev.map((x) => (x.model === m ? { ...x, enabled: !x.enabled } : x)));
+  const removeModel = (m: string) => setSelModels((prev) => prev.filter((x) => x.model !== m));
+  const addModelRow = () => {
+    const m = addModel.trim();
+    if (!m) return;
+    setSelModels((prev) => prev.some((x) => x.model === m) ? prev : [...prev, { model: m, enabled: true, hasKey: false, base: selBase }]);
+    setAddModel('');
+  };
+
+  const saveDetail = async () => {
+    if (!sel) return;
+    const enabled = selModels.filter((m) => m.enabled);
+    if (!enabled.length) { setError('至少启用一个模型'); return; }
+    const others = creds.filter((c) => c.provider !== sel);
+    const next = [...others];
+    enabled.forEach((m) => {
+      const old = creds.find((c) => c.provider === sel && c.model_name === m.model);
+      next.push({ provider: sel, model_name: m.model, api_key: selKey || old?.api_key || undefined, base_url: selBase || m.base || undefined, status: 'active' });
+    });
+    // 已存在但未勾选/移除的模型：置为 inactive 保留（不删除数据）
+    creds.filter((c) => c.provider === sel && !selModels.some((m) => m.model === c.model_name)).forEach((c) => {
+      next.push({ ...c, status: 'inactive' });
+    });
     try {
       const r = await api.updateModelConfig(next, roleMap);
       if (!r.success) { setError(r.error || '保存失败'); return; }
       setMsg('配置已保存，模型管理器已重载');
-      setVendorOpen(false);
-      setVKey('');
       await load();
+      openProvider(sel, selBase);
     } catch (e: any) { setError(e.message || '保存失败'); }
   };
 
-  const vendorCard = (p: VendorPreset) => {
-    const { provider, label, badge, color, desc, isDefault } = p;
-    const items = creds.filter((c) => c.provider === provider);
-    const enabled = items.some((c) => c.status === 'active' && hasRealKey(c));
+  const providers = [...new Set(creds.map((c) => c.provider))];
+  const activeCount = creds.filter((c) => (c.status === 'active') && hasRealKey(c)).length;
+  const customProviders = [...new Set(creds.filter((c) => !VENDOR_PRESETS.some((v) => v.provider === c.provider)).map((c) => c.provider))];
+
+  const rowState = (p: string) => {
+    const items = creds.filter((c) => c.provider === p);
+    const on = items.filter((c) => c.status === 'active' && hasRealKey(c));
+    const anyCfg = items.length > 0;
+    if (on.length) return { text: `${on.length} 已启用`, color: '#22c55e', bg: 'color-mix(in srgb, #22c55e 14%, transparent)' };
+    if (anyCfg) return { text: '未启用', color: '#f59e0b', bg: 'color-mix(in srgb, #f59e0b 14%, transparent)' };
+    return { text: '未配置', color: 'var(--muted-foreground)', bg: 'color-mix(in srgb, var(--muted-foreground) 12%, transparent)' };
+  };
+
+  const presetItem = (v: VendorPreset) => {
+    const st = rowState(v.provider);
     return (
-      <div className="rounded-xl border p-4 transition-colors hover:border-[var(--ring)] cursor-pointer" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }} onClick={() => openVendor(p)} title={`点击配置 ${label}`}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: color }}>{badge}</span>
-          <div className="flex-1 min-w-0">
-            <b style={{ fontSize: 14 }}>{label}</b>
-            <p style={{ margin: 0, fontSize: 11.5, color: 'var(--muted-foreground)' }}>{desc}</p>
-          </div>
-          {enabled ? (
-            <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: 'color-mix(in srgb, #22c55e 14%, transparent)', color: '#22c55e' }}>已启用</span>
-          ) : isDefault ? (
-            <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 14%, transparent)', color: 'var(--primary)' }}>官方默认</span>
-          ) : (
-            <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: 'color-mix(in srgb, #f59e0b 14%, transparent)', color: '#f59e0b' }}>未启用</span>
-          )}
-        </div>
-        <div className="mt-3 space-y-1.5">
-          {items.length === 0 && <p style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>未启用 · 点击卡片填写 API Key 即启用（Base URL 已预填，可改）</p>}
-          {items.map((c) => (
-            <div key={c.model_name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-              <i className="w-2 h-2 rounded-full shrink-0" style={{ background: c.status === 'active' && hasRealKey(c) ? '#22c55e' : '#d1d5db' }} />
-              <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12 }}>{c.model_name}</code>
-              <span
-                className="flex items-center gap-1"
-                title={!hasRealKey(c) && c.api_key?.trim().startsWith('${') ? '当前未配置真实 Key（历史为 ${变量名} 引用，运行时从环境变量读取）。点击卡片在弹窗中直接填写真实 Key 即启用（通用方式）。' : ''}
-                style={{ color: 'var(--muted-foreground)', fontSize: 11 }}
-              ><KeyRound size={11} />{maskKey(c.api_key)}</span>
-              <span style={{ color: 'var(--muted-foreground)', fontSize: 10.5, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.base_url || ''}</span>
-            </div>
-          ))}
-        </div>
+      <div key={v.provider} onClick={() => openProvider(v.provider, v.baseUrl)} className="flex items-center gap-2.5 px-3 py-2 rounded-lg cursor-pointer" style={{ background: sel === v.provider ? 'color-mix(in srgb, var(--primary) 10%, transparent)' : 'transparent', border: sel === v.provider ? '1px solid var(--ring)' : '1px solid transparent' }}>
+        <span className="w-6 h-6 rounded flex items-center justify-center text-white text-[11px] font-bold shrink-0" style={{ backgroundColor: v.color }}>{v.badge}</span>
+        <span className="flex-1 min-w-0" style={{ fontSize: 13, color: 'var(--foreground)' }}>{v.label}{v.isDefault ? <span className="ml-1.5 text-[10px] px-1 py-px rounded" style={{ background: 'color-mix(in srgb, var(--primary) 14%, transparent)', color: 'var(--primary)' }}>默认</span> : null}</span>
+        <span className="text-[10.5px] px-1.5 py-0.5 rounded shrink-0" style={{ background: st.bg, color: st.color }}>{st.text}</span>
       </div>
     );
   };
 
+  const customItem = (p: string) => {
+    const st = rowState(p);
+    return (
+      <div key={p} onClick={() => openProvider(p, '')} className="flex items-center gap-2.5 px-3 py-2 rounded-lg cursor-pointer" style={{ background: sel === p ? 'color-mix(in srgb, var(--primary) 10%, transparent)' : 'transparent', border: sel === p ? '1px solid var(--ring)' : '1px solid transparent' }}>
+        <span className="w-6 h-6 rounded flex items-center justify-center text-white text-[11px] font-bold shrink-0" style={{ backgroundColor: '#7C7262' }}>＋</span>
+        <span className="flex-1 min-w-0" style={{ fontSize: 13, color: 'var(--foreground)' }}>{p}</span>
+        <span className="text-[10.5px] px-1.5 py-0.5 rounded shrink-0" style={{ background: st.bg, color: st.color }}>{st.text}</span>
+      </div>
+    );
+  };
+
+  const addPreset = (v: VendorPreset) => { openProvider(v.provider, v.baseUrl); };
+
   return (
     <div className="flex" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', minHeight: '100vh' }}>
       <PlatformSidebar />
-      <main className="flex-1 min-w-0" style={{ maxWidth: 1100, margin: '0 auto', padding: '24px 20px 48px' }}>
+      <main className="flex-1 min-w-0" style={{ maxWidth: 1180, margin: '0 auto', padding: '24px 20px 48px' }}>
         <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
           <Cpu size={24} style={{ color: 'var(--primary)' }} />
-          <div>
+          <div className="flex-1">
             <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>模型设置</h1>
             <p style={{ margin: '2px 0 0', color: 'var(--muted-foreground)', fontSize: 12.5 }}>
-              管理模型供应商，配置后可在对话与任务中按场景选择使用 · 点击供应商卡片配置 API Key 即启用，不在列表中的模型走「自定义接入」
+              管理模型供应商，配置后可在对话与任务中按场景选择使用
             </p>
           </div>
+          <button onClick={() => setAddOpen(true)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}><Plus size={14} />添加供应商</button>
         </header>
 
         {error && <p style={{ color: '#ef4444', background: 'color-mix(in srgb, #ef4444 10%, transparent)', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 14 }}>{error}</p>}
         {msg && <p style={{ color: '#22c55e', background: 'color-mix(in srgb, #22c55e 10%, transparent)', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 14 }}>{msg}</p>}
         {loading && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>加载中…</p>}
 
-        {/* KPI */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
-          {[
-            { k: '池内模型', v: `${avail.length}`, foot: `${providers.length} 家供应商` },
-            { k: '已启用', v: `${activeCount}`, foot: 'Key 有效 · 状态 active' },
-            { k: '角色映射', v: `${Object.keys(roleMap).length}/7`, foot: '伙伴模型请在「能力 → 伙伴」配置' },
-            { k: '自定义接入', v: `${customCount}`, foot: 'OpenAI 兼容接口' },
-          ].map((x) => (
-            <div key={x.k} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--muted-foreground)' }}>{x.k}</p>
-              <p style={{ margin: '6px 0 2px', fontSize: 26, fontWeight: 700, color: 'var(--primary)' }}>{x.v}</p>
-              <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>{x.foot}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* 预设供应商 */}
-        <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>国内供应商</b><span className="ml-2">平台预置 · 填入 API Key 即启用（Base URL 已预填，可改）</span></p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
-          {VENDOR_PRESETS.filter((o) => o.region === 'cn').map((o) => <div key={o.provider}>{vendorCard(o)}</div>)}
-        </div>
-        <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>国际供应商</b><span className="ml-2">需可直连 / 代理访问对应 API</span></p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 20 }}>
-          {VENDOR_PRESETS.filter((o) => o.region === 'intl').map((o) => <div key={o.provider}>{vendorCard(o)}</div>)}
-        </div>
-
-        {/* 自定义供应商 */}
-        <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>自定义供应商</b><span className="ml-2">OpenAI 兼容接口 · 支持 GLM / 通义 / Moonshot 等</span></p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, marginBottom: 24 }}>
-          {creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length === 0 && (
-            <div className="rounded-xl border p-4 transition-colors hover:border-[var(--ring)] cursor-pointer" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }} onClick={() => openVendor(null)} title="接入不在预设列表中的模型">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: '#7C7262' }}>＋</span>
-                <div className="flex-1">
-                  <b style={{ fontSize: 14 }}>自定义接入</b>
-                  <p style={{ margin: 0, fontSize: 11.5, color: 'var(--muted-foreground)' }}>OpenAI 兼容接口 · 手动指定 Base URL</p>
+        <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
+          {/* 左：供应商列表 */}
+          <div style={{ width: 264, flexShrink: 0 }}>
+            <div className="rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)', padding: 10 }}>
+              <p style={{ margin: '0 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>国内供应商</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{VENDOR_PRESETS.filter((v) => v.region === 'cn').map(presetItem)}</div>
+              <p style={{ margin: '14px 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>国际供应商</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{VENDOR_PRESETS.filter((v) => v.region === 'intl').map(presetItem)}</div>
+              <p style={{ margin: '14px 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>自定义供应商</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {customProviders.map(customItem)}
+                <div onClick={() => { setCOpen(true); setAddOpen(true); }} className="flex items-center gap-2.5 px-3 py-2 rounded-lg cursor-pointer" style={{ border: '1px dashed var(--border)' }}>
+                  <Plus size={13} style={{ color: 'var(--muted-foreground)' }} />
+                  <span style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>创建自定义供应商</span>
                 </div>
-                <span className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ border: '1px solid var(--border)' }}>配置</span>
               </div>
             </div>
-          )}
-          {creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).map((c) => (
-            <div key={c.model_name} className="rounded-xl border p-4 transition-colors hover:border-[var(--ring)] cursor-pointer" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }} onClick={() => openVendor(null)} title="点击重新配置">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: '#7C7262' }}>＋</span>
-                <div className="flex-1 min-w-0">
-                  <b style={{ fontSize: 14 }}>{c.provider}</b>
-                  <code style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>{c.model_name}</code>
+            <p className="mt-3" style={{ fontSize: 11.5, color: 'var(--muted-foreground)', lineHeight: 1.7 }}>
+              已启用 {activeCount} 个模型 · 池内 {avail.length} 个<br/>伙伴模型默认「自动调配」：按 token 费用从低到高 + 角色能力匹配度
+            </p>
+          </div>
+
+          {/* 右：详情面板 */}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {sel ? (
+              <div className="rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)', padding: 18 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                  <KeyRound size={18} style={{ color: 'var(--primary)' }} />
+                  <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{sel}</h2>
+                  <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: rowState(sel).bg, color: rowState(sel).color }}>{rowState(sel).text}</span>
+                  <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--muted-foreground)' }}>模型管理器将自动重载</span>
                 </div>
-                <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: c.status === 'active' && hasRealKey(c) ? 'color-mix(in srgb, #22c55e 14%, transparent)' : 'color-mix(in srgb, #f59e0b 14%, transparent)', color: c.status === 'active' && hasRealKey(c) ? '#22c55e' : '#f59e0b' }}>{c.status === 'active' && hasRealKey(c) ? '已启用' : '未启用'}</span>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+                  <div>
+                    <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL</label>
+                    <input value={selBase} onChange={(e) => setSelBase(e.target.value)} placeholder="https://api.example.com/v1" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>API Key <span style={{ opacity: .7 }}>（新增/覆盖，已配置模型保留原 Key）</span></label>
+                    <input value={selKey} onChange={(e) => setSelKey(e.target.value)} type="password" placeholder="sk-… 或 ${环境变量名}" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  </div>
+                </div>
+
+                <p className="mb-2" style={{ fontSize: 12.5, color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>模型列表</b> <span style={{ opacity: .75 }}>· 勾选启用的模型随保存写入配置，未勾选保留为停用</span></p>
+                <div className="rounded-lg" style={{ border: '1px solid var(--border)', overflow: 'hidden', marginBottom: 10 }}>
+                  {selModels.length === 0 && <p style={{ margin: 0, padding: 12, fontSize: 12.5, color: 'var(--muted-foreground)' }}>暂无模型，使用下方「添加模型」加入。</p>}
+                  {selModels.map((m) => (
+                    <div key={m.model} className="flex items-center gap-3 px-3 py-2" style={{ borderBottom: '1px solid color-mix(in srgb, var(--border) 55%, transparent)', fontSize: 13 }}>
+                      <button onClick={() => toggleModel(m.model)} className="flex items-center justify-center shrink-0" style={{ width: 18, height: 18, borderRadius: 5, border: '1px solid var(--border)', background: m.enabled ? 'var(--primary)' : 'transparent', cursor: 'pointer' }}>
+                        {m.enabled && <Check size={12} style={{ color: 'var(--primary-foreground)' }} />}
+                      </button>
+                      <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12.5 }}>{m.model}</code>
+                      <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{m.hasKey ? maskKey(creds.find((c) => c.provider === sel && c.model_name === m.model)?.api_key) : '未配置'}</span>
+                      <button onClick={() => removeModel(m.model)} className="shrink-0" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', padding: 2 }} title="移除（保存后置为停用）"><X size={13} /></button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2 mb-5">
+                  <input value={addModel} onChange={(e) => setAddModel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addModelRow()} placeholder="添加模型名，如 gpt-4-turbo" className="flex-1 rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  <button onClick={addModelRow} className="px-3 py-2 rounded-lg text-[13px]" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>添加模型</button>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setSel(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>关闭</button>
+                  <button onClick={saveDetail} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>保存配置</button>
+                </div>
               </div>
-              <p className="mt-2 flex items-center gap-1.5" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-                <KeyRound size={11} />{maskKey(c.api_key)} <Server size={11} style={{ marginLeft: 8 }} />{c.base_url || '—'}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {/* 伙伴 → 模型：已迁移至「能力 → 伙伴」页面 */}
-        <p className="mb-6 text-[12.5px]" style={{ color: 'var(--muted-foreground)' }}>伙伴 → 模型配置已迁移至<b style={{ color: 'var(--foreground)' }}>「能力 → 伙伴」</b>页面：每个伙伴可从已有模型中选择（默认「自动调配」= 按 token 费用从低到高 + 角色能力匹配度自动选择）。</p>
-
-        {/* 自动调配规则（伙伴页默认策略） */}
-        <div className="rounded-xl border p-4 mb-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-          <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2"><Shield size={15} style={{ color: 'var(--primary)' }} />自动调配规则</h3>
-          <div className="space-y-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}>
-            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>费用优先：</b>token 费用从低到高排序，便宜模型优先（成本等级参与评分）</p>
-            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>匹配度加分：</b>角色能力映射命中（如世建=世界观/创意）加匹配分，同等费用选更匹配的模型</p>
-            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>健康降权：</b>成功率 &lt; 99.5% 自动降权并提示停用 · 连续失败 3 次熔断 60s</p>
-            <p style={{ margin: 0 }}><b style={{ color: 'var(--foreground)' }}>快照固化：</b>任务创建时固化模型快照；执行中仅「模型停用 / Key 吊销」触发回退</p>
-            <p style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}><AlertTriangle size={13} style={{ color: '#f59e0b' }} />当前仅 deepseek/deepseek-flash（TokenHub）可用；DeepSeek 直连余额不足、agnes 域名解析失败、OPENAI/Anthropic/Gemini 未配 Key——补 Key 后自动进入调度池</p>
+            ) : (
+              <div className="rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)', padding: 40, textAlign: 'center' }}>
+                <KeyRound size={28} style={{ color: 'var(--muted-foreground)', marginBottom: 10, opacity: .6 }} />
+                <p style={{ margin: 0, fontSize: 14, color: 'var(--muted-foreground)' }}>点击左侧供应商，配置 Base URL / API Key 并勾选要启用的模型</p>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 供应商配置弹窗（点击供应商卡片 / 自定义接入打开） */}
-        {vendorOpen && (
-          <div onClick={() => setVendorOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
-            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[440px]" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
-              <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)' }}>配置 {vLabel}</h3>
-              <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>填写 API Key 即启用 · 保存后模型管理器自动重载（Key 存于本地配置；或填 {'${变量名}'} 走环境变量注入）</p>
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>供应商标识</label>
-                  {vendorCustom ? (
-                    <input value={vProvider} onChange={(e) => setVProvider(e.target.value)} placeholder="如 moonshot / my-vendor" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
-                  ) : (
-                    <input value={vProvider} disabled className="w-full rounded-lg px-3 py-2 text-[13px] opacity-60" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
-                  )}
-                </div>
-                <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>模型名称（多个用逗号分隔，如 deepseek-chat, deepseek-reasoner）</label>
-                  <input value={vModels} onChange={(e) => setVModels(e.target.value)} placeholder="模型标识" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
-                </div>
-                <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL（OpenAI 兼容端点，已按供应商预填，可改）</label>
-                  <input value={vBase} onChange={(e) => setVBase(e.target.value)} placeholder="https://api.example.com/v1" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
-                </div>
-                <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>API Key</label>
-                  <input value={vKey} onChange={(e) => setVKey(e.target.value)} type="password" placeholder="sk-… 或 ${环境变量名}" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
-                  {!vendorCustom && (() => {
-                    const ex = creds.filter((c) => c.provider === vProvider);
-                    if (!ex.length) return null;
-                    return <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>当前已配置：{ex.map((c) => `${c.model_name}=${maskKey(c.api_key)}`).join(' · ')} —— 填写后保存将覆盖为本次输入</p>;
-                  })()}
-                </div>
+        {/* 添加供应商面板 */}
+        {addOpen && (
+          <div onClick={() => { setAddOpen(false); setCOpen(false); }} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
+            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[520px] max-h-[80vh] overflow-auto" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <div className="flex items-center mb-4">
+                <h3 className="text-base font-semibold m-0" style={{ color: 'var(--foreground)' }}>添加供应商</h3>
+                <button onClick={() => { setAddOpen(false); setCOpen(false); }} className="ml-auto" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer' }}><X size={16} /></button>
               </div>
-              <div className="flex justify-end gap-2 mt-5">
-                <button onClick={() => setVendorOpen(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
-                <button onClick={saveCred} className="px-4 py-2 rounded-lg text-sm font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>保存并重载</button>
-              </div>
+              {!cOpen ? (
+                <>
+                  <p className="mb-2 text-[12px]" style={{ color: 'var(--muted-foreground)' }}>选择预设供应商（点击即进入配置），或创建自定义供应商</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 12 }}>
+                    {VENDOR_PRESETS.map((v) => (
+                      <div key={v.provider} onClick={() => addPreset(v)} className="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer" style={{ border: '1px solid var(--border)' }}>
+                        <span className="w-6 h-6 rounded flex items-center justify-center text-white text-[11px] font-bold shrink-0" style={{ backgroundColor: v.color }}>{v.badge}</span>
+                        <span style={{ fontSize: 12.5, color: 'var(--foreground)' }}>{v.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={() => setCOpen(true)} className="w-full py-2 rounded-lg text-[13px] font-medium" style={{ border: '1px dashed var(--border)', color: 'var(--primary)' }}>＋ 创建自定义供应商</button>
+                </>
+              ) : (
+                <div>
+                  <p className="mb-3 text-[12px]" style={{ color: 'var(--muted-foreground)' }}>创建自定义供应商（OpenAI 兼容接口，支持 GLM / 通义 / Moonshot 等）</p>
+                  <div className="mb-3">
+                    <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>供应商标识</label>
+                    <input value={cProvider} onChange={(e) => setCProvider(e.target.value)} placeholder="如 my-vendor / agnes" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  </div>
+                  <div className="mb-4">
+                    <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL</label>
+                    <input value={cBase} onChange={(e) => setCBase(e.target.value)} placeholder="https://api.example.com/v1" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button onClick={() => setCOpen(false)} className="px-3 py-1.5 rounded-lg text-[13px]" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>返回</button>
+                    <button onClick={() => { if (!cProvider.trim()) { setError('供应商标识必填'); return; } openProvider(cProvider.trim(), cBase.trim()); }} className="px-3 py-1.5 rounded-lg text-[13px] font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>创建并配置</button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

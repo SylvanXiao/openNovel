@@ -335,10 +335,12 @@ async def generate_book_names(request: GenerateBookNamesInput, user: dict = Depe
     context = " | ".join(context_parts) if context_parts else request.context
     
     try:
-        # 1. 世建从世界观角度建议
-        shijian = agents.get("世建")
-        if shijian:
-            shijian_result = await shijian.process({
+        # 并发调用 3 个 Agent（世界观/剧情/写作风格），避免串行 LLM 调用导致长时间等待
+        async def _suggest_one(role: str, perspective: str):
+            agent = agents.get(role)
+            if not agent:
+                return None
+            result = await agent.process({
                 "task": "suggest_book_name",
                 "genre": request.genre,
                 "style": request.style,
@@ -346,55 +348,23 @@ async def generate_book_names(request: GenerateBookNamesInput, user: dict = Depe
                 "user_idea": request.user_idea,
                 "protagonist": request.protagonist,
                 "heroine": request.heroine,
-                "perspective": "世界观"
+                "perspective": perspective,
             })
-            if shijian_result.success:
-                suggestions.append({
-                    "name": extract_book_name(shijian_result.content),
-                    "reason": shijian_result.content[:100] if len(shijian_result.content) > 100 else shijian_result.content,
-                    "agent": "世建"
-                })
-        
-        # 2. 情策从剧情角度建议
-        qingce = agents.get("情策")
-        if qingce:
-            qingce_result = await qingce.process({
-                "task": "suggest_book_name",
-                "genre": request.genre,
-                "style": request.style,
-                "project_idea": request.idea or request.context,
-                "user_idea": request.user_idea,
-                "protagonist": request.protagonist,
-                "heroine": request.heroine,
-                "perspective": "剧情"
-            })
-            if qingce_result.success:
-                suggestions.append({
-                    "name": extract_book_name(qingce_result.content),
-                    "reason": qingce_result.content[:100] if len(qingce_result.content) > 100 else qingce_result.content,
-                    "agent": "情策"
-                })
-        
-        # 3. 笔墨从写作风格角度建议
-        bimo = agents.get("笔墨")
-        if bimo:
-            bimo_result = await bimo.process({
-                "task": "suggest_book_name",
-                "genre": request.genre,
-                "style": request.style,
-                "project_idea": request.idea or request.context,
-                "user_idea": request.user_idea,
-                "protagonist": request.protagonist,
-                "heroine": request.heroine,
-                "perspective": "写作风格"
-            })
-            if bimo_result.success:
-                suggestions.append({
-                    "name": extract_book_name(bimo_result.content),
-                    "reason": bimo_result.content[:100] if len(bimo_result.content) > 100 else bimo_result.content,
-                    "agent": "笔墨"
-                })
-        
+            if not result.success:
+                return None
+            return {
+                "name": extract_book_name(result.content),
+                "reason": result.content[:100] if len(result.content) > 100 else result.content,
+                "agent": role,
+            }
+
+        shijian_s, qingce_s, bimo_s = await asyncio.gather(
+            _suggest_one("世建", "世界观"),
+            _suggest_one("情策", "剧情"),
+            _suggest_one("笔墨", "写作风格"),
+        )
+        suggestions = [s for s in (shijian_s, qingce_s, bimo_s) if s]
+
         # 如果没有获取到建议，生成默认建议
         if not suggestions:
             hero = request.protagonist or "主角"

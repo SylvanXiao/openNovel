@@ -826,15 +826,29 @@ export default function NewProjectPage() {
         <LoadingIndicator
           isVisible={true}
           title="AI 团队讨论书名"
-          description="7位专业角色正在从不同角度为您建议书名..."
-          estimatedTime={20}
-          timeout={90}
-          stepNames={['世建：世界观角度', '情策：剧情角度', '人设：角色角度', '笔墨：叙事角度', '校审：市场角度', '科渊：专业角度', '史料：历史角度']}
-          currentStep={2}
-          totalSteps={7}
+          description="3位专业角色正在从不同角度为您建议书名..."
+          estimatedTime={15}
+          timeout={180}
+          stepNames={['世建：世界观角度', '情策：剧情角度', '笔墨：写作风格角度']}
+          currentStep={1}
+          totalSteps={3}
         />
       ) : (
         <>
+          {bookNameSuggestions.length === 0 && (
+            <div
+              className="p-6 rounded-lg border text-center space-y-3"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
+            >
+              <p className="text-sm opacity-70">快速开始模式暂无 AI 书名推荐，可自定义或让 AI 推荐</p>
+              <button
+                onClick={fetchBookNameSuggestions}
+                className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90"
+              >
+                ✨ 让 AI 推荐书名
+              </button>
+            </div>
+          )}
           <div className="space-y-3">
             {bookNameSuggestions.map((suggestion, index) => (
               <button

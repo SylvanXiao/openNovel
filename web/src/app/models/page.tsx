@@ -242,7 +242,7 @@ export default function ModelsPage() {
           <div onClick={() => setVendorOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
             <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[440px]" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
               <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)' }}>配置 {vLabel}</h3>
-              <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>填写 API Key 即启用 · 保存后模型管理器自动重载（Key 存于本地配置；或填 ${变量名} 走环境变量注入）</p>
+              <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>填写 API Key 即启用 · 保存后模型管理器自动重载（Key 存于本地配置；或填 {'${变量名}'} 走环境变量注入）</p>
               <div className="space-y-3">
                 <div>
                   <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>供应商标识</label>

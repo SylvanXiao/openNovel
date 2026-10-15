@@ -50,9 +50,14 @@ class ModelCredential(BaseModel):
     """模型凭证"""
     provider: str
     model_name: str
-    api_key: str
-    base_url: str
+    api_key: str = ""
+    base_url: str = ""
     status: str = "active"
+    context_window: Optional[int] = None
+    max_output_tokens: Optional[int] = None
+    input_types: Optional[List[str]] = None
+    capabilities: Optional[List[str]] = None
+    proxy: Optional[str] = None
 
 class RoleModelMapping(BaseModel):
     """角色模型映射"""
@@ -63,6 +68,29 @@ class ModelConfigUpdate(BaseModel):
     """模型配置更新请求"""
     credentials: Optional[List[ModelCredential]] = None
     role_mapping: Optional[Dict[str, str]] = None
+
+class ModelTestRequest(BaseModel):
+    """模型连通性测试请求"""
+    provider: str
+    model_name: str
+    base_url: str
+    api_key: str = ""
+
+def _build_test_request(provider: str, base_url: str, model_name: str, api_key: str):
+    """按供应商协议构建最小连通性测试请求 (url, headers, body)"""
+    if provider == "anthropic":
+        url = f"{base_url.rstrip('/')}/messages"
+        headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"}
+        body = {"model": model_name, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}
+    elif provider == "gemini":
+        url = f"{base_url.rstrip('/')}/v1beta/models/{model_name}:generateContent"
+        headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+        body = {"contents": [{"role": "user", "parts": [{"text": "ping"}]}], "generationConfig": {"maxOutputTokens": 1}}
+    else:
+        url = f"{base_url.rstrip('/')}/chat/completions"
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        body = {"model": model_name, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}
+    return url, headers, body
 
 @router.get("/models/config")
 async def get_model_config():
@@ -147,6 +175,29 @@ async def update_model_config(request: ModelConfigUpdate, user: dict = Depends(r
         return {"success": True, "message": "配置已更新"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/config/models/test")
+async def test_model_config(request: ModelTestRequest, user: dict = Depends(require_auth)):
+    """模型连通性测试：向供应商发送最小请求验证 key/base_url/model 是否可用"""
+    import aiohttp
+    try:
+        key = request.api_key
+        if key.startswith("${") and key.endswith("}"):
+            key = os.environ.get(key[2:-1], "")
+        if not key:
+            return {"success": False, "message": "未配置 API Key，无法测试"}
+        url, headers, body = _build_test_request(request.provider, request.base_url, request.model_name, key)
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+            async with session.post(url, headers=headers, json=body) as resp:
+                text = (await resp.text())[:300]
+                if resp.status in (200, 201):
+                    return {"success": True, "message": f"{request.provider} / {request.model_name} 连接成功", "status": resp.status}
+                return {"success": False, "message": f"连接失败 HTTP {resp.status}: {text}"}
+    except asyncio.TimeoutError:
+        return {"success": False, "message": "连接超时（15 秒）"}
+    except Exception as e:
+        return {"success": False, "message": f"连接失败: {str(e)[:200]}"}
 
 @router.get("/config/agents")
 async def get_agent_config(user: dict = Depends(require_auth)):

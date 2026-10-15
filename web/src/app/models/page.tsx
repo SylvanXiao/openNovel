@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Cpu, KeyRound, Server, Plus, X, Check } from 'lucide-react';
+import { Cpu, KeyRound, Server, Plus, X, Check, Settings2, Activity, Loader2 } from 'lucide-react';
 
 type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string; isDefault?: boolean };
 
@@ -40,7 +40,7 @@ function hasRealKey(c: Cred) {
   return !!c.api_key && !c.api_key.trim().startsWith('${');
 }
 
-type RowModel = { model: string; enabled: boolean; hasKey: boolean; base: string; status?: string };
+type RowModel = { model: string; enabled: boolean; hasKey: boolean; base: string; status?: string; context?: number; maxToken?: number; inputTypes?: string[]; caps?: string[] };
 
 export default function ModelsPage() {
   const [creds, setCreds] = useState<Cred[]>([]);
@@ -61,6 +61,11 @@ export default function ModelsPage() {
   const [cOpen, setCOpen] = useState(false);
   const [cProvider, setCProvider] = useState('');
   const [cBase, setCBase] = useState('');
+  // 编辑弹窗 / 连通性测试
+  const [editModel, setEditModel] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<RowModel | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ model: string; ok: boolean; msg: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,7 +91,7 @@ export default function ModelsPage() {
     setSelBase(baseUrl);
     setSelKey('');
     // 模型列表：仅显示该供应商已配置的模型（未配置的不展示）
-    setSelModels(items.map((c) => ({ model: c.model_name, enabled: c.status === 'active', hasKey: hasRealKey(c), base: c.base_url || baseUrl, status: c.status })));
+    setSelModels(items.map((c) => ({ model: c.model_name, enabled: c.status === 'active', hasKey: hasRealKey(c), base: c.base_url || baseUrl, status: c.status, context: c.context_window, maxToken: c.max_output_tokens, inputTypes: c.input_types, caps: c.capabilities })));
     setAddOpen(false);
     setCOpen(false);
   }, [creds]);
@@ -100,6 +105,29 @@ export default function ModelsPage() {
     setAddModel('');
   };
 
+  const testModel = async (m: RowModel) => {
+    if (!sel) return;
+    setTesting(m.model);
+    setTestResult(null);
+    try {
+      const old = creds.find((c) => c.provider === sel && c.model_name === m.model);
+      const r = await api.testModelConfig({ provider: sel, model_name: m.model, base_url: selBase || m.base, api_key: selKey || old?.api_key || '' });
+      setTestResult({ model: m.model, ok: !!r.success, msg: r.message || (r.success ? '连接成功' : '连接失败') });
+    } catch (e: any) {
+      setTestResult({ model: m.model, ok: false, msg: e.message || '测试失败' });
+    } finally {
+      setTesting(null);
+    }
+  };
+
+  const openEdit = (m: RowModel) => { setEditModel(m.model); setEditDraft({ ...m }); };
+  const saveEdit = () => {
+    if (!editDraft) return;
+    setSelModels((prev) => prev.map((x) => (x.model === editModel ? { ...editDraft } : x)));
+    setEditModel(null);
+    setEditDraft(null);
+  };
+
   const saveDetail = async () => {
     if (!sel) return;
     const enabled = selModels.filter((m) => m.enabled);
@@ -108,7 +136,7 @@ export default function ModelsPage() {
     const next = [...others];
     enabled.forEach((m) => {
       const old = creds.find((c) => c.provider === sel && c.model_name === m.model);
-      next.push({ provider: sel, model_name: m.model, api_key: selKey || old?.api_key || undefined, base_url: selBase || m.base || undefined, status: 'active' });
+      next.push({ provider: sel, model_name: m.model, api_key: selKey || old?.api_key || '', base_url: selBase || m.base || '', status: 'active', context_window: m.context, max_output_tokens: m.maxToken, input_types: m.inputTypes, capabilities: m.caps });
     });
     // 已存在但未勾选/移除的模型：置为 inactive 保留（不删除数据）
     creds.filter((c) => c.provider === sel && !selModels.some((m) => m.model === c.model_name)).forEach((c) => {
@@ -242,13 +270,25 @@ export default function ModelsPage() {
                 <div className="rounded-lg" style={{ border: '1px solid var(--border)', overflow: 'hidden', marginBottom: 10 }}>
                   {selModels.length === 0 && <p style={{ margin: 0, padding: 12, fontSize: 12.5, color: 'var(--muted-foreground)' }}>暂无模型，使用下方「添加模型」加入。</p>}
                   {selModels.map((m) => (
-                    <div key={m.model} className="flex items-center gap-3 px-3 py-2" style={{ borderBottom: '1px solid color-mix(in srgb, var(--border) 55%, transparent)', fontSize: 13 }}>
-                      <button onClick={() => toggleModel(m.model)} className="flex items-center justify-center shrink-0" style={{ width: 18, height: 18, borderRadius: 5, border: '1px solid var(--border)', background: m.enabled ? 'var(--primary)' : 'transparent', cursor: 'pointer' }}>
-                        {m.enabled && <Check size={12} style={{ color: 'var(--primary-foreground)' }} />}
+                    <div key={m.model} className="flex items-center gap-2.5 px-3 py-2" style={{ borderBottom: '1px solid color-mix(in srgb, var(--border) 55%, transparent)', fontSize: 13 }}>
+                      {/* 开关 */}
+                      <button onClick={() => toggleModel(m.model)} title={m.enabled ? '停用' : '启用'} style={{ width: 34, height: 18, borderRadius: 9, border: 'none', cursor: 'pointer', position: 'relative', background: m.enabled ? 'var(--primary)' : 'color-mix(in srgb, var(--muted-foreground) 35%, transparent)', flexShrink: 0, transition: 'background .15s' }}>
+                        <span style={{ position: 'absolute', top: 2, left: m.enabled ? 18 : 2, width: 14, height: 14, borderRadius: 7, background: '#fff', transition: 'left .15s' }} />
                       </button>
                       <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12.5 }}>{m.model}</code>
-                      <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{m.hasKey ? maskKey(creds.find((c) => c.provider === sel && c.model_name === m.model)?.api_key) : '未配置'}</span>
-                      <button onClick={() => removeModel(m.model)} className="shrink-0" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', padding: 2 }} title="移除（保存后置为停用）"><X size={13} /></button>
+                      {!!m.context && <span style={{ fontSize: 10.5, color: 'var(--muted-foreground)', flexShrink: 0 }}>{m.context >= 1000 ? `${Math.round(m.context / 1000)}K` : m.context}</span>}
+                      <span style={{ fontSize: 11, color: 'var(--muted-foreground)', flexShrink: 0 }}>{m.hasKey ? maskKey(creds.find((c) => c.provider === sel && c.model_name === m.model)?.api_key) : '未配置'}</span>
+                      {/* 连通性测试 */}
+                      <button onClick={() => testModel(m)} disabled={testing === m.model} title="连通性测试" className="flex items-center shrink-0" style={{ border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', borderRadius: 5, padding: 3 }}>
+                        {testing === m.model ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
+                      </button>
+                      {testResult?.model === m.model && (
+                        <span className="shrink-0" style={{ fontSize: 11, color: testResult.ok ? '#22c55e' : '#ef4444', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{testResult.msg}</span>
+                      )}
+                      {/* 编辑 */}
+                      <button onClick={() => openEdit(m)} title="编辑模型配置" className="shrink-0" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', padding: 2 }}><Settings2 size={13} /></button>
+                      {/* 移除 */}
+                      <button onClick={() => removeModel(m.model)} title="移除（保存后置为停用）" className="shrink-0" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', padding: 2 }}><X size={13} /></button>
                     </div>
                   ))}
                 </div>
@@ -310,6 +350,70 @@ export default function ModelsPage() {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* 编辑模型配置弹窗 */}
+        {editModel && editDraft && (
+          <div onClick={() => { setEditModel(null); setEditDraft(null); }} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
+            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[480px] max-h-[85vh] overflow-auto" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <div className="flex items-center mb-4">
+                <h3 className="text-base font-semibold m-0" style={{ color: 'var(--foreground)' }}>编辑模型配置</h3>
+                <button onClick={() => { setEditModel(null); setEditDraft(null); }} className="ml-auto" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer' }}><X size={16} /></button>
+              </div>
+              <div className="mb-3">
+                <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>模型名</label>
+                <input value={editDraft.model} onChange={(e) => setEditDraft({ ...editDraft, model: e.target.value })} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+              </div>
+              <div className="mb-3">
+                <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL</label>
+                <input value={editDraft.base} onChange={(e) => setEditDraft({ ...editDraft, base: e.target.value })} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }} className="mb-3">
+                <div>
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>上下文窗口</label>
+                  <input type="number" value={editDraft.context ?? ''} onChange={(e) => setEditDraft({ ...editDraft, context: e.target.value ? Number(e.target.value) : undefined })} placeholder="如 128000" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                </div>
+                <div>
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>最大输出 Token</label>
+                  <input type="number" value={editDraft.maxToken ?? ''} onChange={(e) => setEditDraft({ ...editDraft, maxToken: e.target.value ? Number(e.target.value) : undefined })} placeholder="如 4096" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                </div>
+              </div>
+              <div className="mb-3">
+                <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>输入类型</label>
+                <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                  {[['文本', 'text'], ['图片', 'image'], ['视频', 'video'], ['PDF', 'pdf']].map(([t, k]) => {
+                    const list = editDraft.inputTypes || [];
+                    const on = list.includes(k);
+                    return (
+                      <label key={k} className="flex items-center gap-1.5" style={{ color: 'var(--foreground)' }}>
+                        <input type="checkbox" checked={on} onChange={() => setEditDraft({ ...editDraft, inputTypes: on ? list.filter((x) => x !== k) : [...list, k] })} />
+                        {t}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="mb-4">
+                <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>模型能力</label>
+                <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                  {[['结构化输出', 'structured'], ['原生联网搜索', 'web'], ['对话中系统消息', 'system']].map(([t, k]) => {
+                    const list = editDraft.caps || [];
+                    const on = list.includes(k);
+                    return (
+                      <label key={k} className="flex items-center gap-1.5" style={{ color: 'var(--foreground)' }}>
+                        <input type="checkbox" checked={on} onChange={() => setEditDraft({ ...editDraft, caps: on ? list.filter((x) => x !== k) : [...list, k] })} />
+                        {t}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button onClick={() => { setEditModel(null); setEditDraft(null); }} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={saveEdit} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>保存</button>
+              </div>
             </div>
           </div>
         )}

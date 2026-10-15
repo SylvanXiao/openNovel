@@ -1208,6 +1208,13 @@ class ApiClient {
     });
   }
 
+  async testModelConfig(payload: { provider: string; model_name: string; base_url: string; api_key: string }): Promise<{ success: boolean; message?: string; status?: number }> {
+    return this.request('/config/models/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   async setAgentModel(agentName: string, modelName: string): Promise<{ success: boolean; agent?: string; model?: string; error?: string }> {
     return this.request(`/config/agents/${encodeURIComponent(agentName)}/model?model_name=${encodeURIComponent(modelName)}`, { method: 'POST' });
   }

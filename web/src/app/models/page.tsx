@@ -85,12 +85,8 @@ export default function ModelsPage() {
     setSel(p);
     setSelBase(baseUrl);
     setSelKey('');
-    const existing = items.map((c) => ({ model: c.model_name, enabled: c.status === 'active', hasKey: hasRealKey(c), base: c.base_url || baseUrl, status: c.status }));
-    const preset = VENDOR_PRESETS.find((v) => v.provider === p);
-    const cands = preset ? preset.desc.split(' / ').map((s) => s.trim()).filter(Boolean) : [];
-    const merged = [...existing];
-    cands.forEach((m) => { if (!merged.some((x) => x.model === m)) merged.push({ model: m, enabled: false, hasKey: false, base: baseUrl }); });
-    setSelModels(merged);
+    // 模型列表：仅显示该供应商已配置的模型（未配置的不展示）
+    setSelModels(items.map((c) => ({ model: c.model_name, enabled: c.status === 'active', hasKey: hasRealKey(c), base: c.base_url || baseUrl, status: c.status })));
     setAddOpen(false);
     setCOpen(false);
   }, [creds]);
@@ -130,6 +126,9 @@ export default function ModelsPage() {
   const providers = [...new Set(creds.map((c) => c.provider))];
   const activeCount = creds.filter((c) => (c.status === 'active') && hasRealKey(c)).length;
   const customProviders = [...new Set(creds.filter((c) => !VENDOR_PRESETS.some((v) => v.provider === c.provider)).map((c) => c.provider))];
+  // 仅显示已配置的预设供应商（未配置的不展示，通过「添加供应商」面板添加）
+  const cnShown = VENDOR_PRESETS.filter((v) => v.region === 'cn' && providers.includes(v.provider));
+  const intlShown = VENDOR_PRESETS.filter((v) => v.region === 'intl' && providers.includes(v.provider));
 
   const rowState = (p: string) => {
     const items = creds.filter((c) => c.provider === p);
@@ -187,13 +186,25 @@ export default function ModelsPage() {
           {/* 左：供应商列表 */}
           <div style={{ width: 264, flexShrink: 0 }}>
             <div className="rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)', padding: 10 }}>
-              <p style={{ margin: '0 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>国内供应商</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{VENDOR_PRESETS.filter((v) => v.region === 'cn').map(presetItem)}</div>
-              <p style={{ margin: '14px 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>国际供应商</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{VENDOR_PRESETS.filter((v) => v.region === 'intl').map(presetItem)}</div>
-              <p style={{ margin: '14px 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>自定义供应商</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {customProviders.map(customItem)}
+              {cnShown.length > 0 && (
+                <>
+                  <p style={{ margin: '0 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>国内供应商</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{cnShown.map(presetItem)}</div>
+                </>
+              )}
+              {intlShown.length > 0 && (
+                <>
+                  <p style={{ margin: '14px 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>国际供应商</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{intlShown.map(presetItem)}</div>
+                </>
+              )}
+              {customProviders.length > 0 && (
+                <>
+                  <p style={{ margin: '14px 0 6px', fontSize: 11, color: 'var(--muted-foreground)', letterSpacing: '.08em' }}>自定义供应商</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{customProviders.map(customItem)}</div>
+                </>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: customProviders.length > 0 ? 6 : 0 }}>
                 <div onClick={() => { setCOpen(true); setAddOpen(true); }} className="flex items-center gap-2.5 px-3 py-2 rounded-lg cursor-pointer" style={{ border: '1px dashed var(--border)' }}>
                   <Plus size={13} style={{ color: 'var(--muted-foreground)' }} />
                   <span style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>创建自定义供应商</span>

@@ -5,11 +5,27 @@ import { api } from '@/lib/api';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { Cpu, Plus, RefreshCw, Check, Shield, AlertTriangle, KeyRound, Server, Gauge } from 'lucide-react';
 
-const OFFICIAL = [
-  { provider: 'openai', label: 'OpenAI', badge: 'GPT', color: '#3A4A63', desc: 'gpt-4o / gpt-4o-mini' },
-  { provider: 'deepseek', label: 'DeepSeek', badge: 'DS', color: '#2E6B63', desc: 'deepseek-chat / deepseek-reasoner' },
-  { provider: 'gemini', label: 'Google Gemini', badge: 'GM', color: '#5B4BD1', desc: 'gemini-2.5-flash / gemini-2.0-flash' },
-  { provider: 'anthropic', label: 'Anthropic', badge: 'CL', color: '#B77A16', desc: 'claude-3-5-sonnet-latest' },
+type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string };
+
+const VENDOR_PRESETS: VendorPreset[] = [
+  // 国际
+  { provider: 'openai', label: 'OpenAI', badge: 'OA', color: '#3A4A63', desc: 'gpt-4o / gpt-4o-mini', region: 'intl', baseUrl: 'https://api.openai.com/v1' },
+  { provider: 'anthropic', label: 'Anthropic Claude', badge: 'CL', color: '#B77A16', desc: 'claude-3-5-sonnet-latest', region: 'intl', baseUrl: 'https://api.anthropic.com/v1' },
+  { provider: 'gemini', label: 'Google Gemini', badge: 'GM', color: '#5B4BD1', desc: 'gemini-2.5-flash / gemini-2.0-flash', region: 'intl', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+  { provider: 'mistral', label: 'Mistral', badge: 'MS', color: '#D97706', desc: 'mistral-large-latest / mistral-medium', region: 'intl', baseUrl: 'https://api.mistral.ai/v1' },
+  { provider: 'xai', label: 'xAI Grok', badge: 'GR', color: '#1F2937', desc: 'grok-2-latest / grok-2-mini', region: 'intl', baseUrl: 'https://api.x.ai/v1' },
+  { provider: 'perplexity', label: 'Perplexity', badge: 'PX', color: '#0E7490', desc: 'sonar-pro / sonar', region: 'intl', baseUrl: 'https://api.perplexity.ai' },
+  // 国内
+  { provider: 'deepseek', label: 'DeepSeek', badge: 'DS', color: '#2E6B63', desc: 'deepseek-chat / deepseek-reasoner', region: 'cn', baseUrl: 'https://api.deepseek.com/v1' },
+  { provider: 'tencent', label: '腾讯云 · 混元 / DeepSeek', badge: 'TC', color: '#1B6B8A', desc: 'deepseek-v4-pro / hunyuan-lite（TokenHub）', region: 'cn', baseUrl: 'https://tokenhub.tencentmaas.com/v1' },
+  { provider: 'aliyun', label: '阿里云 · 通义千问', badge: 'QY', color: '#C2410C', desc: 'qwen-plus / qwen-turbo（DashScope 兼容）', region: 'cn', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  { provider: 'zhipu', label: '智谱 GLM', badge: 'GL', color: '#4D5AA8', desc: 'glm-4-plus / glm-4-flash', region: 'cn', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' },
+  { provider: 'moonshot', label: '月之暗面 Kimi', badge: 'KM', color: '#7C3AED', desc: 'moonshot-v1-8k / kimi-k2', region: 'cn', baseUrl: 'https://api.moonshot.cn/v1' },
+  { provider: 'baidu', label: '百度 · 文心 ERNIE', badge: 'BD', color: '#1661B5', desc: 'ernie-4.0-8k / ernie-speed', region: 'cn', baseUrl: 'https://qianfan.baidubce.com/v2' },
+  { provider: 'iflytek', label: '讯飞星火', badge: 'XF', color: '#B91C1C', desc: 'spark-pro / spark-lite', region: 'cn', baseUrl: 'https://spark-api-open.xf-yun.com/v1' },
+  { provider: 'volcengine', label: '字节豆包 · 火山方舟', badge: 'DB', color: '#334155', desc: 'doubao-1.5-pro-32k', region: 'cn', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' },
+  { provider: 'minimax', label: 'MiniMax 海螺', badge: 'MX', color: '#0F766E', desc: 'MiniMax-Text-01', region: 'cn', baseUrl: 'https://api.minimax.chat/v1' },
+  { provider: '01ai', label: '零一万物 Yi', badge: 'YI', color: '#5F6B1F', desc: 'yi-lightning / yi-large', region: 'cn', baseUrl: 'https://api.lingyiwanwu.com/v1' },
 ];
 
 const ROLES = ['世建', '情策', '人设', '笔墨', '校审', '科渊', '史料'];
@@ -62,7 +78,7 @@ export default function ModelsPage() {
 
   const providers = [...new Set(creds.map((c) => c.provider))];
   const activeCount = creds.filter((c) => (c.status === 'active') && c.api_key).length;
-  const customCount = creds.filter((c) => !OFFICIAL.some((o) => o.provider === c.provider)).length;
+  const customCount = creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length;
 
   const saveCred = async () => {
     if (!fName.trim() || !fKey.trim()) { setError('模型名称与 API Key 必填'); return; }
@@ -159,16 +175,20 @@ export default function ModelsPage() {
           ))}
         </div>
 
-        {/* 官方供应商 */}
-        <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>官方供应商</b><span className="ml-2">平台预置 · 填入 API Key 即启用</span></p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, marginBottom: 20 }}>
-          {OFFICIAL.map((o) => <div key={o.provider}>{vendorCard(o.provider, o.label, o.badge, o.color, o.desc)}</div>)}
+        {/* 预设供应商 */}
+        <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>国内供应商</b><span className="ml-2">平台预置 · 填入 API Key 即启用（Base URL 已预填，可改）</span></p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
+          {VENDOR_PRESETS.filter((o) => o.region === 'cn').map((o) => <div key={o.provider}>{vendorCard(o.provider, o.label, o.badge, o.color, o.desc)}</div>)}
+        </div>
+        <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>国际供应商</b><span className="ml-2">需可直连 / 代理访问对应 API</span></p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 20 }}>
+          {VENDOR_PRESETS.filter((o) => o.region === 'intl').map((o) => <div key={o.provider}>{vendorCard(o.provider, o.label, o.badge, o.color, o.desc)}</div>)}
         </div>
 
         {/* 自定义供应商 */}
         <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>自定义供应商</b><span className="ml-2">OpenAI 兼容接口 · 支持 GLM / 通义 / Moonshot 等</span></p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, marginBottom: 24 }}>
-          {creds.filter((c) => !OFFICIAL.some((o) => o.provider === c.provider)).length === 0 && (
+          {creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length === 0 && (
             <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: '#7C7262' }}>＋</span>
@@ -180,7 +200,7 @@ export default function ModelsPage() {
               </div>
             </div>
           )}
-          {creds.filter((c) => !OFFICIAL.some((o) => o.provider === c.provider)).map((c) => (
+          {creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).map((c) => (
             <div key={c.model_name} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: '#7C7262' }}>＋</span>
@@ -248,19 +268,22 @@ export default function ModelsPage() {
               <div className="space-y-3">
                 <div>
                   <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>供应商类型</label>
-                  <select value={fProvider} onChange={(e) => setFProvider(e.target.value)} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }}>
-                    <option value="openai">OpenAI 兼容（GLM / 通义 / Moonshot / DeepSeek …）</option>
-                    <option value="deepseek">DeepSeek</option>
-                    <option value="gemini">Google Gemini</option>
-                    <option value="anthropic">Anthropic Claude</option>
+                  <select value={fProvider} onChange={(e) => { setFProvider(e.target.value); const p = VENDOR_PRESETS.find((v) => v.provider === e.target.value); setFBase(p ? p.baseUrl : ''); }} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }}>
+                    <option value="openai">OpenAI 兼容（自定义 Base URL）</option>
+                    <optgroup label="国内供应商">
+                      {VENDOR_PRESETS.filter((v) => v.region === 'cn').map((v) => <option key={v.provider} value={v.provider}>{v.label} · {v.desc}</option>)}
+                    </optgroup>
+                    <optgroup label="国际供应商">
+                      {VENDOR_PRESETS.filter((v) => v.region === 'intl').map((v) => <option key={v.provider} value={v.provider}>{v.label} · {v.desc}</option>)}
+                    </optgroup>
                   </select>
                 </div>
                 <div>
                   <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>模型名称（如 deepseek-chat / glm-4-flash）</label>
-                  <input value={fName} onChange={(e) => setFName(e.target.value)} placeholder="模型标识" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  <input value={fName} onChange={(e) => setFName(e.target.value)} placeholder={VENDOR_PRESETS.find((v) => v.provider === fProvider)?.desc.split(' / ')[0] || '模型标识'} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
                 </div>
                 <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL（OpenAI 兼容端点，可选）</label>
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL（OpenAI 兼容端点，已按供应商预填，可改）</label>
                   <input value={fBase} onChange={(e) => setFBase(e.target.value)} placeholder="https://api.example.com/v1" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
                 </div>
                 <div>

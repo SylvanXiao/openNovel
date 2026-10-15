@@ -32,7 +32,7 @@ type Cred = { provider: string; model_name: string; api_key?: string; base_url?:
 
 function maskKey(k?: string) {
   if (!k) return '';
-  if (k.trim().startsWith('${')) return '环境变量注入';
+  if (k.trim().startsWith('${')) return '未配置';
   return k.length > 10 ? `${k.slice(0, 8)}••••${k.slice(-4)}` : '••••••';
 }
 
@@ -135,7 +135,7 @@ export default function ModelsPage() {
               <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12 }}>{c.model_name}</code>
               <span
                 className="flex items-center gap-1"
-                title={!hasRealKey(c) && c.api_key?.trim().startsWith('${') ? 'Key 为环境变量引用（${变量名}），运行时从环境变量 / 后端 .env 读取。点击卡片可在弹窗中直接填写真实 Key 覆盖。' : ''}
+                title={!hasRealKey(c) && c.api_key?.trim().startsWith('${') ? '当前未配置真实 Key（历史为 ${变量名} 引用，运行时从环境变量读取）。点击卡片在弹窗中直接填写真实 Key 即启用（通用方式）。' : ''}
                 style={{ color: 'var(--muted-foreground)', fontSize: 11 }}
               ><KeyRound size={11} />{maskKey(c.api_key)}</span>
               <span style={{ color: 'var(--muted-foreground)', fontSize: 10.5, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.base_url || ''}</span>

@@ -319,6 +319,16 @@ async def generate_book_names(request: GenerateBookNamesInput, user: dict = Depe
     """
     suggestions = []
     
+    # 已存在书名集合（本项目库中其他项目已使用的书名），用于过滤重复推荐
+    existing_names = set()
+    try:
+        for _p in project_manager.list_projects():
+            _n = (_p.get("name") or "").strip().strip("《》").strip()
+            if _n:
+                existing_names.add(_n)
+    except Exception:
+        existing_names = set()
+    
     # 构建上下文
     context_parts = []
     if request.genre:
@@ -382,6 +392,23 @@ async def generate_book_names(request: GenerateBookNamesInput, user: dict = Depe
             {"name": f"{request.genre or '奇幻'}纪元", "reason": "结合题材设定", "agent": "情策"},
             {"name": f"{request.style or '轻松'}版{hero}", "reason": "符合风格", "agent": "笔墨"},
         ]
+    
+    # 过滤掉空书名与已在库中存在的书名（避免推荐重复/撞名）
+    if existing_names:
+        _clean = []
+        for s in suggestions:
+            nm = (s.get("name") or "").strip().strip("《》").strip()
+            if nm and nm not in existing_names:
+                _clean.append(s)
+        suggestions = _clean
+        # 若全部撞名/无效，追加一条本地可用的兜底（“书名+数字”保证唯一）
+        if not suggestions:
+            hero = request.protagonist or "主角"
+            base = f"{hero}传奇"
+            i = 2
+            while f"{base}·{i}" in existing_names:
+                i += 1
+            suggestions = [{"name": f"{base}·{i}", "reason": "经典叙事风格（已去重）", "agent": "世建"}]
     
     return {"suggestions": suggestions}
 

@@ -283,7 +283,7 @@ export default function ModelsPage() {
                         {testing === m.model ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
                       </button>
                       {testResult?.model === m.model && (
-                        <span className="shrink-0" style={{ fontSize: 11, color: testResult.ok ? '#22c55e' : '#ef4444', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{testResult.msg}</span>
+                        <span className="shrink-0" title={testResult.msg} style={{ fontSize: 13, color: testResult.ok ? '#22c55e' : '#ef4444', cursor: 'help', fontWeight: 700 }}>{testResult.ok ? '✓' : '✗'}</span>
                       )}
                       {/* 编辑 */}
                       <button onClick={() => openEdit(m)} title="编辑模型配置" className="shrink-0" style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', padding: 2 }}><Settings2 size={13} /></button>

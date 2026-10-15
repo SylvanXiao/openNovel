@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore } from '@/store';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, Sparkles, Lightbulb, Check, X, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Loader2, Sparkles, Lightbulb, Check, X, RefreshCw, PenLine, Wand2 } from 'lucide-react';
 import Link from 'next/link';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LoadingIndicator, SimpleLoading } from '@/components/ui/LoadingIndicator';
@@ -65,6 +65,7 @@ export default function NewProjectPage() {
   
   // 模式选择
   const [mode, setMode] = useState<'auto' | 'inspiration' | null>(null);
+  const [soonMsg, setSoonMsg] = useState<string | null>(null);
   
   // 自动模式 - AI推荐创意
   const [aiIdeas, setAiIdeas] = useState<IdeaSuggestion[]>([]);
@@ -416,7 +417,52 @@ export default function NewProjectPage() {
             您已有明确的创意想法，AI帮助您验证可行性并完善设定。适合有明确创作目标的作者。
           </p>
         </button>
+
+        {/* 续写模式（敬请期待） */}
+        <button
+          onClick={() => setSoonMsg('「续写模式」敬请期待：将支持对已发布的小说进行续写，须获得原作者授权（自己的作品无需授权，他人作品须提供授权证明文件）。')}
+          title="续写模式 · 敬请期待"
+          className="p-6 rounded-xl border-2 text-left transition-all opacity-60 cursor-not-allowed border-dashed border-gray-300 dark:border-gray-600"
+        >
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-teal-500 to-emerald-500 flex items-center justify-center">
+              <PenLine size={24} className="text-white" />
+            </div>
+            <div>
+              <h3 className="font-bold text-lg">续写模式</h3>
+              <p className="text-sm opacity-60">对已发布小说续写 · 敬请期待</p>
+            </div>
+            <span className="ml-auto text-[11px] px-2 py-0.5 rounded-full" style={{ background: 'color-mix(in srgb, var(--primary) 14%, transparent)', color: 'var(--primary)' }}>敬请期待</span>
+          </div>
+          <p className="text-sm opacity-70">
+            对已发布的小说进行续写。须获得原作者授权：自己的作品无需授权，他人作品须提供授权证明文件。
+          </p>
+        </button>
+
+        {/* 改编模式（敬请期待） */}
+        <button
+          onClick={() => setSoonMsg('「改编模式」敬请期待：将支持对已有小说进行改编，须获得原作者授权（自己的作品无需授权，他人作品须提供授权证明文件）。')}
+          title="改编模式 · 敬请期待"
+          className="p-6 rounded-xl border-2 text-left transition-all opacity-60 cursor-not-allowed border-dashed border-gray-300 dark:border-gray-600"
+        >
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 flex items-center justify-center">
+              <Wand2 size={24} className="text-white" />
+            </div>
+            <div>
+              <h3 className="font-bold text-lg">改编模式</h3>
+              <p className="text-sm opacity-60">对已有小说改编 · 敬请期待</p>
+            </div>
+            <span className="ml-auto text-[11px] px-2 py-0.5 rounded-full" style={{ background: 'color-mix(in srgb, var(--primary) 14%, transparent)', color: 'var(--primary)' }}>敬请期待</span>
+          </div>
+          <p className="text-sm opacity-70">
+            对已有小说进行改编。须获得原作者授权：自己的作品无需授权，他人作品须提供授权证明文件。
+          </p>
+        </button>
       </div>
+      {soonMsg && (
+        <p className="mt-5 text-[13px] text-center rounded-lg px-3 py-2" style={{ background: 'color-mix(in srgb, var(--primary) 8%, transparent)', color: 'var(--muted-foreground)' }}>{soonMsg}</p>
+      )}
     </motion.div>
   );
 

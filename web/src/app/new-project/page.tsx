@@ -64,7 +64,7 @@ export default function NewProjectPage() {
   const totalSteps = 3;
   
   // 模式选择
-  const [mode, setMode] = useState<'quick' | 'auto' | 'inspiration' | null>(null);
+  const [mode, setMode] = useState<'auto' | 'inspiration' | null>(null);
   
   // 自动模式 - AI推荐创意
   const [aiIdeas, setAiIdeas] = useState<IdeaSuggestion[]>([]);
@@ -314,14 +314,14 @@ export default function NewProjectPage() {
       fetchAiIdeas();
     }
     // 只有在没有加载过书名建议时才加载
-    if (step === 3 && bookNameSuggestions.length === 0 && mode !== 'quick') {
+    if (step === 3 && bookNameSuggestions.length === 0) {
       fetchBookNameSuggestions();
     }
   }, [step, mode]);
 
   // 选择书名后检查唯一性
   useEffect(() => {
-    if (selectedBookName && step === 3 && mode !== 'quick') {
+    if (selectedBookName && step === 3) {
       checkBookNameUniqueness(selectedBookName);
     }
   }, [selectedBookName]);
@@ -366,49 +366,6 @@ export default function NewProjectPage() {
       <div className="text-center mb-8">
         <h2 className="text-2xl font-bold mb-2">选择创作模式</h2>
         <p className="opacity-60">您希望如何开始创作？</p>
-      </div>
-      
-      {/* 快速开始 - 醒目的选项 */}
-      <button
-        onClick={() => { 
-          setMode('quick');
-          // 使用随机创意
-          const quickIdeas = [
-            '一个程序员意外穿越到修仙世界，用代码思维修炼功法',
-            '现代中医穿越到古代，用现代医学知识救死扶伤',
-            '普通人获得系统，可以穿越各个小说世界完成任务',
-          ];
-          const randomIdea = quickIdeas[Math.floor(Math.random() * quickIdeas.length)];
-          setUserIdea(randomIdea);
-          setSelectedBookName(`《${formData.protagonist_name}传奇》`);
-          setStep(3); // 直接跳到确认步骤
-        }}
-        className="w-full p-6 rounded-xl border-2 text-left transition-all hover:scale-[1.02] bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] text-white"
-      >
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center">
-            <Sparkles size={24} className="text-white" />
-          </div>
-          <div>
-            <h3 className="font-bold text-lg">🚀 快速开始</h3>
-            <p className="text-sm opacity-80">一键创建，立即写作</p>
-          </div>
-        </div>
-        <p className="text-sm opacity-90">
-          使用默认配置快速开始创作。适合想立即开始写作的作者。
-        </p>
-        <p className="text-xs opacity-70 mt-2">
-          默认：科幻类型 · 轻松幽默风格 · 主角萧远行 · 女主苏晚晴
-        </p>
-      </button>
-      
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t" style={{ borderColor: 'var(--border)' }}></div>
-        </div>
-        <div className="relative flex justify-center">
-          <span className="px-3 text-sm opacity-60" style={{ backgroundColor: 'var(--background)' }}>或选择详细配置</span>
-        </div>
       </div>
       
       <div className="grid grid-cols-2 gap-6">
@@ -840,7 +797,7 @@ export default function NewProjectPage() {
               className="p-6 rounded-lg border text-center space-y-3"
               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
             >
-              <p className="text-sm opacity-70">快速开始模式暂无 AI 书名推荐，可自定义或让 AI 推荐</p>
+              <p className="text-sm opacity-70">暂无 AI 书名推荐，可自定义或让 AI 推荐</p>
               <button
                 onClick={fetchBookNameSuggestions}
                 className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90"
@@ -983,7 +940,7 @@ export default function NewProjectPage() {
           </div>
           <div className="flex justify-between">
             <span className="opacity-60">创作模式</span>
-            <span>{mode === 'quick' ? '快速开始' : mode === 'auto' ? '自动模式' : '灵感模式'}</span>
+            <span>{mode === 'auto' ? '自动模式' : '灵感模式'}</span>
           </div>
         </div>
       </div>

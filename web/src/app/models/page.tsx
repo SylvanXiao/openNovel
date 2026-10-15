@@ -10,22 +10,22 @@ type VendorPreset = { provider: string; label: string; badge: string; color: str
 const VENDOR_PRESETS: VendorPreset[] = [
   // 国际
   { provider: 'openai', label: 'OpenAI', badge: 'OA', color: '#3A4A63', desc: 'gpt-4o / gpt-4o-mini', region: 'intl', baseUrl: 'https://api.openai.com/v1' },
-  { provider: 'anthropic', label: 'Anthropic Claude', badge: 'CL', color: '#B77A16', desc: 'claude-3-5-sonnet-latest', region: 'intl', baseUrl: 'https://api.anthropic.com/v1' },
-  { provider: 'gemini', label: 'Google Gemini', badge: 'GM', color: '#5B4BD1', desc: 'gemini-2.5-flash / gemini-2.0-flash', region: 'intl', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+  { provider: 'anthropic', label: 'Anthropic', badge: 'CL', color: '#B77A16', desc: 'claude-3-5-sonnet-latest', region: 'intl', baseUrl: 'https://api.anthropic.com/v1' },
+  { provider: 'gemini', label: 'Google', badge: 'GM', color: '#5B4BD1', desc: 'gemini-2.5-flash / gemini-2.0-flash', region: 'intl', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
   { provider: 'mistral', label: 'Mistral', badge: 'MS', color: '#D97706', desc: 'mistral-large-latest / mistral-medium', region: 'intl', baseUrl: 'https://api.mistral.ai/v1' },
-  { provider: 'xai', label: 'xAI Grok', badge: 'GR', color: '#1F2937', desc: 'grok-2-latest / grok-2-mini', region: 'intl', baseUrl: 'https://api.x.ai/v1' },
+  { provider: 'xai', label: 'xAI', badge: 'GR', color: '#1F2937', desc: 'grok-2-latest / grok-2-mini', region: 'intl', baseUrl: 'https://api.x.ai/v1' },
   { provider: 'perplexity', label: 'Perplexity', badge: 'PX', color: '#0E7490', desc: 'sonar-pro / sonar', region: 'intl', baseUrl: 'https://api.perplexity.ai' },
   // 国内
   { provider: 'deepseek', label: 'DeepSeek', badge: 'DS', color: '#2E6B63', desc: 'deepseek-chat / deepseek-reasoner', region: 'cn', baseUrl: 'https://api.deepseek.com/v1', isDefault: true },
-  { provider: 'tencent', label: '腾讯云 · 混元 / DeepSeek', badge: 'TC', color: '#1B6B8A', desc: 'deepseek-v4-pro / hunyuan-lite（TokenHub）', region: 'cn', baseUrl: 'https://tokenhub.tencentmaas.com/v1' },
-  { provider: 'aliyun', label: '阿里云 · 通义千问', badge: 'QY', color: '#C2410C', desc: 'qwen-plus / qwen-turbo（DashScope 兼容）', region: 'cn', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
-  { provider: 'zhipu', label: '智谱 GLM', badge: 'GL', color: '#4D5AA8', desc: 'glm-4-plus / glm-4-flash', region: 'cn', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' },
-  { provider: 'moonshot', label: '月之暗面 Kimi', badge: 'KM', color: '#7C3AED', desc: 'moonshot-v1-8k / kimi-k2', region: 'cn', baseUrl: 'https://api.moonshot.cn/v1' },
-  { provider: 'baidu', label: '百度 · 文心 ERNIE', badge: 'BD', color: '#1661B5', desc: 'ernie-4.0-8k / ernie-speed', region: 'cn', baseUrl: 'https://qianfan.baidubce.com/v2' },
-  { provider: 'iflytek', label: '讯飞星火', badge: 'XF', color: '#B91C1C', desc: 'spark-pro / spark-lite', region: 'cn', baseUrl: 'https://spark-api-open.xf-yun.com/v1' },
-  { provider: 'volcengine', label: '字节豆包 · 火山方舟', badge: 'DB', color: '#334155', desc: 'doubao-1.5-pro-32k', region: 'cn', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' },
-  { provider: 'minimax', label: 'MiniMax 海螺', badge: 'MX', color: '#0F766E', desc: 'MiniMax-Text-01', region: 'cn', baseUrl: 'https://api.minimax.chat/v1' },
-  { provider: '01ai', label: '零一万物 Yi', badge: 'YI', color: '#5F6B1F', desc: 'yi-lightning / yi-large', region: 'cn', baseUrl: 'https://api.lingyiwanwu.com/v1' },
+  { provider: 'tencent', label: '腾讯云', badge: 'TC', color: '#1B6B8A', desc: 'deepseek-v4-pro / hunyuan-lite（TokenHub）', region: 'cn', baseUrl: 'https://tokenhub.tencentmaas.com/v1' },
+  { provider: 'aliyun', label: '阿里云', badge: 'QY', color: '#C2410C', desc: 'qwen-plus / qwen-turbo（DashScope 兼容）', region: 'cn', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  { provider: 'zhipu', label: '智谱', badge: 'GL', color: '#4D5AA8', desc: 'glm-4-plus / glm-4-flash', region: 'cn', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' },
+  { provider: 'moonshot', label: 'Kimi', badge: 'KM', color: '#7C3AED', desc: 'moonshot-v1-8k / kimi-k2', region: 'cn', baseUrl: 'https://api.moonshot.cn/v1' },
+  { provider: 'baidu', label: '百度', badge: 'BD', color: '#1661B5', desc: 'ernie-4.0-8k / ernie-speed', region: 'cn', baseUrl: 'https://qianfan.baidubce.com/v2' },
+  { provider: 'iflytek', label: '讯飞', badge: 'XF', color: '#B91C1C', desc: 'spark-pro / spark-lite', region: 'cn', baseUrl: 'https://spark-api-open.xf-yun.com/v1' },
+  { provider: 'volcengine', label: '字节豆包', badge: 'DB', color: '#334155', desc: 'doubao-1.5-pro-32k', region: 'cn', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' },
+  { provider: 'minimax', label: 'MiniMax', badge: 'MX', color: '#0F766E', desc: 'MiniMax-Text-01', region: 'cn', baseUrl: 'https://api.minimax.chat/v1' },
+  { provider: '01ai', label: '零一万物', badge: 'YI', color: '#5F6B1F', desc: 'yi-lightning / yi-large', region: 'cn', baseUrl: 'https://api.lingyiwanwu.com/v1' },
 ];
 
 type Cred = { provider: string; model_name: string; api_key?: string; base_url?: string; status?: string; proxy?: string };

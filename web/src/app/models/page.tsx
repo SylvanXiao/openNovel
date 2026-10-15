@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Cpu, Plus, Shield, AlertTriangle, KeyRound, Server } from 'lucide-react';
+import { Cpu, Shield, AlertTriangle, KeyRound, Server } from 'lucide-react';
 
 type VendorPreset = { provider: string; label: string; badge: string; color: string; desc: string; region: 'cn' | 'intl'; baseUrl: string; isDefault?: boolean };
 
@@ -50,11 +50,24 @@ export default function ModelsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
-  // 添加供应商表单
-  const [fProvider, setFProvider] = useState('openai');
-  const [fName, setFName] = useState('');
-  const [fBase, setFBase] = useState('');
-  const [fKey, setFKey] = useState('');
+  // 供应商配置弹窗（点击供应商卡片打开；自定义接入 provider 可编辑）
+  const [vendorOpen, setVendorOpen] = useState(false);
+  const [vendorCustom, setVendorCustom] = useState(false);
+  const [vProvider, setVProvider] = useState('openai');
+  const [vLabel, setVLabel] = useState('');
+  const [vModels, setVModels] = useState('');
+  const [vBase, setVBase] = useState('');
+  const [vKey, setVKey] = useState('');
+
+  const openVendor = (p: VendorPreset | null) => {
+    setVendorCustom(!p);
+    setVProvider(p ? p.provider : '');
+    setVLabel(p ? p.label : '自定义接入');
+    setVModels(p ? p.desc.split(' / ')[0] : '');
+    setVBase(p ? p.baseUrl : '');
+    setVKey('');
+    setVendorOpen(true);
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,15 +92,17 @@ export default function ModelsPage() {
   const customCount = creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length;
 
   const saveCred = async () => {
-    if (!fName.trim() || !fKey.trim()) { setError('模型名称与 API Key 必填'); return; }
-    const next: Cred[] = [...creds.filter((c) => !(c.provider === fProvider && c.model_name === fName.trim())),
-      { provider: fProvider, model_name: fName.trim(), api_key: fKey.trim(), base_url: fBase.trim() || undefined, status: 'active' }];
+    if (!vProvider.trim() || !vModels.trim() || !vKey.trim()) { setError('供应商、模型名称与 API Key 必填'); return; }
+    const models = vModels.split(/[,，]/).map((m) => m.trim()).filter(Boolean);
+    if (!models.length) { setError('模型名称必填'); return; }
+    const next = [...creds.filter((c) => !(c.provider === vProvider.trim() && models.includes(c.model_name)))];
+    models.forEach((m) => next.push({ provider: vProvider.trim(), model_name: m, api_key: vKey.trim(), base_url: vBase.trim() || undefined, status: 'active' }));
     try {
       const r = await api.updateModelConfig(next, roleMap);
       if (!r.success) { setError(r.error || '保存失败'); return; }
       setMsg('配置已保存，模型管理器已重载');
-      setAddOpen(false);
-      setFName(''); setFBase(''); setFKey('');
+      setVendorOpen(false);
+      setVKey('');
       await load();
     } catch (e: any) { setError(e.message || '保存失败'); }
   };
@@ -97,7 +112,7 @@ export default function ModelsPage() {
     const items = creds.filter((c) => c.provider === provider);
     const enabled = items.some((c) => c.status === 'active' && hasRealKey(c));
     return (
-      <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+      <div className="rounded-xl border p-4 transition-colors hover:border-[var(--ring)] cursor-pointer" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }} onClick={() => openVendor(p)} title={`点击配置 ${label}`}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: color }}>{badge}</span>
           <div className="flex-1 min-w-0">
@@ -113,14 +128,14 @@ export default function ModelsPage() {
           )}
         </div>
         <div className="mt-3 space-y-1.5">
-          {items.length === 0 && <p style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>未启用 · 不可直接编辑，需在「添加供应商」中填入 API Key</p>}
+          {items.length === 0 && <p style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>未启用 · 点击卡片填写 API Key 即启用（Base URL 已预填，可改）</p>}
           {items.map((c) => (
             <div key={c.model_name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
               <i className="w-2 h-2 rounded-full shrink-0" style={{ background: c.status === 'active' && hasRealKey(c) ? '#22c55e' : '#d1d5db' }} />
               <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12 }}>{c.model_name}</code>
               <span
                 className="flex items-center gap-1"
-                title={!hasRealKey(c) && c.api_key?.trim().startsWith('${') ? 'Key 为环境变量引用（${变量名}），运行时从环境变量 / 后端 .env 读取，不落盘配置文件。若想在模型配置界面直接输入真实 Key：删除 ${} 占位符，在「添加供应商」中重新填真实 Key 保存。' : ''}
+                title={!hasRealKey(c) && c.api_key?.trim().startsWith('${') ? 'Key 为环境变量引用（${变量名}），运行时从环境变量 / 后端 .env 读取。点击卡片可在弹窗中直接填写真实 Key 覆盖。' : ''}
                 style={{ color: 'var(--muted-foreground)', fontSize: 11 }}
               ><KeyRound size={11} />{maskKey(c.api_key)}</span>
               <span style={{ color: 'var(--muted-foreground)', fontSize: 10.5, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.base_url || ''}</span>
@@ -140,12 +155,9 @@ export default function ModelsPage() {
           <div>
             <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>模型设置</h1>
             <p style={{ margin: '2px 0 0', color: 'var(--muted-foreground)', fontSize: 12.5 }}>
-              管理模型供应商，配置后可在对话与任务中按场景选择使用 · 纯模型管理，不含其他功能
+              管理模型供应商，配置后可在对话与任务中按场景选择使用 · 点击供应商卡片配置 API Key 即启用，不在列表中的模型走「自定义接入」
             </p>
           </div>
-          <button onClick={() => setAddOpen(true)} className="ml-auto flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
-            <Plus size={14} /> 添加供应商
-          </button>
         </header>
 
         {error && <p style={{ color: '#ef4444', background: 'color-mix(in srgb, #ef4444 10%, transparent)', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 14 }}>{error}</p>}
@@ -182,19 +194,19 @@ export default function ModelsPage() {
         <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}><b style={{ color: 'var(--foreground)' }}>自定义供应商</b><span className="ml-2">OpenAI 兼容接口 · 支持 GLM / 通义 / Moonshot 等</span></p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, marginBottom: 24 }}>
           {creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).length === 0 && (
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+            <div className="rounded-xl border p-4 transition-colors hover:border-[var(--ring)] cursor-pointer" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }} onClick={() => openVendor(null)} title="接入不在预设列表中的模型">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: '#7C7262' }}>＋</span>
                 <div className="flex-1">
                   <b style={{ fontSize: 14 }}>自定义接入</b>
                   <p style={{ margin: 0, fontSize: 11.5, color: 'var(--muted-foreground)' }}>OpenAI 兼容接口 · 手动指定 Base URL</p>
                 </div>
-                <button onClick={() => setAddOpen(true)} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ border: '1px solid var(--border)' }}>添加</button>
+                <span className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ border: '1px solid var(--border)' }}>配置</span>
               </div>
             </div>
           )}
           {creds.filter((c) => !VENDOR_PRESETS.some((o) => o.provider === c.provider)).map((c) => (
-            <div key={c.model_name} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+            <div key={c.model_name} className="rounded-xl border p-4 transition-colors hover:border-[var(--ring)] cursor-pointer" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }} onClick={() => openVendor(null)} title="点击重新配置">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold" style={{ backgroundColor: '#7C7262' }}>＋</span>
                 <div className="flex-1 min-w-0">
@@ -225,40 +237,41 @@ export default function ModelsPage() {
           </div>
         </div>
 
-        {/* 添加供应商弹窗 */}
-        {addOpen && (
-          <div onClick={() => setAddOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
-            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[420px]" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
-              <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)' }}>添加供应商</h3>
-              <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>OpenAI 兼容接口 · 保存后模型管理器自动重载（Key 仅存于本地配置）</p>
+        {/* 供应商配置弹窗（点击供应商卡片 / 自定义接入打开） */}
+        {vendorOpen && (
+          <div onClick={() => setVendorOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
+            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[440px]" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)' }}>配置 {vLabel}</h3>
+              <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>填写 API Key 即启用 · 保存后模型管理器自动重载（Key 存于本地配置；或填 ${变量名} 走环境变量注入）</p>
               <div className="space-y-3">
                 <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>供应商类型</label>
-                  <select value={fProvider} onChange={(e) => { setFProvider(e.target.value); const p = VENDOR_PRESETS.find((v) => v.provider === e.target.value); setFBase(p ? p.baseUrl : ''); }} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }}>
-                    <option value="openai">OpenAI 兼容（自定义 Base URL）</option>
-                    <optgroup label="国内供应商">
-                      {VENDOR_PRESETS.filter((v) => v.region === 'cn').map((v) => <option key={v.provider} value={v.provider}>{v.label} · {v.desc}</option>)}
-                    </optgroup>
-                    <optgroup label="国际供应商">
-                      {VENDOR_PRESETS.filter((v) => v.region === 'intl').map((v) => <option key={v.provider} value={v.provider}>{v.label} · {v.desc}</option>)}
-                    </optgroup>
-                  </select>
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>供应商标识</label>
+                  {vendorCustom ? (
+                    <input value={vProvider} onChange={(e) => setVProvider(e.target.value)} placeholder="如 moonshot / my-vendor" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  ) : (
+                    <input value={vProvider} disabled className="w-full rounded-lg px-3 py-2 text-[13px] opacity-60" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  )}
                 </div>
                 <div>
-                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>模型名称（如 deepseek-chat / glm-4-flash）</label>
-                  <input value={fName} onChange={(e) => setFName(e.target.value)} placeholder={VENDOR_PRESETS.find((v) => v.provider === fProvider)?.desc.split(' / ')[0] || '模型标识'} className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>模型名称（多个用逗号分隔，如 deepseek-chat, deepseek-reasoner）</label>
+                  <input value={vModels} onChange={(e) => setVModels(e.target.value)} placeholder="模型标识" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
                 </div>
                 <div>
                   <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>Base URL（OpenAI 兼容端点，已按供应商预填，可改）</label>
-                  <input value={fBase} onChange={(e) => setFBase(e.target.value)} placeholder="https://api.example.com/v1" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  <input value={vBase} onChange={(e) => setVBase(e.target.value)} placeholder="https://api.example.com/v1" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
                 </div>
                 <div>
                   <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>API Key</label>
-                  <input value={fKey} onChange={(e) => setFKey(e.target.value)} type="password" placeholder="sk-…" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  <input value={vKey} onChange={(e) => setVKey(e.target.value)} type="password" placeholder="sk-… 或 ${环境变量名}" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                  {!vendorCustom && (() => {
+                    const ex = creds.filter((c) => c.provider === vProvider);
+                    if (!ex.length) return null;
+                    return <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>当前已配置：{ex.map((c) => `${c.model_name}=${maskKey(c.api_key)}`).join(' · ')} —— 填写后保存将覆盖为本次输入</p>;
+                  })()}
                 </div>
               </div>
               <div className="flex justify-end gap-2 mt-5">
-                <button onClick={() => setAddOpen(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={() => setVendorOpen(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
                 <button onClick={saveCred} className="px-4 py-2 rounded-lg text-sm font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>保存并重载</button>
               </div>
             </div>

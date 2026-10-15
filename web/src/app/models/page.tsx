@@ -66,6 +66,10 @@ export default function ModelsPage() {
   const [editDraft, setEditDraft] = useState<RowModel | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ model: string; ok: boolean; msg: string } | null>(null);
+  // 重命名 / 删除供应商
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameVal, setRenameVal] = useState('');
+  const [delOpen, setDelOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,6 +130,47 @@ export default function ModelsPage() {
     setSelModels((prev) => prev.map((x) => (x.model === editModel ? { ...editDraft } : x)));
     setEditModel(null);
     setEditDraft(null);
+  };
+
+  // 重命名供应商（自定义供应商）：更新该 provider 下所有凭据的 provider 标识
+  const renameProvider = async () => {
+    if (!sel || !renameVal.trim()) return;
+    const newName = renameVal.trim().replace(/\s+/g, '-');
+    if (!newName) { setError('供应商标识不能为空'); return; }
+    if ((creds.some((c) => c.provider === newName) || VENDOR_PRESETS.some((v) => v.provider === newName)) && newName !== sel) {
+      setError(`供应商「${newName}」已存在，请换一个标识`);
+      return;
+    }
+    try {
+      const next = creds.map((c) => (c.provider === sel ? { ...c, provider: newName } : c));
+      const r = await api.updateModelConfig(next, roleMap);
+      if (!r.success) { setError(r.error || '重命名失败'); return; }
+      setMsg(`供应商已重命名为「${newName}」`);
+      setRenameOpen(false);
+      setRenameVal('');
+      await load();
+      openProvider(newName, selBase);
+    } catch (e: any) { setError(e.message || '重命名失败'); }
+  };
+
+  // 删除整个供应商：移除该 provider 下所有凭据，并清理角色映射中的悬空引用
+  const deleteProvider = async () => {
+    if (!sel) return;
+    try {
+      const next = creds.filter((c) => c.provider !== sel);
+      const newRoleMap = { ...roleMap };
+      Object.keys(newRoleMap).forEach((k) => {
+        const v = newRoleMap[k];
+        if (v && creds.some((c) => c.provider === sel && c.model_name === v)) newRoleMap[k] = '自动调度';
+      });
+      const r = await api.updateModelConfig(next, newRoleMap);
+      if (!r.success) { setError(r.error || '删除失败'); return; }
+      setMsg(`供应商「${sel}」已删除`);
+      setDelOpen(false);
+      setSel(null);
+      setSelModels([]);
+      await load();
+    } catch (e: any) { setError(e.message || '删除失败'); }
   };
 
   const saveDetail = async () => {
@@ -252,7 +297,12 @@ export default function ModelsPage() {
                   <KeyRound size={18} style={{ color: 'var(--primary)' }} />
                   <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{sel}</h2>
                   <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: rowState(sel).bg, color: rowState(sel).color }}>{rowState(sel).text}</span>
-                  <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--muted-foreground)' }}>模型管理器将自动重载</span>
+                  <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+                    {customProviders.includes(sel) && (
+                      <button onClick={() => { setRenameVal(sel); setRenameOpen(true); }} className="px-2 py-1 rounded-md text-[12px]" style={{ border: '1px solid var(--border)', color: 'var(--foreground)', background: 'transparent', cursor: 'pointer' }}>重命名</button>
+                    )}
+                    <button onClick={() => setDelOpen(true)} className="px-2 py-1 rounded-md text-[12px]" style={{ border: '1px solid color-mix(in srgb, #ef4444 40%, transparent)', color: '#ef4444', background: 'transparent', cursor: 'pointer' }}>删除</button>
+                  </span>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
@@ -346,7 +396,12 @@ export default function ModelsPage() {
                   </div>
                   <div className="flex justify-end gap-2">
                     <button onClick={() => setCOpen(false)} className="px-3 py-1.5 rounded-lg text-[13px]" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>返回</button>
-                    <button onClick={() => { if (!cProvider.trim()) { setError('供应商标识必填'); return; } openProvider(cProvider.trim(), cBase.trim()); }} className="px-3 py-1.5 rounded-lg text-[13px] font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>创建并配置</button>
+                    <button onClick={() => {
+                      const name = cProvider.trim().replace(/\s+/g, '-');
+                      if (!name) { setError('供应商标识必填'); return; }
+                      if (creds.some((c) => c.provider === name) || VENDOR_PRESETS.some((v) => v.provider === name)) { setError(`供应商「${name}」已存在，请换一个标识`); return; }
+                      openProvider(name, cBase.trim());
+                    }} className="px-3 py-1.5 rounded-lg text-[13px] font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>创建并配置</button>
                   </div>
                 </div>
               )}
@@ -413,6 +468,39 @@ export default function ModelsPage() {
               <div className="flex justify-end gap-2">
                 <button onClick={() => { setEditModel(null); setEditDraft(null); }} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
                 <button onClick={saveEdit} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>保存</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 重命名供应商弹窗 */}
+        {renameOpen && sel && (
+          <div onClick={() => setRenameOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
+            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[380px]" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <h3 className="text-base font-semibold m-0 mb-4" style={{ color: 'var(--foreground)' }}>重命名供应商</h3>
+              <div className="mb-4">
+                <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>新的供应商标识</label>
+                <input value={renameVal} onChange={(e) => setRenameVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameProvider()} placeholder="如 my-vendor" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setRenameOpen(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={renameProvider} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>确认重命名</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 删除供应商确认弹窗 */}
+        {delOpen && sel && (
+          <div onClick={() => setDelOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
+            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border p-5 w-[400px]" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <h3 className="text-base font-semibold m-0 mb-2" style={{ color: 'var(--foreground)' }}>删除供应商</h3>
+              <p className="mb-4 text-[13px]" style={{ color: 'var(--muted-foreground)', lineHeight: 1.7 }}>
+                确定删除供应商「{sel}」？该供应商下 {creds.filter((c) => c.provider === sel).length} 个模型配置将被移除，角色映射中的相关引用将重置为「自动调度」。
+              </p>
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setDelOpen(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={deleteProvider} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: '#ef4444', color: '#fff' }}>确认删除</button>
               </div>
             </div>
           </div>

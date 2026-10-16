@@ -450,7 +450,7 @@ export function PlatformSidebar() {
               <Palette size={15} style={{ color: 'var(--muted-foreground)' }} />
               <span>外观</span>
               <span className="ml-auto flex items-center gap-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                {theme === 'dark' ? <><Moon size={12} /> 深色</> : theme === 'minimal' ? <><Sun size={12} /> 浅色</> : <><Monitor size={12} /> 跟随系统</>}
+                {theme === 'minimal' ? <><Sun size={12} /> 极简</> : theme === 'dark' ? <><Moon size={12} /> 暗黑</> : theme === 'book' ? <><BookOpen size={12} /> 书本</> : <><Monitor size={12} /> 赛博朋克</>}
               </span>
             </button>
             <button
@@ -472,7 +472,7 @@ export function PlatformSidebar() {
           </div>
         )}
 
-        {/* 外观设置面板（独立于账号设置群，参考图2：外观设置 + 跟随系统/浅色/深色单选） */}
+        {/* 外观设置面板（独立于账号设置群：4 主题单选，样式参考图2） */}
         {appearanceOpen && (
           <div className="absolute bottom-full left-2 right-2 mb-1 rounded-xl border shadow-xl p-3 z-40" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-2 mb-2 px-1">
@@ -481,14 +481,12 @@ export function PlatformSidebar() {
             </div>
             <div style={{ display: 'grid', gap: 2 }}>
               {([
-                { key: 'system', label: '跟随系统', icon: <Monitor size={15} />, pick: () => {
-                    const dark = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                    setTheme(dark ? 'dark' : 'minimal');
-                  } },
-                { key: 'light', label: '浅色模式', icon: <Sun size={15} />, pick: () => setTheme('minimal') },
-                { key: 'dark', label: '深色模式', icon: <Moon size={15} />, pick: () => setTheme('dark') },
+                { key: 'minimal', label: '极简浅色', icon: <Sun size={15} />, pick: () => setTheme('minimal') },
+                { key: 'dark', label: '暗黑', icon: <Moon size={15} />, pick: () => setTheme('dark') },
+                { key: 'book', label: '书本', icon: <BookOpen size={15} />, pick: () => setTheme('book') },
+                { key: 'cyberpunk', label: '赛博朋克', icon: <Monitor size={15} />, pick: () => setTheme('cyberpunk') },
               ] as { key: string; label: string; icon: React.ReactNode; pick: () => void }[]).map((o) => {
-                const active = o.key === 'dark' ? theme === 'dark' : o.key === 'light' ? theme === 'minimal' : theme !== 'dark' && theme !== 'minimal';
+                const active = theme === o.key;
                 return (
                   <button
                     key={o.key}

@@ -1,12 +1,10 @@
 'use client';
-
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore } from '@/store';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Sparkles, Lightbulb, Check, X, RefreshCw, PenLine, Wand2 } from 'lucide-react';
 import Link from 'next/link';
-import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LoadingIndicator, SimpleLoading } from '@/components/ui/LoadingIndicator';
 
 const GENRES = ['科幻', '奇幻', '都市', '武侠', '仙侠', '历史', '悬疑', '言情', '其他'];
@@ -1083,7 +1081,6 @@ export default function NewProjectPage() {
           <Link href="/" className="flex items-center gap-2 hover:opacity-80">
             <span className="text-lg font-semibold" style={{ fontFamily: "var(--font-serif)" }}>OpenNovel</span>
           </Link>
-          <ThemeToggle />
         </div>
       </nav>
 

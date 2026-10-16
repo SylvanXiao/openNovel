@@ -1,6 +1,4 @@
 'use client';
-
-import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import Link from 'next/link';
 import { useAppStore } from '@/store';
 import { useEffect, useState } from 'react';
@@ -74,7 +72,6 @@ export default function HomePage() {
             <Link href="/market" className="hover:opacity-75" style={{ color: 'var(--muted-foreground)' }}>小说市场</Link>
           </div>
           <div className="flex items-center gap-3">
-            <ThemeToggle />
             {mounted && isAuthenticated && user ? (
               <div className="flex items-center gap-3">
                 <span className="text-sm" style={{ color: 'var(--muted-foreground)' }}>你好，{user.username}</span>

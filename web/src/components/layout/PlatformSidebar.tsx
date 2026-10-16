@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   PlusCircle, MessageSquare, Clock, Puzzle, Store,
   Feather, Plus, BookOpen, Settings, ChevronDown, Cpu, Palette, Bell, Moon, Sun,
-  MoreHorizontal, Trash2, Upload, Pencil,
+  MoreHorizontal, Trash2, Upload, Pencil, Monitor,
 } from 'lucide-react';
 import { api, Project } from '@/lib/api';
 import { useAppStore } from '@/store';
@@ -75,6 +75,7 @@ export function PlatformSidebar() {
   };
   // 底部账号设置群展开
   const [acctOpen, setAcctOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   // 通知未读角标（后端实时拉取 + 30s 轮询 + 窗口聚焦刷新）
   const [unread, setUnread] = useState(0);
   // 桌面推送真实化：任意页面消费 desktop_state=trigger 事件 → 浏览器 Notification API 弹窗（本地记已弹防重）
@@ -442,18 +443,14 @@ export function PlatformSidebar() {
               <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>调度</span>
             </button>
             <button
-              onClick={() => {
-                const next = theme === 'dark' ? 'minimal' : 'dark';
-                setTheme(next as any);
-                setAcctOpen(false);
-              }}
+              onClick={() => { setAcctOpen(false); setAppearanceOpen((v) => !v); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
-              style={{ color: 'var(--foreground)' }}
+              style={{ color: 'var(--foreground)', background: appearanceOpen ? 'color-mix(in srgb, var(--muted) 70%, transparent)' : 'transparent' }}
             >
               <Palette size={15} style={{ color: 'var(--muted-foreground)' }} />
               <span>外观</span>
               <span className="ml-auto flex items-center gap-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                {theme === 'dark' ? <><Sun size={12} /> 深色 · 点按切浅色</> : <><Moon size={12} /> 浅色 · 点按切深色</>}
+                {theme === 'dark' ? <><Moon size={12} /> 深色</> : theme === 'minimal' ? <><Sun size={12} /> 浅色</> : <><Monitor size={12} /> 跟随系统</>}
               </span>
             </button>
             <button
@@ -472,6 +469,40 @@ export function PlatformSidebar() {
               <Settings size={15} style={{ color: isActive('settings') ? 'var(--primary)' : 'var(--muted-foreground)' }} />
               <span>设置</span>
             </button>
+          </div>
+        )}
+
+        {/* 外观设置面板（独立于账号设置群，参考图2：外观设置 + 跟随系统/浅色/深色单选） */}
+        {appearanceOpen && (
+          <div className="absolute bottom-full left-2 right-2 mb-1 rounded-xl border shadow-xl p-3 z-40" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+            <div className="flex items-center gap-2 mb-2 px-1">
+              <Palette size={14} style={{ color: 'var(--muted-foreground)' }} />
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--foreground)' }}>外观设置</span>
+            </div>
+            <div style={{ display: 'grid', gap: 2 }}>
+              {([
+                { key: 'system', label: '跟随系统', icon: <Monitor size={15} />, pick: () => {
+                    const dark = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    setTheme(dark ? 'dark' : 'minimal');
+                  } },
+                { key: 'light', label: '浅色模式', icon: <Sun size={15} />, pick: () => setTheme('minimal') },
+                { key: 'dark', label: '深色模式', icon: <Moon size={15} />, pick: () => setTheme('dark') },
+              ] as { key: string; label: string; icon: React.ReactNode; pick: () => void }[]).map((o) => {
+                const active = o.key === 'dark' ? theme === 'dark' : o.key === 'light' ? theme === 'minimal' : theme !== 'dark' && theme !== 'minimal';
+                return (
+                  <button
+                    key={o.key}
+                    onClick={() => { o.pick(); setAppearanceOpen(false); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] hover:bg-[var(--muted)] transition-colors"
+                    style={{ color: 'var(--foreground)' }}
+                  >
+                    <span style={{ color: active ? 'var(--primary)' : 'var(--muted-foreground)' }}>{o.icon}</span>
+                    <span style={{ color: active ? 'var(--primary)' : 'var(--foreground)', fontWeight: active ? 600 : 400 }}>{o.label}</span>
+                    <span className="ml-auto text-[13px]" style={{ color: active ? 'var(--primary)' : 'transparent' }}>✓</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

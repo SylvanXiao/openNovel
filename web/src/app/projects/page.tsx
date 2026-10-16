@@ -5,7 +5,6 @@ import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Loader2, Plus, BookOpen, FileText, Globe, ArrowRight, LogOut, Feather, PenLine, Upload } from 'lucide-react';
-import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { api, Project } from '@/lib/api';
 
@@ -185,7 +184,6 @@ export default function ProjectsPage() {
             <span className="text-xl font-semibold tracking-wide" style={{ fontFamily: 'var(--font-serif)' }}>OpenNovel</span>
           </Link>
           <div className="flex items-center gap-3">
-            <ThemeToggle />
             {user && (
               <div className="flex items-center gap-2 pl-3 pr-3 py-1.5 rounded-full border text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
                 <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>

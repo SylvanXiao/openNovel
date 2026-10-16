@@ -218,6 +218,7 @@ class ApiClient {
         onEnd();
         if (!response.ok) {
           const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+          if (response.status === 401 && !endpoint.startsWith('/auth/')) this._handleUnauthorized();
           throw new Error(error.detail || `HTTP ${response.status}`);
         }
         return response.json();
@@ -232,10 +233,18 @@ class ApiClient {
     
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+      if (response.status === 401 && !endpoint.startsWith('/auth/')) this._handleUnauthorized();
       throw new Error(error.detail || `HTTP ${response.status}`);
     }
 
     return response.json();
+  }
+
+  private _handleUnauthorized() {
+    this.logout();
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+      window.location.href = '/login';
+    }
   }
 
   // ============== 基础 API ==============

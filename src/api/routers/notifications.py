@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-通知中心路由（v1.28 → v1.32）
+通知中心路由（v1.28 → v1.32 → v1.60）
 对照 PRD 20.4：事件源（任务 / 定时 / 发布 / 系统模型健康）聚合为站内通知。
 - 落库：platform_store namespace=notifications（key=event_key，幂等）
 - 事件推导：GET 时从 tasks / schedules / books / 模型状态 实时推导，已存在 key 不重复生成；
@@ -8,11 +8,10 @@
 - v1.30 分发设置：email / desktop / inapp 渠道 + 免打扰时段（muted / email_push / desktop_push）。
 - v1.32 真实推送：SMTP 邮件真实发送（配置于 /settings/mail，失败降级标记）；
   桌面推送由前端 Notification API 消费（事件带 desktop_state=trigger，前端弹窗后本地记已弹）。
-- v1.59 本地邮件通道：未配置 SMTP 时，邮件渠道事件投递到本地收件箱（namespace=mails，
-  email_delivered=local，通知页「本地邮件」Tab 可查看）；配置 SMTP 后无缝切真实发送。
+- v1.60 移除本地邮件收件箱：未配置 SMTP 时邮件渠道仅站内通知（email_delivered=off），
+  不再投递本地「收件箱」；配置 SMTP 后仍真实发送。
 - 前端 /notifications 与侧栏未读角标统一消费本端点。
 """
-import uuid
 import smtplib
 from email.message import EmailMessage
 from typing import Optional, List
@@ -28,7 +27,6 @@ router = APIRouter(tags=["通知中心"])
 
 NS = "notifications"
 NS_SETTINGS = "settings"      # 通知设置：email / desktop / inapp 渠道 + 免打扰时段
-NS_MAILS = "mails"            # 本地邮件收件箱（无 SMTP 时的本地投递通道）
 MAIL_KEY = "mail"             # SMTP 邮件配置（同 namespace settings 下独立 key）
 
 # 通知类型（对齐前端 Tab）：任务 / 定时 / 发布 / 系统
@@ -94,15 +92,6 @@ class NotificationOut(BaseModel):
     desktop_state: Optional[str] = None     # trigger（前端弹窗）/ off
 
 
-class LocalMailOut(BaseModel):
-    """本地收件箱邮件（无 SMTP 配置时的本地邮件通道产物）。"""
-    id: str
-    subject: str
-    body: str
-    time: str
-    read: bool = False
-
-
 def _get_settings() -> dict:
     s = platform_store.get(NS_SETTINGS, "notifications", DEFAULT_SETTINGS)
     if not s:
@@ -120,25 +109,14 @@ def _get_mail() -> dict:
 
 
 def _send_mail(ev: dict) -> str:
-    """邮件投递：配置 SMTP 时真实发送；未配置则投递到本地收件箱（email_delivered=local）。
-    防重发由 email_sent_at 保证；配置 SMTP 后新事件无缝切真实发送。"""
+    """邮件投递：仅配置 SMTP 时真实发送；未配置/未开启时仅站内通知（email_delivered=off），不再投递本地收件箱。
+    防重发由 email_sent_at 保证；配置 SMTP 后新事件切真实发送。"""
     m = _get_mail()
     if ev.get("email_sent_at"):
         return "sent"
     if not (m.get("enabled") and m.get("smtp_host") and m.get("to_addr")):
-        # 本地邮件通道（v1.59）：无 SMTP 服务器时邮件落本地收件箱，通知页「本地邮件」可查看
-        try:
-            platform_store.put(NS_MAILS, f"m{uuid.uuid4().hex}", {
-                "subject": f"[OpenNovel] {ev.get('title', '通知')}",
-                "body": ev.get("body", ""),
-                "time": _now(),
-                "read": False,
-                "delivery": "local",
-            })
-            ev["email_sent_at"] = _now()
-            return "local"
-        except Exception:  # noqa: BLE001
-            return "pending"
+        # 无 SMTP：仅站内通知，邮件渠道不投递（v1.60 移除本地邮件收件箱）
+        return "off"
     try:
         msg = EmailMessage()
         msg["Subject"] = f"[OpenNovel] {ev.get('title','通知')}"
@@ -414,41 +392,4 @@ async def delete_notification(nid: str, user: dict = Depends(require_auth)):
         return {"ok": False, "error": "通知不存在"}
     v["deleted"] = True          # tombstone：防止事件推导重新生成
     platform_store.put(NS, nid, v)
-    return {"ok": True}
-
-
-# ========== 本地邮件收件箱（v1.59：无 SMTP 时的本地邮件通道） ==========
-
-@router.get("/mails", response_model=List[LocalMailOut])
-async def list_local_mails(user: dict = Depends(require_auth)):
-    """本地收件箱列表（时间倒序；删除为 tombstone 过滤）。"""
-    items = []
-    for key, v in platform_store.list_all(NS_MAILS).items():
-        if v.get("deleted"):
-            continue
-        items.append(LocalMailOut(
-            id=key, subject=v.get("subject", ""), body=v.get("body", ""),
-            time=v.get("time", ""), read=bool(v.get("read", False)),
-        ))
-    items.sort(key=lambda m: m.time, reverse=True)
-    return items
-
-
-@router.post("/mails/{mid}/read")
-async def read_local_mail(mid: str, user: dict = Depends(require_auth)):
-    v = platform_store.get(NS_MAILS, mid)
-    if not v:
-        return {"ok": False, "error": "邮件不存在"}
-    v["read"] = True
-    platform_store.put(NS_MAILS, mid, v)
-    return {"ok": True}
-
-
-@router.delete("/mails/{mid}")
-async def delete_local_mail(mid: str, user: dict = Depends(require_auth)):
-    v = platform_store.get(NS_MAILS, mid)
-    if not v:
-        return {"ok": False, "error": "邮件不存在"}
-    v["deleted"] = True
-    platform_store.put(NS_MAILS, mid, v)
     return {"ok": True}

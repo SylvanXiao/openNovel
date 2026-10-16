@@ -201,9 +201,9 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* 邮件推送（SMTP 真实发送通道；未配置时投递本地收件箱） */}
+        {/* 邮件推送（SMTP 真实发送通道；未配置时仅站内通知） */}
         <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 16, background: 'var(--card)' }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Mail size={15} color="#6366f1" /> 邮件推送（SMTP）<span style={{ fontSize: 11, fontWeight: 400, color: '#999' }}>配置服务器后真实发送；未配置时投递本地收件箱（通知中心「本地邮件」可查看）</span></h2>
+          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}><Mail size={15} color="#6366f1" /> 邮件推送（SMTP）<span style={{ fontSize: 11, fontWeight: 400, color: '#999' }}>配置服务器后真实发送；未配置时仅站内通知</span></h2>
           <div style={{ display: 'grid', gap: 10 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
               <input type="checkbox" checked={mail.enabled} onChange={(e) => setMail((s: any) => ({ ...s, enabled: e.target.checked }))} style={{ accentColor: '#6366f1', width: 16, height: 16 }} />

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Bell, CheckCheck, Trash2, Clock, Timer, Package, AlertTriangle, ArrowRight, Mail } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, Clock, Timer, Package, AlertTriangle, ArrowRight } from 'lucide-react';
 import { api } from '@/lib/api';
 
 type Notice = {
@@ -16,17 +16,9 @@ type Notice = {
   muted?: boolean;
   email_push?: boolean;
   desktop_push?: boolean;
-  email_delivered?: string;   // sent / local / pending / failed / off
+  email_delivered?: string;   // sent / off / pending / failed
   email_error?: string;
   desktop_state?: string;     // trigger / off
-};
-
-type LocalMail = {
-  id: string;
-  subject: string;
-  body: string;
-  time: string;
-  read: boolean;
 };
 
 // 通知中心：接后端 /notifications（v1.28 事件源聚合：任务 / 定时 / 发布 / 系统模型健康）
@@ -57,23 +49,6 @@ export default function NotificationsPage() {
   const [filter, setFilter] = useState<'全部' | '任务' | '定时' | '发布' | '系统'>('全部');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // 本地邮件通道（v1.59：无 SMTP 时邮件落本地收件箱）
-  const [tab, setTab] = useState<'notices' | 'mails'>('notices');
-  const [mails, setMails] = useState<LocalMail[]>([]);
-  const [mailLoading, setMailLoading] = useState(false);
-
-  const loadMails = useCallback(async () => {
-    setMailLoading(true);
-    try {
-      const list = await api.listLocalMails();
-      setMails(list.map((m) => ({ ...m, time: fmtTime(m.time) })));
-    } catch { /* 本地邮件读取失败不阻塞通知 */ }
-    finally { setMailLoading(false); }
-  }, []);
-
-  useEffect(() => {
-    if (tab === 'mails') loadMails();
-  }, [tab, loadMails]);
 
   const load = useCallback(async () => {
     try {
@@ -128,15 +103,6 @@ export default function NotificationsPage() {
     try { window.dispatchEvent(new Event('opennovel-unread-changed')); } catch { /* ignore */ }
   };
 
-  const markMailRead = async (mid: string) => {
-    try { await api.readLocalMail(mid); } catch { /* ignore */ }
-    setMails((l) => l.map((m) => (m.id === mid ? { ...m, read: true } : m)));
-  };
-  const removeMail = async (mid: string) => {
-    try { await api.deleteLocalMail(mid); } catch { /* ignore */ }
-    setMails((l) => l.filter((m) => m.id !== mid));
-  };
-
   useEffect(() => {
     try { localStorage.setItem('opennovel_unread', String(unread)); } catch { /* ignore */ }
   }, [unread]);
@@ -148,10 +114,10 @@ export default function NotificationsPage() {
         <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
           <Bell size={26} color="#6366f1" />
           <div>
-            <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>通知中心{tab === 'notices' && unread > 0 && <span style={{ fontSize: 12, fontWeight: 600, background: '#dc2626', color: '#fff', padding: '2px 8px', borderRadius: 999, marginLeft: 8, verticalAlign: 'middle' }}>{unread} 未读</span>}</h1>
-            <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>{tab === 'notices' ? '任务完成 / 定时任务执行 / 发布预检 / 模型健康 · 点击跳转对应上下文' : '未配置 SMTP 时，邮件渠道事件投递到本地收件箱（可离线查看）'}</p>
+            <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>通知中心{unread > 0 && <span style={{ fontSize: 12, fontWeight: 600, background: '#dc2626', color: '#fff', padding: '2px 8px', borderRadius: 999, marginLeft: 8, verticalAlign: 'middle' }}>{unread} 未读</span>}</h1>
+            <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>任务完成 / 定时任务执行 / 发布预检 / 模型健康 · 点击跳转对应上下文</p>
           </div>
-          {tab === 'notices' && unread > 0 && (
+          {unread > 0 && (
             <button onClick={markAll} style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', cursor: 'pointer', fontSize: 12 }}>
               <CheckCheck size={13} /> 全部已读
             </button>
@@ -159,34 +125,18 @@ export default function NotificationsPage() {
         </header>
 
         <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-          <button onClick={() => setTab('notices')}
-            style={{ padding: '5px 14px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 13, cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5,
-              background: tab === 'notices' ? '#6366f1' : '#fff', color: tab === 'notices' ? '#fff' : '#555' }}>
-            <Bell size={12} /> 通知
-          </button>
-          <button onClick={() => setTab('mails')}
-            style={{ padding: '5px 14px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 13, cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5,
-              background: tab === 'mails' ? '#6366f1' : '#fff', color: tab === 'mails' ? '#fff' : '#555' }}>
-            <Mail size={12} /> 本地邮件
-          </button>
+          {(['全部', '任务', '定时', '发布', '系统'] as const).map((t) => (
+            <button key={t} onClick={() => { setFilter(t); setLoading(true); }}
+              style={{ padding: '5px 14px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 13, cursor: 'pointer', fontWeight: 600,
+                background: filter === t ? '#6366f1' : '#fff', color: filter === t ? '#fff' : '#555' }}>
+              {t}
+            </button>
+          ))}
         </div>
 
-        {tab === 'notices' && (
-          <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-            {(['全部', '任务', '定时', '发布', '系统'] as const).map((t) => (
-              <button key={t} onClick={() => { setFilter(t); setLoading(true); }}
-                style={{ padding: '5px 14px', borderRadius: 999, border: '1px solid #e5e7eb', fontSize: 13, cursor: 'pointer', fontWeight: 600,
-                  background: filter === t ? '#6366f1' : '#fff', color: filter === t ? '#fff' : '#555' }}>
-                {t}
-              </button>
-            ))}
-          </div>
-        )}
-
         {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
-        {loading && tab === 'notices' && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
+        {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
 
-        {tab === 'notices' && (
         <div style={{ display: 'grid', gap: 10 }}>
           {!loading && !error && items.map((n) => {
             const meta = TYPE_ICON[n.type] || TYPE_ICON['系统'];
@@ -204,8 +154,7 @@ export default function NotificationsPage() {
                     <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#555' }}>{n.type}</span>
                     {n.muted && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#fef3c7', color: '#d97706' }}>免打扰静默</span>}
                     {n.email_delivered === 'sent' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#d1fae5', color: '#059669' }}>邮件已发</span>}
-                    {n.email_delivered === 'local' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#ede9fe', color: '#7c3aed' }} title="已投递到本地收件箱（未配置 SMTP）">邮件已投本地</span>}
-                    {n.email_delivered === 'pending' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#6b7280' }} title="本地投递失败">邮件待发</span>}
+                    {n.email_delivered === 'pending' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#6b7280' }} title="未配置 SMTP，仅站内通知">邮件未发</span>}
                     {n.email_delivered === 'failed' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#fee2e2', color: '#dc2626' }} title={n.email_error || 'SMTP 发送失败'}>邮件失败</span>}
                     {n.desktop_state === 'trigger' && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#dbeafe', color: '#2563eb' }}>桌面推送</span>}
                     {!n.read && <span style={{ width: 7, height: 7, borderRadius: 999, background: '#dc2626' }} />}
@@ -222,36 +171,8 @@ export default function NotificationsPage() {
           })}
           {!loading && !error && items.length === 0 && <p style={{ color: '#999', fontSize: 13, textAlign: 'center', padding: '40px 0' }}>暂无{filter}通知</p>}
         </div>
-        )}
 
-        {tab === 'mails' && (
-        <div style={{ display: 'grid', gap: 10 }}>
-          {mailLoading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
-          {!mailLoading && mails.map((m) => (
-            <div key={m.id} style={{ display: 'flex', gap: 12, padding: '14px 16px', border: '1px solid #e5e7eb', borderRadius: 12, background: m.read ? '#fff' : '#ede9fe', alignItems: 'flex-start' }}>
-              <span style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#7c3aed1a', color: '#7c3aed', flexShrink: 0 }}>
-                <Mail size={15} />
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 14 }}>{m.subject}</strong>
-                  <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#6b7280' }}>本地投递</span>
-                  {!m.read && <span style={{ width: 7, height: 7, borderRadius: 999, background: '#7c3aed' }} />}
-                </div>
-                <p style={{ fontSize: 13, color: '#555', margin: '4px 0 0', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{m.body}</p>
-              </div>
-              <span style={{ fontSize: 11, color: '#999', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 8 }}>
-                {m.time}
-                {!m.read && <span style={{ fontSize: 11, color: '#7c3aed', cursor: 'pointer' }} onClick={() => markMailRead(m.id)}>标已读</span>}
-                <Trash2 size={13} style={{ color: '#ccc', cursor: 'pointer' }} onClick={() => removeMail(m.id)} />
-              </span>
-            </div>
-          ))}
-          {!mailLoading && mails.length === 0 && <p style={{ color: '#999', fontSize: 13, textAlign: 'center', padding: '40px 0' }}>暂无本地邮件（邮件渠道开启且未配置 SMTP 时，新事件将投递到这里）</p>}
-        </div>
-        )}
-
-        <p style={{ fontSize: 12, color: '#999', marginTop: 16 }}>事件源（任务 / 定时 / 发布 / 模型健康）实时聚合；邮件未配置 SMTP 时投递本地收件箱，配置后切真实发送。</p>
+        <p style={{ fontSize: 12, color: '#999', marginTop: 16 }}>事件源（任务 / 定时 / 发布 / 模型健康）实时聚合；配置 SMTP 后邮件真实发送，未配置时仅站内通知。</p>
       </main>
     </div>
   );

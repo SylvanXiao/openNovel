@@ -344,7 +344,10 @@ export default function ModelsPage() {
                       </button>
                       <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12.5 }}>{m.model}</code>
                       {!!m.context && <span style={{ fontSize: 10.5, color: 'var(--muted-foreground)', flexShrink: 0 }}>{m.context >= 1000 ? `${Math.round(m.context / 1000)}K` : m.context}</span>}
-                      <span style={{ fontSize: 11, color: 'var(--muted-foreground)', flexShrink: 0 }}>{m.hasKey ? maskKey(creds.find((c) => c.provider === sel && c.model_name === m.model)?.api_key) : '未配置'}</span>
+                      <span style={{ fontSize: 11, color: 'var(--muted-foreground)', flexShrink: 0 }}>{(() => {
+                        const c = creds.find((x) => x.provider === sel && x.model_name === m.model);
+                        return c && hasRealKey(c) ? maskKey(c.api_key) : '未配置';
+                      })()}</span>
                       {/* 连通性测试 */}
                       <button onClick={() => testModel(m)} disabled={testing === m.model} title="连通性测试" className="flex items-center shrink-0" style={{ border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', borderRadius: 5, padding: 3 }}>
                         {testing === m.model ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}

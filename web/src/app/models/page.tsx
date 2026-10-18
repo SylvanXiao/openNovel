@@ -100,6 +100,15 @@ export default function ModelsPage() {
     setCOpen(false);
   }, [creds]);
 
+  // 默认选中第一个已配置供应商（无选中时）
+  useEffect(() => {
+    if (!sel && creds.length > 0) {
+      const first = creds[0].provider;
+      const preset = VENDOR_PRESETS.find((v) => v.provider === first);
+      openProvider(first, preset?.baseUrl || '');
+    }
+  }, [creds, sel, openProvider]);
+
   const toggleModel = (m: string) => setSelModels((prev) => prev.map((x) => (x.model === m ? { ...x, enabled: !x.enabled } : x)));
   const removeModel = (m: string) => setSelModels((prev) => prev.filter((x) => x.model !== m));
   const addModelRow = () => {
@@ -349,7 +358,6 @@ export default function ModelsPage() {
                 </div>
 
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setSel(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>关闭</button>
                   <button onClick={saveDetail} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}>保存配置</button>
                 </div>
               </div>

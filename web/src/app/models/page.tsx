@@ -100,12 +100,20 @@ export default function ModelsPage() {
     setCOpen(false);
   }, [creds]);
 
-  // 默认选中第一个已配置供应商（无选中时）
+  // 默认选中第一个已配置供应商（按左列表展示顺序：国内预设 → 国际预设 → 自定义）
   useEffect(() => {
     if (!sel && creds.length > 0) {
-      const first = creds[0].provider;
-      const preset = VENDOR_PRESETS.find((v) => v.provider === first);
-      openProvider(first, preset?.baseUrl || '');
+      const configured = [...new Set(creds.map((c) => c.provider))];
+      const ordered = [
+        ...VENDOR_PRESETS.filter((v) => v.region === 'cn' && configured.includes(v.provider)).map((v) => v.provider),
+        ...VENDOR_PRESETS.filter((v) => v.region === 'intl' && configured.includes(v.provider)).map((v) => v.provider),
+        ...configured.filter((p) => !VENDOR_PRESETS.some((v) => v.provider === p)),
+      ];
+      const first = ordered[0];
+      if (first) {
+        const preset = VENDOR_PRESETS.find((v) => v.provider === first);
+        openProvider(first, preset?.baseUrl || '');
+      }
     }
   }, [creds, sel, openProvider]);
 

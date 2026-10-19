@@ -1,1 +1,0 @@
-{"audience":"负责评审并推进 OpenNovel 平台改造的项目团队（产品/研发/测试）","reader_task":"理解平台改造方案（豆包工作式），确认 P0/P1 功能范围与研发验收标准，明确下一步行动","genre_contract":"product-and-engineering-document","adapter":null,"presentation_mode":"rich","visual_plan":{"reason":"用原生表格承载范围、字段与验收；用一张 HTML5 block 呈现任务系统闭环与状态机（PRD 核心新增能力），避免重复表达","blocks":[{"type":"html5-block","min_count":1,"purpose":"展示任务系统状态机与闭环"}]}}

@@ -75,3 +75,12 @@ web/build_out.txt
 
 # Next 构建缓存备份（本地调试产生）
 web/.next_bak*/
+
+# 开发/设计过程产物（不入库；本地文件保留）
+/ui-design-runs/
+/doc-fetch-resources/
+/draft_*/
+/prd_*.xml
+/download.txt
+/.trae/
+/测试事故记录-*.md

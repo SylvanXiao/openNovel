@@ -17,5 +17,7 @@ export const generateMessageId = () => {
   return `msg-${Date.now()}-${++messageIdCounter}-${random}`;
 };
 
-// 后端 API 地址（与 src/lib/api.ts 保持一致；后端默认端口 8003）
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003';
+// 后端 API 地址（统一取自 src/lib/apiBase.ts，默认同源 /api 代理）
+import { API_BASE } from '@/lib/apiBase';
+
+export const API_URL = API_BASE;

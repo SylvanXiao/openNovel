@@ -101,7 +101,8 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 
   // 设定档案面板：集中查看各创作阶段生成内容（世界观 / 大纲 / 角色卡）
   const [materialsOpen, setMaterialsOpen] = useState(false);
-  const [materialsTab, setMaterialsTab] = useState<'worldview' | 'outline' | 'characters'>('worldview');
+  // kind 取值必须与后端 /setting-archive 一致：worldview / outline / character（单数）
+  const [materialsTab, setMaterialsTab] = useState<'worldview' | 'outline' | 'character'>('worldview');
   const [materials, setMaterials] = useState<{ worldview?: string | null; outline?: string | null; characters?: Array<{ name: string; content: string }> } | null>(null);
   const [materialsLoading, setMaterialsLoading] = useState(false);
   const [materialsEdit, setMaterialsEdit] = useState(false);
@@ -163,7 +164,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           try {
             const m = await api.getMaterials(projectId);
             setMaterials({ worldview: m.worldview, outline: m.outline, characters: m.characters || [] });
-            setMaterialsTab((genKind === "character" ? "characters" : genKind) as "worldview" | "outline" | "characters");
+            setMaterialsTab(genKind as "worldview" | "outline" | "character");
             setMaterialsOpen(true);
           } catch {
             /* 面板保持关闭，提示信息仍可见 */
@@ -1665,7 +1666,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               {([
                 ["worldview", "世界观"],
                 ["outline", "大纲"],
-                ["characters", "角色档案"],
+                ["character", "角色档案"],
               ] as const).map(([k, label]) => (
                 <button
                   key={k}

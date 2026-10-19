@@ -1146,7 +1146,7 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
                 prompt=_prompt,
                 task_type="intent_parse",
                 max_tokens=500,
-                preferred_model="deepseek-v4-pro-202606"
+                preferred_model=_preferred_model()
             )
             if result.success:
                 # json 已在文件顶部导入
@@ -1313,6 +1313,11 @@ def _load_project_setting_context(pid: str, budget_chars: int = 2400) -> str:
         return ""
 
 
+def _preferred_model() -> Optional[str]:
+    """首选模型：OPENNOVEL_PREFERRED_MODEL 可覆盖，未设置则交由路由自动挑选（不再硬编码某个模型 ID）。"""
+    return os.getenv("OPENNOVEL_PREFERRED_MODEL") or None
+
+
 async def _llm(prompt: str, task_type: str = "intent_parse", max_tokens: int = 900) -> str:
     """调模型路由（tokenhub / 用户配置）。"""
     from src.core.model_router import ModelRouter
@@ -1322,7 +1327,7 @@ async def _llm(prompt: str, task_type: str = "intent_parse", max_tokens: int = 9
     if not available:
         router._load_config()
     result = await router.call(prompt=prompt, task_type=task_type, max_tokens=max_tokens,
-                               preferred_model="deepseek-v4-pro-202606")
+                               preferred_model=_preferred_model())
     return result.content if result.success else ""
 
 

@@ -12,6 +12,7 @@
   不再投递本地「收件箱」；配置 SMTP 后仍真实发送。
 - 前端 /notifications 与侧栏未读角标统一消费本端点。
 """
+import os
 import smtplib
 from email.message import EmailMessage
 from typing import Optional, List
@@ -235,9 +236,21 @@ def _seed_events() -> None:
     # ── 系统：模型健康（凭证 / 降权） ──
     key = "system_model_health"
     if not platform_store.get(NS, key):
+        # 真实读取当前可用模型，避免写死某模型名导致提示与实际配置不符
+        try:
+            from src.core.model_router import ModelRouter
+            from src.api.deps import PROJECT_ROOT as _ROOT
+            _router = ModelRouter(config_path=os.path.join(_ROOT, "config", "agent-config.json"))
+            _available = _router.get_available_models()
+            _body = (f"当前可用模型 {len(_available)} 个：{('、'.join(_available[:5])) or '无'}"
+                     f"{'等' if len(_available) > 5 else ''}；自动调度按成本与可用性回退。"
+                     if _available else
+                     "尚未检测到可用模型凭证，请在「模型设置」中配置任一 OpenAI 兼容通道（如 DeepSeek / 通义 / OpenAI）")
+        except Exception:  # noqa: BLE001
+            _body = "未能读取模型配置，请在「模型设置」中检查通道与密钥"
         platform_store.put(NS, key, {
             "type": TYPE_SYSTEM, "title": "模型健康检查",
-            "body": "当前模型凭证：deepseek-v4-pro-202606 可用；其余供应商未配置或不可用，自动调度已按回退链处理",
+            "body": _body,
             "time": now, "read": False,
             "target": "/models",
             **dm,

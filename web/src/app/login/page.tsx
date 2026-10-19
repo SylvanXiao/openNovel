@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Eye, EyeOff, Feather, Users, Brain, BookOpen, ArrowLeft, Mail } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { API_BASE } from '@/lib/apiBase';
 
 function LoginForm() {
   const router = useRouter();
@@ -34,7 +35,7 @@ function LoginForm() {
         ? { username: formData.username, password: formData.password }
         : { username: formData.username, email: formData.email || undefined, password: formData.password };
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}${endpoint}`, {
+      const response = await fetch(`${API_BASE}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

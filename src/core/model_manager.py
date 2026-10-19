@@ -8,6 +8,7 @@
 - 智能路由（自动选择和故障转移）
 """
 import json
+import logging
 import aiohttp
 from typing import Dict, List, Optional, Any
 from functools import lru_cache
@@ -64,18 +65,20 @@ class ModelManager:
             # 处理模型凭证，支持环境变量
             creds = []
             for c in self.config.get("model_credentials", []):
-                api_key = c.get("api_key", "")
+                # 注意：JSON 中 api_key / proxy 可能为 null（见 config/agent-config.json），
+                # 直接 .startswith 会抛 AttributeError 并导致整份配置加载失败（无任何可用凭证）
+                api_key = (c.get("api_key") or "").strip()
                 # 替换环境变量占位符
                 if api_key.startswith("${") and api_key.endswith("}"):
                     env_var = api_key[2:-1]
-                    api_key = os.environ.get(env_var, "")
+                    api_key = os.environ.get(env_var, "") or ""
                 if api_key:  # 只添加有效凭证
                     c["api_key"] = api_key
                     # 处理代理
-                    proxy = c.get("proxy", "")
+                    proxy = (c.get("proxy") or "").strip()
                     if proxy.startswith("${") and proxy.endswith("}"):
-                        proxy = os.environ.get(proxy[2:-1], "")
-                    c["proxy"] = proxy if proxy else ""
+                        proxy = os.environ.get(proxy[2:-1], "") or ""
+                    c["proxy"] = proxy
                     creds.append(c)
             
             self.credentials = {c["model_name"]: c for c in creds}
@@ -84,7 +87,8 @@ class ModelManager:
             # 默认模型
             self.default_model = "gpt-4o-mini"
         except Exception as e:
-            print(f"Load config error: {e}")
+            # 用 logger 而非 print：启动日志结构化，便于排查「无任何可用模型」的根因
+            logging.getLogger(__name__).warning("加载模型配置失败 (%s)：%s", config_path, e)
     
     def get_model_for_role(self, role: str) -> str:
         return self.role_model_map.get(role, self.default_model)

@@ -28,7 +28,18 @@ const VENDOR_PRESETS: VendorPreset[] = [
   { provider: '01ai', label: '零一万物', badge: 'YI', color: '#5F6B1F', desc: 'yi-lightning / yi-large', region: 'cn', baseUrl: 'https://api.lingyiwanwu.com/v1' },
 ];
 
-type Cred = { provider: string; model_name: string; api_key?: string; base_url?: string; status?: string; proxy?: string };
+type Cred = {
+  provider: string;
+  model_name: string;
+  api_key?: string;
+  base_url?: string;
+  status?: string;
+  proxy?: string;
+  context_window?: number | null;
+  max_output_tokens?: number | null;
+  input_types?: string[] | null;
+  capabilities?: string[] | null;
+};
 
 function maskKey(k?: string) {
   if (!k) return '';
@@ -40,7 +51,17 @@ function hasRealKey(c: Cred) {
   return !!c.api_key && !c.api_key.trim().startsWith('${');
 }
 
-type RowModel = { model: string; enabled: boolean; hasKey: boolean; base: string; status?: string; context?: number; maxToken?: number; inputTypes?: string[]; caps?: string[] };
+type RowModel = {
+  model: string;
+  enabled: boolean;
+  hasKey: boolean;
+  base: string;
+  status?: string | null;
+  context?: number | null;
+  maxToken?: number | null;
+  inputTypes?: string[] | null;
+  caps?: string[] | null;
+};
 
 export default function ModelsPage() {
   const [creds, setCreds] = useState<Cred[]>([]);

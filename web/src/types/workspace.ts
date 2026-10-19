@@ -98,4 +98,5 @@ export interface WorkspaceChapter {
   title: string;
   word_count: number;
   has_title: boolean;
+  modified_at?: string | number;
 }

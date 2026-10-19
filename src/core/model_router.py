@@ -175,7 +175,8 @@ class ModelRouter:
                     continue
                 
                 model_name = cred["model_name"]
-                api_key = cred.get("api_key", "")
+                # api_key 在 JSON 中可能为 null，统一归一化为字符串
+                api_key = (cred.get("api_key") or "").strip()
                 
                 # 支持环境变量
                 if api_key.startswith("${") and api_key.endswith("}"):

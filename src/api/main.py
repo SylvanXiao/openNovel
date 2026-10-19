@@ -230,9 +230,19 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 app.add_middleware(RequestLogMiddleware)
 app.add_middleware(AuthMiddleware)
 
+# 允许的跨域来源：默认本地开发端口；部署到其他域（含局域网 IP / 反向代理域名）时
+# 用 OPENNOVEL_CORS_ORIGINS 覆盖，逗号分隔，如 "http://1.2.3.4:3000,https://novel.example.com"
+_cors_origins = [
+    o.strip()
+    for o in os.getenv(
+        "OPENNOVEL_CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001",
+    ).split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],

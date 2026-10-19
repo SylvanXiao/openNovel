@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Sparkles, Lightbulb, Check, X, RefreshCw, PenLine, Wand2 } from 'lucide-react';
 import Link from 'next/link';
 import { LoadingIndicator, SimpleLoading } from '@/components/ui/LoadingIndicator';
+import { API_BASE } from '@/lib/apiBase';
 
 const GENRES = ['科幻', '奇幻', '都市', '武侠', '仙侠', '历史', '悬疑', '言情', '其他'];
 const STYLES = ['轻松幽默', '严肃深沉', '热血激昂', '温馨治愈', '黑暗压抑', '硬核专业', '混合风格'];
@@ -127,7 +128,7 @@ export default function NewProjectPage() {
     });
     
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}/generate-ideas`, {
+      const response = await fetch(`${API_BASE}/generate-ideas`, {
         method: 'POST',
         headers: authJsonHeaders(),
         body: JSON.stringify({ count: 5 }),
@@ -204,7 +205,7 @@ export default function NewProjectPage() {
     setLoadingBookNames(true);
     try {
       const context = selectedIdea?.description || userIdea || '';
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}/generate-book-names`, {
+      const response = await fetch(`${API_BASE}/generate-book-names`, {
         method: 'POST',
         headers: authJsonHeaders(),
         body: JSON.stringify({
@@ -218,7 +219,10 @@ export default function NewProjectPage() {
       });
       const data = await response.json();
       // 过滤空书名条目，避免确认页出现《》空卡片
-      const suggestions = ((data.suggestions || []) as Array<{ name?: string }>).filter((s) => s && String(s.name || '').trim());
+      // 接口字段可能缺省 reason/agent，此处补全为 BookNameSuggestion 结构
+      const suggestions: BookNameSuggestion[] = ((data.suggestions || []) as Array<{ name?: string; reason?: string; agent?: string }>)
+        .filter((s) => s && String(s.name || '').trim())
+        .map((s) => ({ name: String(s.name), reason: s.reason || 'AI 推荐', agent: s.agent || '世建' }));
       if (suggestions.length > 0) {
         setBookNameSuggestions(suggestions);
         setSelectedBookName(suggestions[0].name);
@@ -250,7 +254,7 @@ export default function NewProjectPage() {
     
     setCheckingBookName(true);
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003'}/book-name/check`, {
+      const response = await fetch(`${API_BASE}/book-name/check`, {
         method: 'POST',
         headers: authJsonHeaders(),
         body: JSON.stringify({ book_name: name }),

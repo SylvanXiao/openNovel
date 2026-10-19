@@ -1,6 +1,7 @@
 'use client';
 
 import { motion, AnimatePresence } from 'framer-motion';
+import { API_BASE } from '@/lib/apiBase';
 import { 
   ChevronDown, 
   FileText, 
@@ -170,7 +171,7 @@ export function Sidebar({ onOpenResourcePanel, onOpenChapter, onRenameChapter }:
   const fetchProjectResources = async (projectId: string) => {
     setLoadingResources(true);
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003';
+      const apiUrl = API_BASE;
       const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
       const response = await fetch(`${apiUrl}/projects/${projectId}/resources`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},

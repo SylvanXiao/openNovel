@@ -233,7 +233,7 @@ export default function PublishTab({
             <div className="min-w-0">
               <h3 className="text-lg font-semibold serif" style={{ color: "var(--foreground)" }}>{book?.title || projectName}</h3>
               <div className="flex gap-1.5 mt-1 flex-wrap">
-                {(book?.tags?.length ? book.tags : [projectGenre, projectStyle].filter(Boolean)).map((t: string, i: number) => (
+                {(book?.tags?.length ? book.tags : [projectGenre, projectStyle].filter(Boolean)).map((t: string | undefined, i: number) => (
                   <span key={i} className="text-[11px] px-2 py-0.5 rounded" style={{ backgroundColor: "var(--muted)", color: "var(--muted-foreground)" }}>{t}</span>
                 ))}
               </div>

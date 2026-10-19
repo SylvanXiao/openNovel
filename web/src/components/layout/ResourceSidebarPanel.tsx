@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Users, Globe, ListTree, Settings, Check, AlertCircle, Cpu, FolderOpen, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/store';
+import { API_BASE } from '@/lib/apiBase';
 import type { WorkbenchPanel } from './ActivityBar';
 
 interface ResourceState {
@@ -72,7 +73,7 @@ export function ResourceSidebarPanel({
     let cancelled = false;
     (async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003';
+        const apiUrl = API_BASE;
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
         const res = await fetch(`${apiUrl}/projects/${projectId}/resources`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -102,7 +103,7 @@ export function ResourceSidebarPanel({
     setDetail(null);
     (async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003';
+        const apiUrl = API_BASE;
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
         let endpoint = '';
         if (panel === 'characters') endpoint = `/projects/${projectId}/characters/list`;

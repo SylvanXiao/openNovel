@@ -188,6 +188,9 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
     """
     action = data.get("action", "执行任务")
     result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.utcnow().isoformat()}
+    # 执行产出摘要：所有 action 分支共用（供对话流 note / 通知摘要使用），
+    # 必须在分支外初始化，否则「发布检查 / 生成灵感」等分支会 UnboundLocalError
+    outputs: list = []
     if action == "执行任务":
         import uuid
         from src.core.workflow_engine import WorkflowEngine, Phase
@@ -201,7 +204,6 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         phase = data.get("phase", "章节")
         phase_cfg = WorkflowEngine.PHASE_CONFIGS.get(_PHASE_MAP.get(phase, Phase.WRITING))
         pid = data.get("project_id")
-        outputs: list = []
         detail: dict = {}
         try:
             if phase == "章节" and pid:
@@ -268,8 +270,10 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
             "outputs": outputs or [f"执行阶段：{phase_cfg.name}｜主导：{phase_cfg.leader}｜协作：{('、'.join(phase_cfg.collaborators)) or '无'}｜目标产出：{('、'.join(phase_cfg.outputs))}"],
         }
         platform_store.put("tasks", tid, task)
+        # outputs 一并回传：通知中心据此判定成败（含「失败 / 模型未返回」字样）
         result.update({"created_task": tid, "project_id": pid,
-                       "phase": phase_cfg.name, "leader": phase_cfg.leader, **detail})
+                       "phase": phase_cfg.name, "leader": phase_cfg.leader,
+                       "outputs": outputs, **detail})
     elif action == "发布检查":
         result.update({"note": "发布检查动作已触发（检查最近章节状态），详见 schedule_runs"})
     elif action == "生成灵感":
@@ -290,7 +294,13 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
             "outputs": [content[:500] if content else "（模型未返回内容，请检查模型配置）"],
         }
         platform_store.put("tasks", tid, task)
-        result.update({"created_task": tid, "idea": (content[:120] + "…" if len(content or "") > 120 else content or "（空）")})
+        outputs = task["outputs"]
+        result.update({
+            "created_task": tid,
+            "idea": (content[:120] + "…" if len(content or "") > 120 else content or "（空）"),
+            "note": outputs[0],
+            "ok": bool(content),
+        })
     # 执行记录防覆盖：key 带序号追加（v1.39）
     import uuid
     run_key = f"{schedule_id}#{uuid.uuid4().hex[:4]}"
@@ -368,8 +378,9 @@ async def _generate_idea(data: dict) -> str:
     prompt = f"""你是灵感策划「星尘」。为小说平台生成创作灵感。{project_hint}
 主题方向：{data.get('title', '每日创作灵感')}
 请输出 2-3 条可用灵感，每条一行「灵感名｜一句话点子」，聚焦情节推进、人物冲突或世界观扩展。"""
+    # 首选模型可经 OPENNOVEL_PREFERRED_MODEL 指定；未指定时由路由按成本/可用性自动挑选
     result = await router.call(prompt=prompt, task_type="write_chapter", max_tokens=5120,
-                               preferred_model="deepseek-v4-pro-202606")
+                               preferred_model=os.getenv("OPENNOVEL_PREFERRED_MODEL") or None)
     return result.content if result.success else ""
 
 

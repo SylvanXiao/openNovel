@@ -3,7 +3,7 @@
  * 封装所有后端 API 调用
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8003';
+import { API_BASE } from '@/lib/apiBase';
 
 // ============== 认证辅助函数 ==============
 
@@ -45,6 +45,7 @@ export interface Project {
   status: string;
   created_at: string;
   volumes: Volume[];
+  cover?: string;  // 封面引用（/projects/{id}/cover 或外部 URL）
 }
 
 export interface Volume {

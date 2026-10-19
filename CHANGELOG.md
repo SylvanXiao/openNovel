@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 安全（Security）
+- **密钥清理**：`config/agent-config.json`（含真实 API Key）与一次性脚本 `scripts/clean_keys.py` / `scripts/clean_history.py` 曾进入 Git 历史。现已用 `git filter-repo` 从全部 252 个提交中彻底移除 `config/agent-config.json`（含 4 把明文密钥已替换为 `sk-REDACTED`），并新增脱敏的 `config/agent-config.example.json`。
+- **⚠️ 待办：请吊销并轮换以下 3 把曾出现在远端（私有仓库）历史中的密钥**——历史重写不会清除 GitHub 上已存在的旧对象：
+  - `sk-7240cf35…`
+  - `sk-cdda8a48…`
+  - `sk-166b9778…`
+  - 第 4 把 `sk-GkaM2aw0…` 仅存在于本地历史，未推送，同样建议轮换。
+
 ### 修复（Bug Fixes）
 - 修复定时任务 `execute_action` 中 `outputs` 变量在未定义分支（发布检查 / 生成灵感）触发 `UnboundLocalError`，导致定时任务调度线程崩溃的问题。
 - 修复模型配置加载：当 `api_key` / `proxy` 为 JSON `null` 时，`ModelManager` / `ModelRouter` 全程加载失败，导致所有 AI 功能无可用模型。

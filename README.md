@@ -64,10 +64,11 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 pip install -r requirements.txt
 
 # 2. 配置模型通道（二选一）
-#   方式 A（推荐）：编辑 config/agent-config.json 的 model_credentials，
-#   填入任一 OpenAI 兼容通道（DeepSeek / GPT / tokenhub 等），
-#   API Key 支持环境变量占位（如 "${TOKENHUB_API_KEY}"），服务启动时自动读取；
-#   也可用模型管理页（前端 /abilities）在线新增/切换。
+#   方式 A（推荐）：复制示例配置后填入密钥
+#   copy config\agent-config.example.json config\agent-config.json
+#   API Key 建议用环境变量占位（如 "${DEEPSEEK_API_KEY}"），服务启动时自动读取；
+#   也可在「模型设置」页（前端 /models）在线新增/切换。
+#   （首次启动若缺少 agent-config.json，后端会自动从 example 复制一份占位配置）
 #   方式 B：复制 .env.example 为 .env 并填入密钥（兼容旧方式）
 copy .env.example .env
 

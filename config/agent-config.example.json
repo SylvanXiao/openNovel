@@ -1,0 +1,151 @@
+{
+  "agent_info": {
+    "name": "OpenNovel",
+    "name_cn": "AI小说家",
+    "version": "1.2.0",
+    "platform": "OpenAI-Compatible",
+    "description": "AI驱动的小说创作助手"
+  },
+  "user_config": {
+    "exclusive_names": {
+      "protagonist": "萧远行",
+      "heroine": "苏晚晴",
+      "is_global": true
+    },
+    "creation_preferences": {
+      "min_words_per_chapter": 2000,
+      "preferred_style": "轻松幽默",
+      "avoided_elements": []
+    }
+  },
+  "model_credentials": [
+    {
+      "provider": "openai",
+      "model_name": "gpt-4o-mini",
+      "api_key": "${OPENAI_API_KEY}",
+      "base_url": "https://api.openai.com/v1",
+      "status": "active",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "openai",
+      "model_name": "gpt-4o",
+      "api_key": "${OPENAI_API_KEY}",
+      "base_url": "https://api.openai.com/v1",
+      "status": "active",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "deepseek",
+      "model_name": "deepseek-chat",
+      "api_key": "${DEEPSEEK_API_KEY}",
+      "base_url": "https://api.deepseek.com/v1",
+      "status": "active",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "deepseek",
+      "model_name": "deepseek-reasoner",
+      "api_key": "${DEEPSEEK_API_KEY}",
+      "base_url": "https://api.deepseek.com/v1",
+      "status": "active",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "anthropic",
+      "model_name": "claude-3-5-sonnet-latest",
+      "api_key": "${ANTHROPIC_API_KEY}",
+      "base_url": "https://api.anthropic.com/v1",
+      "status": "inactive",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "agnes",
+      "model_name": "agnes-3.0-flash",
+      "api_key": "${AGNES_API_KEY}",
+      "base_url": "https://apihub.agnes-ai.com/v1",
+      "status": "active",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "gemini",
+      "model_name": "gemini-2.0-flash",
+      "api_key": "${GEMINI_API_KEY}",
+      "base_url": "https://generativelanguage.googleapis.com",
+      "status": "inactive",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    },
+    {
+      "provider": "tencent",
+      "model_name": "deepseek-v4-pro-202606",
+      "api_key": "${TOKENHUB_API_KEY}",
+      "base_url": "https://tokenhub.tencentmaas.com/v1",
+      "status": "active",
+      "context_window": null,
+      "max_output_tokens": null,
+      "input_types": null,
+      "capabilities": null,
+      "proxy": null
+    }
+  ],
+  "role_model_mapping": {
+    "世建": "自动调度",
+    "情策": "自动调度",
+    "人设": "自动调度",
+    "笔墨": "自动调度",
+    "校审": "自动调度",
+    "科渊": "自动调度",
+    "史料": "自动调度"
+  },
+  "output_config": {
+    "formats": [
+      "md",
+      "txt",
+      "epub",
+      "pdf"
+    ],
+    "include_metadata": true,
+    "include_signature": true,
+    "auto_archive": true
+  },
+  "paths": {
+    "projects_root": "./projects",
+    "output_subdirs": {
+      "config": "项目配置",
+      "materials": "创作资料",
+      "outline": "大纲",
+      "chapters": "章节",
+      "tracking": "追踪表",
+      "output": "成书",
+      "archive": "存档"
+    }
+  }
+}

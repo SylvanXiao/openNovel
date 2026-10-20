@@ -19,6 +19,10 @@
 - 修复前端 `Cred` / `WorkspaceChapter` / `Project.cover` 等类型缺失导致的 16 处 TypeScript 类型错误（CI 前端 Type Check 红）。
 
 ### 改进（Improvements）
+- **密钥存储改为系统密钥环（推荐方式）**：新增 `src/core/secret_store.py`，API Key 默认写入 Windows 凭据管理器 / macOS Keychain / Linux SecretService，配置文件与 `.env` 中只保留 `@keyring:xxx` 引用，避免密钥随网盘同步 / 备份 / 误提交外泄。
+  - 新增 `scripts/migrate_keys_to_keyring.py`：扫描明文 → 备份到项目外 `~/.opennovel/backups/` → 写入密钥环 → 改写配置为引用。支持 `--dry-run` / `--yes` / `--revert` / `--set REF=VALUE`。
+  - `config/agent-config.json` 与 `.env` 中的明文保存路径（`POST /config/models`、CLI）会在落盘前自动转入密钥环。
+  - 兼容与降级：`@keyring:` → `${ENV}` → 明文 三级解析；`${ENV}` 为空时自动回退同名密钥环；密钥环不可用不影响启动；`OPENNOVEL_KEYRING=0` 可关闭。
 - 移除前端各组件中对后端地址 `http://localhost:8003` 的硬编码，统一收敛到 `src/lib/apiBase.ts` 的 `API_BASE`（默认同源 `/api` 代理）。
 - 修正 `next.config.mjs` 的 rewrite：后端路由挂载在根路径（无 `/api` 前缀），代理时正确去掉前缀，使同一份前端构建在本地 / Docker / 远程服务器下均可工作。
 - 后端 CORS 来源支持 `OPENNOVEL_CORS_ORIGINS` 环境变量，便于部署到非 localhost 域名。

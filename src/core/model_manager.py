@@ -13,6 +13,7 @@ import aiohttp
 from typing import Dict, List, Optional, Any
 from functools import lru_cache
 from .model_router import ModelRouter, TaskComplexity, ModelCallResult
+from .secret_store import resolve_secret
 
 
 # Session 池 - 复用 HTTP sessions 避免内存泄漏
@@ -83,10 +84,11 @@ class ModelManager:
                 # 注意：JSON 中 api_key / proxy 可能为 null（见 config/agent-config.json），
                 # 直接 .startswith 会抛 AttributeError 并导致整份配置加载失败（无任何可用凭证）
                 api_key = (c.get("api_key") or "").strip()
-                # 替换环境变量占位符
-                if api_key.startswith("${") and api_key.endswith("}"):
-                    env_var = api_key[2:-1]
-                    api_key = os.environ.get(env_var, "") or ""
+                # 解析凭证来源（优先级）：
+                #   @keyring:xxx      -> 系统密钥环（推荐，密钥不落盘）
+                #   ${ENV_VAR}        -> 环境变量
+                #   明文              -> 兼容老配置，打告警提示迁移
+                api_key = resolve_secret(api_key)
                 if api_key:  # 只添加有效凭证
                     c["api_key"] = api_key
                     # 处理代理

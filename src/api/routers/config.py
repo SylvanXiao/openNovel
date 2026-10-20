@@ -21,6 +21,7 @@ from src.core import (
     Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
     MediaGenerator, MediaError,
 )
+from src.core.secret_store import protect_credentials
 from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
@@ -160,7 +161,10 @@ async def update_model_config(request: ModelConfigUpdate, user: dict = Depends(r
             config = json.load(f)
         
         if request.credentials:
-            config["model_credentials"] = [c.model_dump() for c in request.credentials]
+            # 明文 Key 先写入系统密钥环，配置文件只保留 @keyring: 引用
+            config["model_credentials"] = protect_credentials(
+                [c.model_dump() for c in request.credentials]
+            )
         
         if request.role_mapping:
             config["role_model_mapping"] = request.role_mapping

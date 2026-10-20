@@ -21,6 +21,10 @@ python-dotenv>=1.0.0
 bcrypt>=4.0.0
 slowapi>=0.1.9
 
+# 密钥存储：优先写入操作系统密钥环（Win 凭据管理器 / macOS Keychain / Linux SecretService）
+# 不可用时自动降级到环境变量或明文，缺失不会阻断启动
+keyring>=24.0.0
+
 # 封面生成（本地 Pillow 兜底封面，缺失会导致 /cover/generate 静默失败）
 Pillow>=10.0.0
 

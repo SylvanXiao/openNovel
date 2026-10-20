@@ -26,6 +26,7 @@ except ImportError:
     pass
 
 from src.core import ProjectManager, ModelManager, WorkflowEngine, Phase, ProjectStatus, MemoryManager
+from src.core.secret_store import protect_credentials
 from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent
@@ -897,8 +898,10 @@ class OpenNovelCLI:
             with open(config_path, "r", encoding="utf-8") as f:
                 config = json.load(f)
             
-            # 更新模型凭证
-            config["model_credentials"] = list(self.model_manager.credentials.values())
+            # 更新模型凭证（明文 Key 写入密钥环，配置只留引用）
+            config["model_credentials"] = protect_credentials(
+                list(self.model_manager.credentials.values())
+            )
             
             # 更新角色映射
             config["role_model_mapping"] = self.model_manager.role_model_map

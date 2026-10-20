@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 import json
 import random
+from .secret_store import resolve_secret
 
 logger = logging.getLogger("model_router")
 
@@ -177,11 +178,9 @@ class ModelRouter:
                 model_name = cred["model_name"]
                 # api_key 在 JSON 中可能为 null，统一归一化为字符串
                 api_key = (cred.get("api_key") or "").strip()
-                
-                # 支持环境变量
-                if api_key.startswith("${") and api_key.endswith("}"):
-                    env_var = api_key[2:-1]
-                    api_key = os.environ.get(env_var, "")
+
+                # 解析凭证来源：@keyring:xxx（系统密钥环）/ ${ENV}（环境变量）/ 明文（兼容）
+                api_key = resolve_secret(api_key, warn_plaintext=False)
                 if not api_key:  # 跳过无效凭证
                     continue
 

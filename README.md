@@ -63,14 +63,18 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 # 1. 安装后端依赖
 pip install -r requirements.txt
 
-# 2. 配置模型通道（二选一）
-#   方式 A（推荐）：复制示例配置后填入密钥
-#   copy config\agent-config.example.json config\agent-config.json
-#   API Key 建议用环境变量占位（如 "${DEEPSEEK_API_KEY}"），服务启动时自动读取；
-#   也可在「模型设置」页（前端 /models）在线新增/切换。
-#   （首次启动若缺少 agent-config.json，后端会自动从 example 复制一份占位配置）
-#   方式 B：复制 .env.example 为 .env 并填入密钥（兼容旧方式）
+# 2. 配置模型通道
+#   方式 A（推荐）：把密钥交给操作系统密钥环，配置文件只留引用
+#   先复制示例配置：copy config\agent-config.example.json config\agent-config.json
+#   再执行迁移脚本，按提示把明文 Key 写进密钥环：
+python scripts/migrate_keys_to_keyring.py            # 交互式
+python scripts/migrate_keys_to_keyring.py --yes      # 或直接执行
+#   之后 config/agent-config.json 里形如 "@keyring:deepseek"，
+#   可安全备份/同步；同用户下进程自动解密，后台服务与定时任务无需交互。
+#   方式 B：环境变量占位 "${DEEPSEEK_API_KEY}" + .env（兼容旧方式，密钥仍会落盘）
 copy .env.example .env
+#   也可在「模型设置」页（前端 /models）在线新增/切换，保存时会自动写入密钥环。
+#   （首次启动若缺少 agent-config.json，后端会自动从 example 复制一份占位配置）
 
 # 3. 启动后端 (端口8003)
 python -m uvicorn src.api.main:app --reload --host 127.0.0.1 --port 8003
@@ -415,7 +419,15 @@ docker compose down               # 停止并移除容器（数据卷保留）
 
 ## 安全说明
 
-- 模型 API Key 仅存于 `config/agent-config.json`（已加入 `.gitignore`，不入库）与本地 `.env`（不入库）；请勿把真实密钥提交到仓库
+- **推荐把 API Key 存进操作系统密钥环**（Windows 凭据管理器 / macOS Keychain / Linux SecretService），配置文件里只保留 `@keyring:xxx` 引用：
+
+  ```bash
+  python scripts/migrate_keys_to_keyring.py --yes   # 迁移已有明文
+  python scripts/migrate_keys_to_keyring.py --set deepseek=sk-new...  # 轮换后更新
+  ```
+
+  这样即使项目目录位于网盘同步目录下、或配置文件被打包备份，也不含真实密钥。密钥环不可用时自动降级到环境变量/明文，不会阻断启动。
+- `config/agent-config.json` 与 `.env` 均已加入 `.gitignore`，不入库；请勿把真实密钥提交到仓库
 - 曾误入库的 `config/agent-config.json` 已从 git 历史移除（filter-repo 重写 + force push）；如你 Fork/克隆过旧历史，建议轮换对应模型 Key
 - 演示账号：`demo / demo123456`（本地开发用）
 

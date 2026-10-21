@@ -76,8 +76,18 @@ export default function ModelsPage() {
   const [sel, setSel] = useState<string | null>(null);
   const [selBase, setSelBase] = useState('');
   const [selKey, setSelKey] = useState('');
+  const [savedKeyMask, setSavedKeyMask] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [isEditingKey, setIsEditingKey] = useState(false);
   const [selModels, setSelModels] = useState<RowModel[]>([]);
   const [addModel, setAddModel] = useState('');
+  // 获取可用模型列表
+  const [fetching, setFetching] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [showFetched, setShowFetched] = useState(false);
+  const [selectedFetched, setSelectedFetched] = useState<Set<string>>(new Set());
+  const [searchQuery, setSearchQuery] = useState('');
+  const [textOnlyFilter, setTextOnlyFilter] = useState(true);
   // 添加供应商面板
   const [addOpen, setAddOpen] = useState(false);
   const [cOpen, setCOpen] = useState(false);
@@ -98,12 +108,14 @@ export default function ModelsPage() {
     setError(null);
     try {
       const r = await api.getModelConfig();
-      if (!r.success) { setError(r.error || '加载失败'); return; }
+      if (!r.success) { setError(r.error || '加载失败'); return []; }
       setCreds(r.credentials || []);
       setRoleMap(r.role_mapping || {});
       setAvail(r.available_models || []);
+      return r.credentials || [];
     } catch (e: any) {
       setError(e.message || '加载失败（请确认后端 8003 已启动并已登录）');
+      return [];
     } finally {
       setLoading(false);
     }
@@ -111,11 +123,18 @@ export default function ModelsPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const openProvider = useCallback((p: string, baseUrl: string) => {
-    const items = creds.filter((c) => c.provider === p);
+  const openProvider = useCallback((p: string, baseUrl: string, credsOverride?: Cred[]) => {
+    const source = credsOverride || creds;
+    const items = source.filter((c) => c.provider === p);
     setSel(p);
     setSelBase(baseUrl);
-    setSelKey('');
+    setIsEditingKey(false);
+    setShowKey(false);
+    // 存真实 key（不掩码）
+    const anyReal = items.find((c) => hasRealKey(c));
+    const realKey = anyReal?.api_key || '';
+    setSavedKeyMask(realKey ? maskKey(realKey) : '');
+    setSelKey(realKey);
     // 模型列表：仅显示该供应商已配置的模型（未配置的不展示）
     setSelModels(items.map((c) => ({ model: c.model_name, enabled: c.status === 'active', hasKey: hasRealKey(c), base: c.base_url || baseUrl, status: c.status, context: c.context_window, maxToken: c.max_output_tokens, inputTypes: c.input_types, caps: c.capabilities })));
     setAddOpen(false);
@@ -146,6 +165,49 @@ export default function ModelsPage() {
     if (!m) return;
     setSelModels((prev) => prev.some((x) => x.model === m) ? prev : [...prev, { model: m, enabled: true, hasKey: false, base: selBase }]);
     setAddModel('');
+  };
+
+  const fetchModels = async () => {
+    if (!sel) return;
+    // 优先用输入框里的，没有就从已保存配置里取
+    const saved = creds.find((c) => c.provider === sel);
+    const base = selBase || saved?.base_url || '';
+    const key = selKey || saved?.api_key || '';
+    if (!base || !key) {
+      setError('请先填写 Base URL 和 API Key');
+      return;
+    }
+    setFetching(true);
+    setError(null);
+    try {
+      const r = await api.fetchAvailableModels({ provider: sel, base_url: base, api_key: key });
+      if (r.success && r.models) {
+        setFetchedModels(r.models);
+        setSelectedFetched(new Set());
+        setSearchQuery('');
+        setShowFetched(true);
+      } else {
+        setError(r.message || '获取模型列表失败');
+      }
+    } catch (e: any) {
+      setError(e.message || '获取失败');
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  const addSelectedFetched = () => {
+    const toAdd = Array.from(selectedFetched);
+    if (toAdd.length === 0) return;
+    setSelModels((prev) => {
+      const existing = new Set(prev.map((x) => x.model));
+      const newOnes = toAdd.filter((m) => !existing.has(m));
+      return [...prev, ...newOnes.map((m) => ({ model: m, enabled: true, hasKey: false, base: selBase }))];
+    });
+    setShowFetched(false);
+    setFetchedModels([]);
+    setSelectedFetched(new Set());
+    setSearchQuery('');
   };
 
   const testModel = async (m: RowModel) => {
@@ -230,8 +292,8 @@ export default function ModelsPage() {
       const r = await api.updateModelConfig(next, roleMap);
       if (!r.success) { setError(r.error || '保存失败'); return; }
       setMsg('配置已保存，模型管理器已重载');
-      await load();
-      openProvider(sel, selBase);
+      const newCreds = await load();
+      openProvider(sel, selBase, newCreds);
     } catch (e: any) { setError(e.message || '保存失败'); }
   };
 
@@ -290,8 +352,18 @@ export default function ModelsPage() {
           <button onClick={() => setAddOpen(true)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}><Plus size={14} />添加供应商</button>
         </header>
 
-        {error && <p style={{ color: '#ef4444', background: 'color-mix(in srgb, #ef4444 10%, transparent)', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 14 }}>{error}</p>}
-        {msg && <p style={{ color: '#22c55e', background: 'color-mix(in srgb, #22c55e 10%, transparent)', padding: 10, borderRadius: 8, fontSize: 13, marginBottom: 14 }}>{msg}</p>}
+        {error && (
+          <div style={{ position: 'fixed', top: 20, right: 20, zIndex: 1000, background: '#fff', border: '1px solid #fecaca', borderLeft: '4px solid #ef4444', borderRadius: 8, padding: '12px 16px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', maxWidth: 360, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+            <span style={{ color: '#ef4444', fontWeight: 700, fontSize: 16, flexShrink: 0 }}>✕</span>
+            <span style={{ color: '#991b1b', fontSize: 13, lineHeight: 1.5 }}>{error}</span>
+          </div>
+        )}
+        {msg && (
+          <div style={{ position: 'fixed', top: 20, right: 20, zIndex: 1000, background: '#fff', border: '1px solid #bbf7d0', borderLeft: '4px solid #22c55e', borderRadius: 8, padding: '12px 16px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', maxWidth: 360, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+            <span style={{ color: '#22c55e', fontWeight: 700, fontSize: 16, flexShrink: 0 }}>✓</span>
+            <span style={{ color: '#166534', fontSize: 13, lineHeight: 1.5 }}>{msg}</span>
+          </div>
+        )}
         {loading && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>加载中…</p>}
 
         <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
@@ -351,7 +423,30 @@ export default function ModelsPage() {
                   </div>
                   <div>
                     <label className="block text-[12px] mb-1" style={{ color: 'var(--muted-foreground)' }}>API Key <span style={{ opacity: .7 }}>（新增/覆盖，已配置模型保留原 Key）</span></label>
-                    <input value={selKey} onChange={(e) => setSelKey(e.target.value)} type="password" placeholder="sk-… 或 ${环境变量名}" className="w-full rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
+                    <div className="relative">
+                      <input
+                        value={isEditingKey ? selKey : (showKey ? selKey : (savedKeyMask || ''))}
+                        onChange={(e) => setSelKey(e.target.value)}
+                        onFocus={() => { if (!isEditingKey && savedKeyMask) { setIsEditingKey(true); setShowKey(true); } }}
+                        type="text"
+                        title={(!isEditingKey && !showKey && selKey) ? `完整 Key: ${selKey}` : ''}
+                        placeholder="sk-… 或 ${环境变量名}"
+                        className="w-full rounded-lg px-3 py-2 pr-16 text-[13px]"
+                        style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none', fontFamily: isEditingKey || showKey ? 'monospace' : 'inherit' }}
+                      />
+                      <div style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', display: 'flex', gap: 2 }}>
+                        {savedKeyMask && !isEditingKey && (
+                          <button
+                            type="button"
+                            onClick={() => setShowKey(!showKey)}
+                            title={showKey ? '隐藏' : '查看'}
+                            style={{ border: 'none', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', padding: 3 }}
+                          >
+                            {showKey ? '🙈' : '👁'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -365,11 +460,11 @@ export default function ModelsPage() {
                         <span style={{ position: 'absolute', top: 2, left: m.enabled ? 18 : 2, width: 14, height: 14, borderRadius: 7, background: '#fff', transition: 'left .15s' }} />
                       </button>
                       <code style={{ flex: 1, color: 'var(--foreground)', fontSize: 12.5 }}>{m.model}</code>
-                      {!!m.context && <span style={{ fontSize: 10.5, color: 'var(--muted-foreground)', flexShrink: 0 }}>{m.context >= 1000 ? `${Math.round(m.context / 1000)}K` : m.context}</span>}
-                      <span style={{ fontSize: 11, color: 'var(--muted-foreground)', flexShrink: 0 }}>{(() => {
-                        const c = creds.find((x) => x.provider === sel && x.model_name === m.model);
-                        return c && hasRealKey(c) ? maskKey(c.api_key) : '未配置';
-                      })()}</span>
+                      {!!m.context && (
+                        <span style={{ fontSize: 10, color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 10%, transparent)', padding: '2px 6px', borderRadius: 4, flexShrink: 0, fontWeight: 600, letterSpacing: 0.3 }}>
+                          {m.context >= 1000 ? `${Math.round(m.context / 1000)}K` : m.context}
+                        </span>
+                      )}
                       {/* 连通性测试 */}
                       <button onClick={() => testModel(m)} disabled={testing === m.model} title="连通性测试" className="flex items-center shrink-0" style={{ border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', cursor: 'pointer', borderRadius: 5, padding: 3 }}>
                         {testing === m.model ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
@@ -388,6 +483,9 @@ export default function ModelsPage() {
                 <div className="flex items-center gap-2 mb-5">
                   <input value={addModel} onChange={(e) => setAddModel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addModelRow()} placeholder="添加模型名，如 gpt-4-turbo" className="flex-1 rounded-lg px-3 py-2 text-[13px]" style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }} />
                   <button onClick={addModelRow} className="px-3 py-2 rounded-lg text-[13px]" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>添加模型</button>
+                  <button onClick={fetchModels} disabled={fetching} className="px-3 py-2 rounded-lg text-[13px]" style={{ border: '1px solid var(--primary)', color: 'var(--primary)', background: 'transparent', cursor: fetching ? 'not-allowed' : 'pointer', opacity: fetching ? .6 : 1 }}>
+                    {fetching ? '获取中…' : '获取模型列表'}
+                  </button>
                 </div>
 
                 <div className="flex justify-end gap-2">
@@ -542,6 +640,59 @@ export default function ModelsPage() {
               <div className="flex justify-end gap-2">
                 <button onClick={() => setDelOpen(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
                 <button onClick={deleteProvider} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: '#ef4444', color: '#fff' }}>确认删除</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 获取模型列表弹窗 */}
+        {showFetched && (
+          <div onClick={() => setShowFetched(false)} className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,.45)', backdropFilter: 'blur(2px)' }}>
+            <div onClick={(e) => e.stopPropagation()} className="rounded-xl shadow-2xl border w-[520px] max-h-[70vh] flex flex-col" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <div className="p-4 border-b" style={{ borderColor: 'var(--border)' }}>
+                <h3 className="text-base font-semibold m-0" style={{ color: 'var(--foreground)' }}>可用模型（{fetchedModels.length}）</h3>
+                <p className="text-[12px] m-1 mt-1" style={{ color: 'var(--muted-foreground)' }}>勾选要添加的模型，已自动过滤嵌入/审核类</p>
+                <div className="flex gap-2 mt-2">
+                  <input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="搜索模型名…"
+                    className="flex-1 rounded-lg px-3 py-2 text-[13px]"
+                    style={{ border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', outline: 'none' }}
+                  />
+                  <label className="flex items-center gap-1.5 text-[12px] cursor-pointer whitespace-nowrap" style={{ color: 'var(--muted-foreground)' }}>
+                    <input type="checkbox" checked={textOnlyFilter} onChange={(e) => setTextOnlyFilter(e.target.checked)} />
+                    仅文本生成
+                  </label>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-2">
+                {fetchedModels
+                  .filter((m) => textOnlyFilter && /embed|guard|moderation|rerank|image|vision|vl|audio|tts|whisper/i.test(m) ? false : true)
+                  .filter((m) => m.toLowerCase().includes(searchQuery.toLowerCase()))
+                  .map((m) => (
+                  <label key={m} className="flex items-center gap-2 px-3 py-2 cursor-pointer rounded" style={{ fontSize: 13, color: 'var(--foreground)' }}>
+                    <input type="checkbox" checked={selectedFetched.has(m)} onChange={() => {
+                      const next = new Set(selectedFetched);
+                      if (next.has(m)) next.delete(m); else next.add(m);
+                      setSelectedFetched(next);
+                    }} />
+                    <code style={{ fontSize: 12.5 }}>{m}</code>
+                  </label>
+                ))}
+                {fetchedModels
+                  .filter((m) => textOnlyFilter && /embed|guard|moderation|rerank|image|vision|vl|audio|tts|whisper/i.test(m) ? false : true)
+                  .filter((m) => m.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 && (
+                  <p style={{ padding: 20, textAlign: 'center', color: 'var(--muted-foreground)', fontSize: 13 }}>
+                    {searchQuery ? '未找到匹配的模型' : '未获取到模型'}
+                  </p>
+                )}
+              </div>
+              <div className="p-3 border-t flex justify-end gap-2" style={{ borderColor: 'var(--border)' }}>
+                <button onClick={() => setShowFetched(false)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
+                <button onClick={addSelectedFetched} disabled={selectedFetched.size === 0} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-foreground)', opacity: selectedFetched.size === 0 ? .6 : 1 }}>
+                  添加选中（{selectedFetched.size}）
+                </button>
               </div>
             </div>
           </div>

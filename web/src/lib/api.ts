@@ -1225,6 +1225,13 @@ class ApiClient {
     });
   }
 
+  async fetchAvailableModels(payload: { provider: string; base_url: string; api_key: string }): Promise<{ success: boolean; models?: string[]; total?: number; message?: string }> {
+    return this.request('/config/models/available', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   async setAgentModel(agentName: string, modelName: string): Promise<{ success: boolean; agent?: string; model?: string; error?: string }> {
     return this.request(`/config/agents/${encodeURIComponent(agentName)}/model?model_name=${encodeURIComponent(modelName)}`, { method: 'POST' });
   }

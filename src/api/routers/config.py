@@ -21,7 +21,7 @@ from src.core import (
     Phase, PhaseResult, CreationMode, ProjectStatus, MemoryManager,
     MediaGenerator, MediaError,
 )
-from src.core.secret_store import protect_credentials
+from src.core.secret_store import protect_credentials, resolve_secret
 from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
@@ -77,6 +77,13 @@ class ModelTestRequest(BaseModel):
     base_url: str
     api_key: str = ""
 
+class FetchModelsRequest(BaseModel):
+    """获取供应商可用模型列表请求"""
+    provider: str
+    base_url: str
+    api_key: str = ""
+    model_name: str = ""
+
 def _build_test_request(provider: str, base_url: str, model_name: str, api_key: str):
     """按供应商协议构建最小连通性测试请求 (url, headers, body)"""
     if provider == "anthropic":
@@ -118,9 +125,16 @@ async def get_model_config(user: dict = Depends(require_auth)):
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             config = json.load(f)
         
+        # 解析 api_key：把 @keyring:xxx 引用解析成真实 key（本地应用，用户自己用）
+        creds = config.get("model_credentials", [])
+        for c in creds:
+            raw = c.get("api_key") or ""
+            if raw:
+                c["api_key"] = resolve_secret(raw, warn_plaintext=False)
+        
         return {
             "success": True,
-            "credentials": config.get("model_credentials", []),
+            "credentials": creds,
             "role_mapping": config.get("role_model_mapping", {}),
             "available_models": list(model_manager.credentials.keys())
         }
@@ -202,6 +216,58 @@ async def test_model_config(request: ModelTestRequest, user: dict = Depends(requ
         return {"success": False, "message": "连接超时（15 秒）"}
     except Exception as e:
         return {"success": False, "message": f"连接失败: {str(e)[:200]}"}
+
+
+@router.post("/config/models/available")
+async def fetch_available_models(request: FetchModelsRequest, user: dict = Depends(require_auth)):
+    """动态拉取供应商可用模型列表（OpenAI 兼容 /v1/models）"""
+    import aiohttp
+    try:
+        key = request.api_key
+        if key.startswith("${") and key.endswith("}"):
+            key = os.environ.get(key[2:-1], "")
+        if not key:
+            return {"success": False, "message": "未配置 API Key"}
+
+        base = request.base_url.rstrip("/")
+        # Gemini 用自己的 models 接口
+        if request.provider == "gemini":
+            url = f"https://generativelanguage.googleapis.com/v1beta/models?key={key}"
+            headers = {}
+        elif request.provider == "anthropic":
+            # Anthropic 用 x-api-key 认证，不是 Bearer
+            url = f"{base}/models"
+            headers = {
+                "x-api-key": key,
+                "anthropic-version": "2023-06-01",
+            }
+        else:
+            url = f"{base}/models"
+            headers = {"Authorization": f"Bearer {key}"}
+
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+            async with session.get(url, headers=headers) as resp:
+                text = await resp.text()
+                if resp.status not in (200, 201):
+                    return {"success": False, "message": f"获取失败 HTTP {resp.status}: {text[:200]}"}
+                import json as _json
+                data = _json.loads(text)
+                # OpenAI / Anthropic 格式：data.data[].id
+                # Gemini 格式：data.models[].name
+                models = []
+                if "data" in data and isinstance(data["data"], list):
+                    models = [m.get("id", "") for m in data["data"] if m.get("id")]
+                elif "models" in data and isinstance(data["models"], list):
+                    models = [m.get("name", "").split("/")[-1] for m in data["models"] if m.get("name")]
+                # 过滤掉嵌入/审核/视觉类模型（只保留文本生成）
+                exclude_keywords = ["embed", "guard", "retriev", "moderation", "safety"]
+                filtered = [m for m in models if not any(k in m.lower() for k in exclude_keywords)]
+                return {"success": True, "models": filtered, "total": len(filtered)}
+    except asyncio.TimeoutError:
+        return {"success": False, "message": "获取超时（15 秒）"}
+    except Exception as e:
+        return {"success": False, "message": f"获取失败: {str(e)[:200]}"}
 
 @router.get("/config/agents")
 async def get_agent_config(user: dict = Depends(require_auth)):

@@ -975,6 +975,9 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   {editorDirty ? "未保存" : "已保存"}
                 </span>
                 <span>输入停顿 2s 自动保存{lastSavedAt ? ` · 最近保存 ${fmtClock(lastSavedAt)}` : ""}</span>
+                <span className="px-1.5 py-0.5 rounded text-[11px] font-medium" style={{ backgroundColor: "color-mix(in srgb, var(--primary) 10%, transparent)", color: "var(--primary)" }}>
+                  {(chapterContent || "").replace(/\s/g, "").length.toLocaleString()} 字
+                </span>
                 <span className="ml-auto">本章修改可被章节对话引用</span>
               </div>
             </div>

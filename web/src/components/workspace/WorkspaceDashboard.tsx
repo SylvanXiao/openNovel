@@ -278,7 +278,19 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                 </div>
               </>
             ) : (
-              <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>还没有章节，去「小说内容」发起第一个任务开始创作。</p>
+              <div className="text-center py-6">
+                <p className="text-sm mb-4" style={{ color: "var(--muted-foreground)" }}>还没有章节，从这里开始你的创作之旅</p>
+                <button
+                  onClick={() => onStartPhase?.("章节")}
+                  className="px-6 py-3 text-base rounded-lg text-white hover:opacity-90 inline-flex items-center gap-2 font-medium"
+                  style={{ backgroundColor: "var(--primary)", boxShadow: "0 4px 14px color-mix(in srgb, var(--primary) 30%, transparent)" }}
+                >
+                  <Sparkles size={18} /> 一键生成第一章
+                </button>
+                <p className="mt-3 text-xs" style={{ color: "var(--muted-foreground)" }}>
+                  AI 团队协同：世界观 → 角色 → 大纲 → 3000 字初稿
+                </p>
+              </div>
             )}
           </div>
         </div>

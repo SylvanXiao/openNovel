@@ -24,6 +24,7 @@ export type ModelProvider =
   | 'google' 
   | 'mistral' 
   | 'cohere'
+  | 'nvidia'
   // 本地
   | 'local';
 

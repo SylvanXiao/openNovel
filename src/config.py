@@ -50,7 +50,7 @@ PHASE_ORDER = {
 
 # 模型配置
 CONFIG_PATH = PROJECT_ROOT / "config" / "agent-config.json"
-MODEL_PROVIDERS = ["openai", "deepseek", "anthropic", "google"]
+MODEL_PROVIDERS = ["openai", "deepseek", "anthropic", "google", "nvidia"]
 DEFAULT_MODEL = "gpt-4o"
 
 # 文件配置

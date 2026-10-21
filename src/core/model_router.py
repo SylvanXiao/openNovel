@@ -233,8 +233,18 @@ class ModelRouter:
         # Agnes 系列（apihub.agnes-ai.com）：长文本创作 + 图像/视频多模态
         if "agnes" in name_lower:
             caps.extend(["creative", "writing", "editing", "quality", "vision"])
+        # NVIDIA NIM（build.nvidia.com / integrate.api.nvidia.com）：免费额度模型
+        if name_lower.startswith("nvidia/") or "nemotron" in name_lower:
+            caps.extend(["creative", "writing"])
+            if "vl" in name_lower:
+                caps.append("vision")
+            if "super" in name_lower or "ultra" in name_lower:
+                caps.extend(["reasoning", "quality", "editing"])
+        if "llama" in name_lower:
+            caps.extend(["creative", "writing"])
         
-        return caps
+        # 去重（多规则可能命中同一能力）且保持顺序
+        return list(dict.fromkeys(caps))
     
     def _infer_complexity(self, model_name: str) -> TaskComplexity:
         """推断模型适合的复杂度"""
@@ -243,6 +253,13 @@ class ModelRouter:
         # Agnes 系列虽名为 flash，但为强通用模型，按复杂任务处理
         if "agnes" in name_lower:
             return TaskComplexity.COMPLEX
+        # NVIDIA NIM：nemotron-super/ultra 为大模型，lightning/flash 走简单档
+        if "nemotron" in name_lower or name_lower.startswith("nvidia/"):
+            if "ultra" in name_lower or "super" in name_lower:
+                return TaskComplexity.COMPLEX
+            if "lightning" in name_lower or "nano" in name_lower or "flash" in name_lower:
+                return TaskComplexity.SIMPLE
+            return TaskComplexity.MEDIUM
         if "max" in name_lower or "235b" in name_lower or "opus" in name_lower:
             return TaskComplexity.COMPLEX
         elif "sonnet" in name_lower:
@@ -260,6 +277,9 @@ class ModelRouter:
         
         if "agnes" in name_lower:
             return 5
+        # NVIDIA NIM 免费额度 → 成本等级按最低档，路由时优先被选中
+        if name_lower.startswith("nvidia/") or "nemotron" in name_lower:
+            return 1
         if "max" in name_lower or "235b" in name_lower or "opus" in name_lower:
             return 8
         elif "r1" in name_lower:
@@ -280,6 +300,9 @@ class ModelRouter:
         if "agnes" in name_lower:
             # Agnes 3.0 系列 512K 上下文
             return 512000
+        if "nemotron" in name_lower or name_lower.startswith("nvidia/"):
+            # NIM 托管模型普遍 128K（lightning 30b 为 1M，保守取 128K）
+            return 128000
         if "claude" in name_lower:
             # Claude 3.5 Sonnet / 3 Sonnet 均为 200K
             return 200000

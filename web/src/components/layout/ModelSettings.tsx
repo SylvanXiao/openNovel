@@ -324,6 +324,21 @@ const PROVIDERS: {
     ],
     defaultBaseUrl: 'https://api.mistral.ai/v1',
   },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    fallbackIcon: '🟩',
+    region: 'global',
+    models: [
+      { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', name: 'Nemotron 3.5 Super VL 120B (推荐·视觉)' },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra 550B' },
+      { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'Nemotron 3.5 Lightning 30B' },
+      { id: 'deepseek-ai/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+      { id: 'meta/llama-3.3-70b-instruct', name: 'Llama 3.3 70B' },
+      { id: 'qwen/qwen3-next-80b-a3b-thinking', name: 'Qwen3-Next 80B Thinking' },
+    ],
+    defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+  },
   // ===== 本地模型 =====
   {
     id: 'local',

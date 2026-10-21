@@ -15,6 +15,7 @@ const VENDOR_PRESETS: VendorPreset[] = [
   { provider: 'mistral', label: 'Mistral', badge: 'MS', color: '#D97706', desc: 'mistral-large-latest / mistral-medium', region: 'intl', baseUrl: 'https://api.mistral.ai/v1' },
   { provider: 'xai', label: 'xAI', badge: 'GR', color: '#1F2937', desc: 'grok-2-latest / grok-2-mini', region: 'intl', baseUrl: 'https://api.x.ai/v1' },
   { provider: 'perplexity', label: 'Perplexity', badge: 'PX', color: '#0E7490', desc: 'sonar-pro / sonar', region: 'intl', baseUrl: 'https://api.perplexity.ai' },
+  { provider: 'nvidia', label: 'NVIDIA NIM', badge: 'NV', color: '#76B900', desc: 'nemotron / llama / qwen（免费额度）', region: 'intl', baseUrl: 'https://integrate.api.nvidia.com/v1' },
   // 国内
   { provider: 'deepseek', label: 'DeepSeek', badge: 'DS', color: '#2E6B63', desc: 'deepseek-chat / deepseek-reasoner', region: 'cn', baseUrl: 'https://api.deepseek.com/v1', isDefault: true },
   { provider: 'tencent', label: '腾讯云', badge: 'TC', color: '#1B6B8A', desc: 'deepseek-v4-pro / hunyuan-lite（TokenHub）', region: 'cn', baseUrl: 'https://tokenhub.tencentmaas.com/v1' },

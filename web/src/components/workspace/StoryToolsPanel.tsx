@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'title' | 'sensitiveManage';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -21,7 +21,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'platform', label: '平台' },
   { key: 'preview', label: '预告' },
   { key: 'dialogue', label: '对话' },
-  { key: 'title', label: '书名' },
+  { key: 'titleAnalysis', label: '书名分析' },
   { key: 'sensitiveManage', label: '词库' },
 ];
 
@@ -246,24 +246,57 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
         </div>
       )}
 
-      {/* 书名 A/B 方案 */}
-      {activeTab === 'title' && (
+      {/* F01 - 竞品书名分析 */}
+      {activeTab === 'titleAnalysis' && (
         <div>
-          <button onClick={() => run(`/title-suggest`, { genre: '', keywords: '' })} disabled={loading}
+          <div className="mb-3 space-y-2">
+            <div>
+              <label className="text-xs text-gray-500">题材</label>
+              <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+                <option value="末世">末世</option>
+                <option value="系统">系统</option>
+                <option value="重生">重生</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500">平台</label>
+              <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+                <option value="qidian">起点中文网</option>
+                <option value="fanqie">番茄小说</option>
+                <option value="jjwxc">晋江文学城</option>
+              </select>
+            </div>
+          </div>
+          <button onClick={() => run(`/title-analysis`, { genre: '末世', platform: 'qidian' })} disabled={loading}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
-            {loading ? '生成中...' : '生成书名方案'}
+            {loading ? '分析中...' : '开始分析'}
           </button>
-          {result && result.titles && (
-            <div className="mt-3 text-xs space-y-2">
-              {result.titles.map((t: any, i: number) => (
-                <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
-                  <p className="font-medium text-sm">{t.name}</p>
-                  <p className="text-gray-600 dark:text-gray-400 mt-1">
-                    <span className="px-1.5 bg-blue-100 text-blue-700 rounded text-[10px]">{t.type}</span>
-                    {' '}{t.desc}
-                  </p>
+          {result && (
+            <div className="mt-3 text-xs space-y-3">
+              <div>
+                <p className="font-medium mb-1">爆款书名公式：</p>
+                <div className="space-y-1">
+                  {result.formulas && result.formulas.map((f: string, i: number) => (
+                    <p key={i} className="px-2 py-1 bg-blue-50 dark:bg-blue-900/20 rounded text-blue-700 dark:text-blue-300">{f}</p>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <div>
+                <p className="font-medium mb-1">推荐书名：</p>
+                <div className="space-y-2">
+                  {result.titles && result.titles.map((t: any, i: number) => (
+                    <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                      <div className="flex justify-between items-center">
+                        <p className="font-medium">{t.name}</p>
+                        <span className="px-1.5 bg-yellow-100 text-yellow-700 rounded text-[10px]">⭐{t.score}分</span>
+                      </div>
+                      <p className="text-gray-600 dark:text-gray-400 mt-1">
+                        <span className="px-1.5 bg-blue-100 text-blue-700 rounded text-[10px]">{t.type}</span>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>

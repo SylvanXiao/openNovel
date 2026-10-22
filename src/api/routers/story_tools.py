@@ -298,3 +298,32 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
         if l < 2:
             issues.append({'type': '对话过短', 'line': i+1, 'desc': f'第{i+1}句对话只有{l}字，可能是标点错误'})
     return {'total': len(dialogues), 'avg_len': int(avg_len), 'issues': issues}
+
+# F01 - 竞品书名分析 API
+class TitleAnalysisReq(BaseModel):
+    genre: str = '末世'
+    platform: str = 'qidian'
+
+@router.post('/title-analysis')
+async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_auth)):
+    genre = req.genre
+    # 模拟数据：爆款书名公式
+    formulas = {
+        "末世": ["[身份]+[金手指]+[反差]", "[重生]+[时间]+[逆袭]", "[系统]+[任务]+[爽点]"],
+        "系统": ["[开局]+[奖励]+[升级]", "[诸天]+[穿梭]+[收集]", "[反派]+[洗白]+[逆袭]"],
+        "重生": ["[年代]+[回忆]+[改变]", "[学霸]+[竞赛]+[打脸]", "[都市]+[商战]+[逆袭]"],
+    }
+    # 模拟数据：推荐书名
+    titles = [
+        {"name": f"{genre}之开局觉醒超级系统", "score": 9, "type": "系统流"},
+        {"name": f"重生之我在{genre}当大佬", "score": 8, "type": "重生流"},
+        {"name": f"{genre}：从废物到最强", "score": 8, "type": "逆袭流"},
+        {"name": f"我在{genre}捡属性", "score": 7, "type": "轻松流"},
+        {"name": f"{genre}：我有一个模拟器", "score": 7, "type": "模拟器流"},
+    ]
+    return {
+        'genre': genre,
+        'platform': req.platform,
+        'formulas': formulas.get(genre, formulas['末世']),
+        'titles': titles,
+    }

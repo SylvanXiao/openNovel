@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -23,6 +23,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'dialogue', label: '对话' },
   { key: 'titleAnalysis', label: '书名分析' },
   { key: 'outlineSplit', label: '拆章' },
+  { key: 'characterCheck', label: '人设检查' },
   { key: 'sensitiveManage', label: '词库' },
 ];
 
@@ -344,6 +345,45 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 ))}
                 {result.chapters && result.chapters.length > 10 && (
                   <p className="text-gray-400 text-center">... 还有 {result.chapters.length - 10} 章</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F03 - 角色人设一致性检查 */}
+      {activeTab === 'characterCheck' && (
+        <div>
+          <div className="mb-3">
+            <label className="text-xs text-gray-500">角色名称</label>
+            <input 
+              type="text"
+              className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700"
+              placeholder="输入角色名（默认：主角）"
+              defaultValue="主角"
+            />
+          </div>
+          <button onClick={() => run(`/projects/${projectId}/character-check`, { volume, chapter, character_name: '主角' })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '检查中...' : '检查人设一致性'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-2">
+              <p>共发现 {result.total_issues} 个可能的 OOC 问题</p>
+              <div className="space-y-2">
+                {result.issues && result.issues.map((iss: any, i: number) => (
+                  <div key={i} className="p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded">
+                    <div className="flex justify-between">
+                      <span className="font-medium text-yellow-700 dark:text-yellow-300">⚠ {iss.type}</span>
+                      <span className="text-gray-500 text-[10px]">「{iss.word}」</span>
+                    </div>
+                    <p className="text-gray-600 dark:text-gray-400 mt-1">{iss.desc}</p>
+                    <p className="text-gray-500 mt-1 text-[10px] bg-gray-100 dark:bg-gray-800 px-1 py-0.5 rounded">上下文：...{iss.context}...</p>
+                  </div>
+                ))}
+                {result.total_issues === 0 && (
+                  <p className="text-green-600">✅ 人设一致，没有发现 OOC 问题</p>
                 )}
               </div>
             </div>

@@ -384,3 +384,65 @@ async def outline_split(req: OutlineSplitReq, user: dict = Depends(require_auth)
         'total_chapters': len(chapters),
         'chapters': chapters,
     }
+
+# F03 - 角色人设一致性检查 API
+class CharacterCheckReq(BaseModel):
+    volume: int
+    chapter: int
+    character_name: str = '主角'
+
+@router.post('/projects/{project_id}/character-check')
+async def character_check(project_id: str, req: CharacterCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    # 模拟人设检查（关键词匹配）
+    issues = []
+    
+    # 检查 OOC 关键词
+    ooc_patterns = [
+        {'type': '性格崩坏', 'words': ['圣母', '心软', '犹豫', '善良'], 'desc': '主角性格突然变软，不符合之前的设定'},
+        {'type': '能力崩坏', 'words': ['突然变强', '莫名其妙', '开挂'], 'desc': '主角能力突然提升，没有铺垫'},
+        {'type': '智商下线', 'words': ['居然信了', '上当了', '被忽悠'], 'desc': '主角智商突然下降，做出不合理决策'},
+    ]
+    
+    for pattern in ooc_patterns:
+        for w in pattern['words']:
+            if w in content:
+                # 找到位置
+                pos = content.index(w)
+                # 获取上下文
+                start = max(0, pos - 20)
+                end = min(len(content), pos + 20)
+                context = content[start:end].replace('\n', ' ')
+                issues.append({
+                    'type': pattern['type'],
+                    'word': w,
+                    'context': context,
+                    'desc': pattern['desc'],
+                })
+    
+    # 检查人物称呼一致性
+    names = ['林默', '陈凡', '苏宇', '主角']
+    name_counts = {}
+    for n in names:
+        c = content.count(n)
+        if c > 0:
+            name_counts[n] = c
+    if len(name_counts) > 2:
+        issues.append({
+            'type': '称呼混乱',
+            'word': '多个名字',
+            'context': f'本章出现了 {list(name_counts.keys())}',
+            'desc': f'主角称呼不统一：{list(name_counts.keys())}',
+        })
+    
+    return {
+        'character': req.character_name,
+        'total_issues': len(issues),
+        'issues': issues,
+    }

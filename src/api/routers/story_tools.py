@@ -107,3 +107,5 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
     ]
     analysis = "已读取最近 3 章剧情，建议根据当前卷节奏选择：最近 3 章平淡就选 B 或 C；刚打完大 BOSS 就选 A 缓一缓。"
     return {"options": options, "analysis": analysis}
+
+# 完整敏感词库

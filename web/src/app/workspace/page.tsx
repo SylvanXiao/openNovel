@@ -17,6 +17,7 @@ import {
 import { useAppStore, WORKFLOW_PHASES, PHASE_ORDER, WorkflowPhase } from '@/store';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { ChapterCatalog } from '@/components/workspace/ChapterCatalog';
+import { StoryToolsPanel } from '@/components/workspace/StoryToolsPanel';
 import { ChapterReadingModal } from '@/components/ChapterReading/ChapterReadingModal';
 import { motion } from 'framer-motion';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
@@ -3860,6 +3861,17 @@ export default function WorkspacePage() {
               }))}
               teamMessages={[]}
             />
+            )}
+
+            {/* 网文工具面板：仅小说内容 Tab 显示 */}
+            {activeWorkTab === 'content' && (
+              <div className="w-72 border-l shrink-0 overflow-y-auto p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+                <StoryToolsPanel
+                  projectId={currentProject.project_id}
+                  volume={editingChapter?.volume || 1}
+                  chapter={editingChapter?.chapter || 1}
+                />
+              </div>
             )}
           </div>
         ) : (

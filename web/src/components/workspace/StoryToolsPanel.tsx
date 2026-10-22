@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'title' | 'sensitiveManage';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -21,6 +21,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'platform', label: '平台' },
   { key: 'preview', label: '预告' },
   { key: 'dialogue', label: '对话' },
+  { key: 'title', label: '书名' },
+  { key: 'sensitiveManage', label: '词库' },
 ];
 
 export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelProps) {
@@ -218,10 +220,76 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
         </div>
       )}
 
-      {/* 伏笔追踪（占位） */}
+      {/* 伏笔追踪 */}
       {activeTab === 'foreshadow' && (
-        <div className="text-xs text-gray-500">
-          伏笔追踪功能开发中...
+        <div>
+          <button onClick={() => run(`/projects/${projectId}/foreshadows`)} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '加载中...' : '查看伏笔列表'}
+          </button>
+          {result && result.foreshadows && (
+            <div className="mt-3 text-xs space-y-2">
+              {result.foreshadows.map((fs: any, i: number) => (
+                <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                  <div className="flex justify-between">
+                    <span className="font-medium">{fs.title}</span>
+                    <span className={`px-1.5 rounded text-xs ${fs.status === 'open' ? 'bg-yellow-100 text-yellow-700' : fs.status === 'resolved' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                      {fs.status === 'open' ? '待解决' : fs.status === 'resolved' ? '已解决' : '已放弃'}
+                    </span>
+                  </div>
+                  <p className="text-gray-600 dark:text-gray-400 mt-1">{fs.description}</p>
+                  <p className="text-gray-400 mt-1 text-[10px]">第{fs.chapter}章埋下</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 书名 A/B 方案 */}
+      {activeTab === 'title' && (
+        <div>
+          <button onClick={() => run(`/title-suggest`, { genre: '', keywords: '' })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '生成中...' : '生成书名方案'}
+          </button>
+          {result && result.titles && (
+            <div className="mt-3 text-xs space-y-2">
+              {result.titles.map((t: any, i: number) => (
+                <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                  <p className="font-medium text-sm">{t.name}</p>
+                  <p className="text-gray-600 dark:text-gray-400 mt-1">
+                    <span className="px-1.5 bg-blue-100 text-blue-700 rounded text-[10px]">{t.type}</span>
+                    {' '}{t.desc}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 敏感词管理 */}
+      {activeTab === 'sensitiveManage' && (
+        <div>
+          <button onClick={() => run(`/sensitive-words`)} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '加载中...' : '查看敏感词库'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-2">
+              {Object.entries(result).map(([cat, words]: [string, any]) => (
+                <div key={cat} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                  <p className="font-medium mb-1">{cat} ({words.length}个)</p>
+                  <div className="flex flex-wrap gap-1">
+                    {words.map((w: string, i: number) => (
+                      <span key={i} className="px-1.5 bg-red-50 text-red-600 rounded text-[10px]">{w}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

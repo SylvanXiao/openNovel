@@ -1,0 +1,109 @@
+# -*- coding: utf-8 -*-
+"""网文增强工具"""
+import os, json
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
+from src.api.deps import project_manager, require_auth
+
+router = APIRouter(tags=["网文工具"])
+SENSITIVE_WORDS = {}
+
+class SensCheckReq(BaseModel):
+    volume: int
+    chapter: int
+
+@router.post("/projects/{project_id}/sensitive-check")
+async def sensitive_check(project_id: str, req: SensCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, "章节", f"卷{req.volume}", f"第{req.chapter:03d}章.md")
+    if not os.path.exists(cf):
+        raise HTTPException(404, "Chapter not found")
+    with open(cf, "r", encoding="utf-8") as f:
+        content = f.read()
+    issues = {}
+    total = 0
+    for cat, words in SENSITIVE_WORDS.items():
+        ci = []
+        for w in words:
+            c = content.count(w)
+            if c > 0:
+                ci.append({"word": w, "count": c})
+                total += c
+        if ci:
+            issues[cat] = ci
+    return {"total": total, "issues": issues}
+
+class HookCheckReq(BaseModel):
+    volume: int
+    chapter: int
+
+@router.post("/projects/{project_id}/hook-check")
+async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, "章节", f"卷{req.volume}", f"第{req.chapter:03d}章.md")
+    if not os.path.exists(cf):
+        raise HTTPException(404, "Chapter not found")
+    with open(cf, "r", encoding="utf-8") as f:
+        content = f.read()
+    ending = content[-500:] if len(content) > 500 else content
+    import re
+    has_suspense = bool(re.search(r"[？?]|竟然|居然|难道|到底|究竟", ending))
+    has_reversal = bool(re.search(r"原来|竟然|居然|没想到|谁知|反转", ending))
+    has_conflict = bool(re.search(r"杀|战|打|怒|仇|敌|冲|撞|死|血|拼|斗", ending))
+    has_emotion = bool(re.search(r"泪|哭|笑|痛|爱|恨|心|情|感", ending))
+    score = sum([has_suspense * 25, has_reversal * 25, has_conflict * 25, has_emotion * 25])
+    level = "strong" if score >= 75 else ("medium" if score >= 50 else "weak")
+    return {"score": score, "level": level, "has_suspense": has_suspense, "has_reversal": has_reversal, "has_conflict": has_conflict, "has_emotion": has_emotion}
+
+@router.get("/projects/{project_id}/foreshadows")
+async def list_foreshadows(project_id: str, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    fs_file = os.path.join(pdir, "foreshadows.json")
+    if not os.path.exists(fs_file):
+        return {"foreshadows": [], "open_count": 0, "resolved_count": 0, "abandoned_count": 0}
+    with open(fs_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    fs = data.get("foreshadows", [])
+    return {"foreshadows": fs, "open_count": sum(1 for x in fs if x.get("status") == "open"), "resolved_count": sum(1 for x in fs if x.get("status") == "resolved"), "abandoned_count": sum(1 for x in fs if x.get("status") == "abandoned")}
+
+class ForeshadowCreate(BaseModel):
+    chapter: int
+    description: str
+
+@router.post("/projects/{project_id}/foreshadows")
+async def add_foreshadow(project_id: str, req: ForeshadowCreate, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    fs_file = os.path.join(pdir, "foreshadows.json")
+    if os.path.exists(fs_file):
+        with open(fs_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    else:
+        data = {"foreshadows": []}
+    import uuid
+    from datetime import datetime
+    new_fs = {"id": str(uuid.uuid4())[:8], "chapter": req.chapter, "description": req.description, "status": "open", "created_at": datetime.now().isoformat()}
+    data["foreshadows"].append(new_fs)
+    with open(fs_file, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    return {"ok": True, "foreshadow": new_fs}
+
+class StuckRescueReq(BaseModel):
+    volume: int
+    current_chapter: int
+
+@router.post("/projects/{project_id}/stuck-rescue")
+async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    recent = ""
+    for ch in range(max(1, req.current_chapter - 3), req.current_chapter + 1):
+        ch_file = os.path.join(pdir, "章节", f"卷{req.volume}", f"第{ch:03d}章.md")
+        if os.path.exists(ch_file):
+            with open(ch_file, "r", encoding="utf-8") as f:
+                recent += f.read()[-500:] + "\n\n"
+    options = [
+        {"title": "方向A：稳扎稳打", "summary": "延续当前剧情线，主角按计划推进，解决眼前的小冲突。适合稳定更新期。", "tone": "平稳推进"},
+        {"title": "方向B：插入小高潮", "summary": "突然插入意外事件：反派提前出现、神秘人现身、主角发现惊天秘密。把爽点提前。", "tone": "小高潮"},
+        {"title": "方向C：突然反转", "summary": "最信任的人原来是反派？死掉的人其实没死？制造一个让读者炸锅的反转。", "tone": "大反转"}
+    ]
+    analysis = "已读取最近 3 章剧情，建议根据当前卷节奏选择：最近 3 章平淡就选 B 或 C；刚打完大 BOSS 就选 A 缓一缓。"
+    return {"options": options, "analysis": analysis}

@@ -265,6 +265,7 @@ from src.api.routers.publish import router as publish_router
 from src.api.routers.dialogs import router as dialogs_router
 from src.api.routers.schedules import router as schedules_router
 from src.api.routers.notifications import router as notifications_router
+from src.api.routers.story_tools import router as story_tools_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -282,6 +283,7 @@ app.include_router(publish_router)
 app.include_router(dialogs_router)
 app.include_router(schedules_router)
 app.include_router(notifications_router)
+app.include_router(story_tools_router)
 
 # ============== 启动配置 ==============
 

@@ -149,3 +149,73 @@ async def update_foreshadow(project_id: str, fid: str, req: ForeshadowUpdateReq,
     with open(fs_file, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     return {'ok': True}
+
+# 爽点密度分析 API
+SHUANG_WORDS = {
+    "升级": ["突破", "升级", "晋级", "进阶", "突破瓶颈", "顿悟"],
+    "打脸": ["嘲讽", "打脸", "震惊", "不敢相信", "傻眼", "目瞪口呆"],
+    "收获": ["获得", "得到", "捡到", "收获", "宝物", "秘籍"],
+    "复仇": ["报仇", "复仇", "血债血偿", "手刃", "干掉", "灭了"],
+    "认可": ["崇拜", "敬佩", "敬畏", "女神", "美女", "倒追"]
+}
+
+@router.post('/projects/{project_id}/shuang-analysis')
+async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    total_chars = len(content)
+    results = {}
+    total_hits = 0
+    for cat, words in SHUANG_WORDS.items():
+        hits = 0
+        for w in words:
+            hits += content.count(w)
+        results[cat] = hits
+        total_hits += hits
+    density = round(total_hits / max(total_chars / 1000, 1), 1)
+    if density >= 5:
+        level = '高爽点'
+    elif density >= 2:
+        level = '中等'
+    else:
+        level = '平淡'
+    return {'density': density, 'level': level, 'details': results, 'total_chars': total_chars}
+
+# 章末预告生成 API
+@router.post('/projects/{project_id}/chapter-preview')
+async def chapter_preview(project_id: str, req: SensCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    last_para = content.strip().split('
+')[-3:]
+    preview = '下一章预告：' + ' '.join(last_para) + '...（未完待续）'
+    return {'preview': preview, 'next_chapter': req.chapter + 1}
+
+# 书名 A/B 方案 API
+class TitleReq(BaseModel):
+    genre: str = ''
+    keywords: str = ''
+
+@router.post('/title-suggest')
+async def title_suggest(req: TitleReq, user: dict = Depends(require_auth)):
+    titles = [
+        {'name': '《{kw}：我在{genre}逆天改命》', 'type': '爽文型', 'desc': '突出主角逆袭'}
+        {'name': '《{kw}：从{genre}开始无敌》', 'type': '无敌流', 'desc': '突出主角实力'}
+        {'name': '《{kw}：{genre}之最强传说》', 'type': '传说型', 'desc': '突出史诗感'}
+        {'name': '《{kw}》', 'type': '简洁型', 'desc': '直接用核心关键词'}
+    ]
+    result = []
+    kw = req.keywords or '主角'
+    g = req.genre or '异界'
+    for t in titles:
+        name = t['name'].replace('{kw}', kw).replace('{genre}', g)
+        result.append({'name': name, 'type': t['type'], 'desc': t['desc']})
+    return {'titles': result}

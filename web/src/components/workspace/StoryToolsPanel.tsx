@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -22,6 +22,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'preview', label: '预告' },
   { key: 'dialogue', label: '对话' },
   { key: 'titleAnalysis', label: '书名分析' },
+  { key: 'outlineSplit', label: '拆章' },
   { key: 'sensitiveManage', label: '词库' },
 ];
 
@@ -296,6 +297,54 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F02 - 大纲自动拆章 */}
+      {activeTab === 'outlineSplit' && (
+        <div>
+          <div className="mb-3 space-y-2">
+            <div>
+              <label className="text-xs text-gray-500">卷级大纲（300字以内）</label>
+              <textarea 
+                className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700"
+                rows={3}
+                placeholder="输入你的卷级大纲..."
+              />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500">节奏模式</label>
+              <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+                <option value="three-chapter">三章一小爽</option>
+                <option value="big-chapter">十章一大爽</option>
+                <option value="slow-fast">前慢后快</option>
+              </select>
+            </div>
+          </div>
+          <button onClick={() => run(`/outline-split`, { outline: '主角穿越到异世界，从废物开始逆袭', rhythm: 'three-chapter' })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '拆章中...' : '开始拆章'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-2">
+              <p>共拆出 {result.total_chapters} 章（节奏：{result.rhythm}）</p>
+              <div className="space-y-1 max-h-60 overflow-y-auto">
+                {result.chapters && result.chapters.slice(0, 10).map((ch: any, i: number) => (
+                  <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                    <p className="font-medium">{ch.title}</p>
+                    <div className="mt-1 space-y-0.5">
+                      {ch.nodes && ch.nodes.map((n: string, j: number) => (
+                        <p key={j} className="text-gray-600 dark:text-gray-400 text-[10px]">· {n}</p>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {result.chapters && result.chapters.length > 10 && (
+                  <p className="text-gray-400 text-center">... 还有 {result.chapters.length - 10} 章</p>
+                )}
               </div>
             </div>
           )}

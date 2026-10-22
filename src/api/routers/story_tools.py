@@ -327,3 +327,60 @@ async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_aut
         'formulas': formulas.get(genre, formulas['末世']),
         'titles': titles,
     }
+
+# F02 - 大纲自动拆章 API
+class OutlineSplitReq(BaseModel):
+    outline: str = ''
+    rhythm: str = 'three-chapter'  # three-chapter: 三章一小爽, big-chapter: 十章一大爽, slow-fast: 前慢后快
+
+@router.post('/outline-split')
+async def outline_split(req: OutlineSplitReq, user: dict = Depends(require_auth)):
+    outline = req.outline or '主角穿越到异世界，从废物开始逆袭，逐步变强，最终成为最强者'
+    rhythm = req.rhythm
+    
+    # 根据节奏模式生成不同的章节结构
+    rhythm_config = {
+        'three-chapter': {'name': '三章一小爽', 'chapters': 30, 'nodes_per_chapter': 2},
+        'big-chapter': {'name': '十章一大爽', 'chapters': 40, 'nodes_per_chapter': 3},
+        'slow-fast': {'name': '前慢后快', 'chapters': 35, 'nodes_per_chapter': 2},
+    }
+    config = rhythm_config.get(rhythm, rhythm_config['three-chapter'])
+    
+    # 模拟拆章结果
+    chapters = []
+    chapter_types = ['开篇引入', '金手指觉醒', '初次打脸', '敌人出现', '升级突破', '新地图开启', '伙伴加入', '大反派登场']
+    
+    for i in range(config['chapters']):
+        chapter_num = i + 1
+        # 根据章节位置确定章节类型
+        type_idx = (i // 4) % len(chapter_types)
+        chapter_type = chapter_types[type_idx]
+        
+        # 生成关键节点
+        nodes = []
+        if chapter_num % 3 == 1:
+            nodes.append('爽点：主角实力提升/打脸反派')
+        if chapter_num % 5 == 0:
+            nodes.append('伏笔：新的敌人/新的谜团')
+        if chapter_num % 10 == 0:
+            nodes.append('冲突：大反派正式登场')
+        
+        # 确保每章至少有2个节点
+        while len(nodes) < config['nodes_per_chapter']:
+            if len(nodes) == 0:
+                nodes.append('剧情推进：主角遇到新挑战')
+            elif len(nodes) == 1:
+                nodes.append('人物发展：主角心态变化')
+        
+        chapters.append({
+            'number': chapter_num,
+            'title': f'第{chapter_num}章 {chapter_type}',
+            'nodes': nodes,
+        })
+    
+    return {
+        'outline': outline,
+        'rhythm': config['name'],
+        'total_chapters': len(chapters),
+        'chapters': chapters,
+    }

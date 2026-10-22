@@ -218,3 +218,55 @@ async def title_suggest(req: TitleReq, user: dict = Depends(require_auth)):
         name = t['name'].replace('{kw}', kw).replace('{genre}', g)
         result.append({'name': name, 'type': t['type'], 'desc': t['desc']})
     return {'titles': result}
+
+# 读者视角弃书预判 API
+@router.post('/projects/{project_id}/dropout-analysis')
+async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    issues = []
+    total = len(content)
+    paragraphs = [p for p in content.split(chr(10)) if p.strip()]
+    avg_para_len = total / max(len(paragraphs), 1)
+    if avg_para_len > 200:
+        issues.append({'type': '段落过长', 'level': 'warn', 'desc': '平均段落过长，读者容易疲劳'})
+    if total < 2000:
+        issues.append({'type': '章节过短', 'level': 'warn', 'desc': '本章字数不足'})
+    dialogues = [p for p in paragraphs if '「' in p]
+    if len(dialogues) < 3:
+        issues.append({'type': '对话太少', 'level': 'warn', 'desc': '本章对话太少，太像旁白流水账'})
+    cliff_words = ['突然', '忽然', '就在这时', '没想到']
+    has_cliff = any(w in content[-500:] for w in cliff_words)
+    if not has_cliff:
+        issues.append({'type': '结尾平淡', 'level': 'warn', 'desc': '章末没有悬念钩子'})
+    dropout_score = len(issues) * 20
+    level = '高风险' if dropout_score >= 60 else '中风险' if dropout_score >= 30 else '低风险'
+    return {'dropout_score': dropout_score, 'level': level, 'issues': issues}
+
+# 平台规则适配 API
+PLATFORM_RULES = {
+    'qidian': {'min_words': 2000, 'max_words': 6000, 'name': '起点'},
+    'fanqie': {'min_words': 2000, 'max_words': 4000, 'name': '番茄'},
+    'jjwxc': {'min_words': 3000, 'max_words': 8000, 'name': '晋江'}
+}
+
+@router.post('/projects/{project_id}/platform-check')
+async def platform_check(project_id: str, req: SensCheckReq, platform: str = 'qidian', user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    total = len(content)
+    rule = PLATFORM_RULES.get(platform, PLATFORM_RULES['qidian'])
+    issues = []
+    if total < rule['min_words']:
+        issues.append({'type': '字数不足', 'desc': '字数不够'})
+    if total > rule['max_words']:
+        issues.append({'type': '字数超标', 'desc': '字数太多'})
+    return {'platform': rule['name'], 'total_words': total, 'issues': issues}

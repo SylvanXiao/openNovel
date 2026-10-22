@@ -1,0 +1,69 @@
+<slide>
+  <data>
+    <shape type="rect" topLeftX="0" topLeftY="0" width="960" height="540">
+      <fill>
+        <fillColor color="rgb(255, 255, 255)"/>
+      </fill>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="50" width="800" height="50">
+      <content textType="title" fontSize="30" color="rgb(26, 26, 46)" fontFamily="微软雅黑" bold="true">
+        <p>从一句话到完整成书</p>
+      </content>
+    </shape>
+    <line startX="80" startY="105" endX="140" endY="105">
+      <border color="rgb(233, 69, 96)" width="3"/>
+    </line>
+
+    <shape type="text" topLeftX="60" topLeftY="160" width="160" height="100">
+      <content textType="body" fontSize="14" color="rgb(26, 26, 46)" fontFamily="微软雅黑" textAlign="center" lineSpacing="multiple:1.5">
+        <p><span bold="true" color="rgb(233, 69, 96)">Step 1</span></p>
+        <p>输入灵感</p>
+        <p><span fontSize="12" color="rgb(153, 153, 153)">一句话设定方向</span></p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="240" topLeftY="160" width="160" height="100">
+      <content textType="body" fontSize="14" color="rgb(26, 26, 46)" fontFamily="微软雅黑" textAlign="center" lineSpacing="multiple:1.5">
+        <p><span bold="true" color="rgb(233, 69, 96)">Step 2</span></p>
+        <p>搭建世界观</p>
+        <p><span fontSize="12" color="rgb(153, 153, 153)">策划师补全设定</span></p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="420" topLeftY="160" width="160" height="100">
+      <content textType="body" fontSize="14" color="rgb(26, 26, 46)" fontFamily="微软雅黑" textAlign="center" lineSpacing="multiple:1.5">
+        <p><span bold="true" color="rgb(233, 69, 96)">Step 3</span></p>
+        <p>设计角色</p>
+        <p><span fontSize="12" color="rgb(153, 153, 153)">人设小传成长弧光</span></p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="600" topLeftY="160" width="160" height="100">
+      <content textType="body" fontSize="14" color="rgb(26, 26, 46)" fontFamily="微软雅黑" textAlign="center" lineSpacing="multiple:1.5">
+        <p><span bold="true" color="rgb(233, 69, 96)">Step 4</span></p>
+        <p>拆解大纲</p>
+        <p><span fontSize="12" color="rgb(153, 153, 153)">卷章结构爽点曲线</span></p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="780" topLeftY="160" width="160" height="100">
+      <content textType="body" fontSize="14" color="rgb(26, 26, 46)" fontFamily="微软雅黑" textAlign="center" lineSpacing="multiple:1.5">
+        <p><span bold="true" color="rgb(233, 69, 96)">Step 5</span></p>
+        <p>章节成文</p>
+        <p><span fontSize="12" color="rgb(153, 153, 153)">主笔写初稿审校润色</span></p>
+      </content>
+    </shape>
+
+    <line startX="80" startY="320" endX="880" endY="320">
+      <border color="rgb(220, 220, 220)" width="2"/>
+    </line>
+
+    <shape type="text" topLeftX="80" topLeftY="360" width="800" height="60">
+      <content textType="body" fontSize="16" color="rgb(80, 80, 80)" fontFamily="微软雅黑" lineSpacing="multiple:1.6">
+        <p>一键生成第一章，定时任务自动日更，运营助手帮你做封面、写简介。</p>
+      </content>
+    </shape>
+  </data>
+  <note>整个创作流程就像这样：你输入一个灵感方向，世界观策划师帮你补全设定，角色设计师帮你立人设，大纲架构师帮你拆卷排章，主笔写手和审校编辑协作完成每一章。一键生成第一章，定时任务自动日更，运营助手帮你做封面写简介。</note>
+</slide>

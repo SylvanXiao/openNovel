@@ -1,0 +1,57 @@
+<slide>
+  <data>
+    <shape type="rect" topLeftX="0" topLeftY="0" width="960" height="540">
+      <fill>
+        <fillColor color="rgb(26, 26, 46)"/>
+      </fill>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="60" width="800" height="50">
+      <content textType="title" fontSize="30" color="rgb(255, 255, 255)" fontFamily="微软雅黑" bold="true">
+        <p>多模型调度，想用哪个用哪个</p>
+      </content>
+    </shape>
+    <line startX="80" startY="115" endX="140" endY="115">
+      <border color="rgb(233, 69, 96)" width="3"/>
+    </line>
+
+    <shape type="text" topLeftX="80" topLeftY="160" width="800" height="60">
+      <content textType="body" fontSize="18" color="rgb(220, 220, 220)" fontFamily="微软雅黑" lineSpacing="multiple:1.6">
+        <p>不绑定任何一家模型厂商，你自己决定用哪个模型、用什么 key。</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="250" width="380" height="40">
+      <content textType="body" fontSize="16" color="rgb(233, 69, 96)" fontFamily="微软雅黑" bold="true">
+        <p>已支持供应商</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="300" width="380" height="130">
+      <content textType="body" fontSize="15" color="rgb(200, 200, 200)" fontFamily="微软雅黑" lineSpacing="multiple:1.8">
+        <p>· OpenAI（GPT-4o / GPT-4.1）</p>
+        <p>· Anthropic（Claude 3.5 / Claude 4）</p>
+        <p>· Google Gemini（2.5 Pro / Flash）</p>
+        <p>· 腾讯云 DeepSeek / NVIDIA NIM</p>
+        <p>· 自定义 OpenAI 兼容接口</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="500" topLeftY="250" width="380" height="40">
+      <content textType="body" fontSize="16" color="rgb(233, 69, 96)" fontFamily="微软雅黑" bold="true">
+        <p>智能调度能力</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="500" topLeftY="300" width="380" height="130">
+      <content textType="body" fontSize="15" color="rgb(200, 200, 200)" fontFamily="微软雅黑" lineSpacing="multiple:1.8">
+        <p>· 每个伙伴可绑定不同模型</p>
+        <p>· 主模型故障自动切备用模型</p>
+        <p>· 一键拉取供应商可用模型列表</p>
+        <p>· 连通性测试，保存前先验证</p>
+        <p>· API Key 掩码存储，安全可查</p>
+      </content>
+    </shape>
+  </data>
+  <note>OpenNovel 不绑定任何一家模型厂商。你可以自己决定用哪个模型、用什么 key。目前已经支持 OpenAI、Anthropic、Google Gemini、腾讯云 DeepSeek、NVIDIA NIM，以及任何 OpenAI 兼容的自定义接口。每个伙伴还可以绑定不同的模型，主模型出问题自动切备用模型。</note>
+</slide>

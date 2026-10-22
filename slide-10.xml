@@ -1,0 +1,26 @@
+<slide>
+  <data>
+    <shape type="rect" topLeftX="0" topLeftY="0" width="960" height="540">
+      <fill>
+        <fillColor color="rgb(26, 26, 46)"/>
+      </fill>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="200" width="800" height="80">
+      <content textType="title" fontSize="48" color="rgb(255, 255, 255)" fontFamily="微软雅黑" bold="true" textAlign="center">
+        <p>开始你的下一本书</p>
+      </content>
+    </shape>
+
+    <line startX="430" startY="300" endX="530" endY="300">
+      <border color="rgb(233, 69, 96)" width="3"/>
+    </line>
+
+    <shape type="text" topLeftX="80" topLeftY="330" width="800" height="40">
+      <content textType="body" fontSize="18" color="rgb(170, 170, 170)" fontFamily="微软雅黑" textAlign="center">
+        <p>OpenNovel · AI 驱动的小说创作平台</p>
+      </content>
+    </shape>
+  </data>
+  <note>感谢大家的时间。OpenNovel 的目标很简单：让每一个有故事想写的人，都能拥有一支 7 人的 AI 创作团队。现在就去 GitHub  clone 下来，开始你的下一本书吧。</note>
+</slide>

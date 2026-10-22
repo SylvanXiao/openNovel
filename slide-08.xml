@@ -1,0 +1,60 @@
+<slide>
+  <data>
+    <shape type="rect" topLeftX="0" topLeftY="0" width="960" height="540">
+      <fill>
+        <fillColor color="rgb(255, 255, 255)"/>
+      </fill>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="50" width="800" height="50">
+      <content textType="title" fontSize="30" color="rgb(26, 26, 46)" fontFamily="微软雅黑" bold="true">
+        <p>技术架构</p>
+      </content>
+    </shape>
+    <line startX="80" startY="105" endX="140" endY="105">
+      <border color="rgb(233, 69, 96)" width="3"/>
+    </line>
+
+    <shape type="text" topLeftX="80" topLeftY="160" width="380" height="40">
+      <content textType="body" fontSize="18" color="rgb(233, 69, 96)" fontFamily="微软雅黑" bold="true">
+        <p>前端</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="210" width="380" height="100">
+      <content textType="body" fontSize="15" color="rgb(80, 80, 80)" fontFamily="微软雅黑" lineSpacing="multiple:1.8">
+        <p>· Next.js 14 + React 18</p>
+        <p>· TypeScript + Tailwind CSS</p>
+        <p>· 实时 SSE 流式对话</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="500" topLeftY="160" width="380" height="40">
+      <content textType="body" fontSize="18" color="rgb(233, 69, 96)" fontFamily="微软雅黑" bold="true">
+        <p>后端</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="500" topLeftY="210" width="380" height="100">
+      <content textType="body" fontSize="15" color="rgb(80, 80, 80)" fontFamily="微软雅黑" lineSpacing="multiple:1.8">
+        <p>· FastAPI + Python 3.11</p>
+        <p>· SQLite（零配置，开箱即用）</p>
+        <p>· JWT 鉴权 + 三档执行策略</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="350" width="800" height="40">
+      <content textType="body" fontSize="18" color="rgb(233, 69, 96)" fontFamily="微软雅黑" bold="true">
+        <p>模型层</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="400" width="800" height="80">
+      <content textType="body" fontSize="15" color="rgb(80, 80, 80)" fontFamily="微软雅黑" lineSpacing="multiple:1.8">
+        <p>· 多供应商统一抽象层，OpenAI 兼容接口</p>
+        <p>· 每伙伴独立模型绑定，主备自动切换</p>
+      </content>
+    </shape>
+  </data>
+  <note>技术架构很简洁：前端 Next.js + React，后端 FastAPI + Python，数据库用 SQLite，零配置开箱即用。模型层做了多供应商统一抽象，所有 OpenAI 兼容接口都能接进来，每个伙伴可以绑定不同的模型，主模型出问题自动切备用。</note>
+</slide>

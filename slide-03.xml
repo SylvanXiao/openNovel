@@ -1,0 +1,34 @@
+<slide>
+  <data>
+    <shape type="rect" topLeftX="0" topLeftY="0" width="960" height="540">
+      <fill>
+        <fillColor color="rgb(26, 26, 46)"/>
+      </fill>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="60" width="800" height="50">
+      <content textType="title" fontSize="32" color="rgb(255, 255, 255)" fontFamily="微软雅黑" bold="true">
+        <p>OpenNovel 是什么？</p>
+      </content>
+    </shape>
+    <line startX="80" startY="120" endX="140" endY="120">
+      <border color="rgb(233, 69, 96)" width="3"/>
+    </line>
+
+    <shape type="text" topLeftX="80" topLeftY="170" width="800" height="140">
+      <content textType="body" fontSize="20" color="rgb(220, 220, 220)" fontFamily="微软雅黑" lineSpacing="multiple:1.8">
+        <p>一个 <span bold="true" color="rgb(233, 69, 96)">AI 原生的小说创作平台</span>，</p>
+        <p>把「世界观策划、角色设计师、大纲架构师、主笔写手、审校编辑、运营助手、数据分析师」</p>
+        <p>这 7 个角色，变成 7 位随时在线的 AI 伙伴。</p>
+      </content>
+    </shape>
+
+    <shape type="text" topLeftX="80" topLeftY="360" width="800" height="80">
+      <content textType="body" fontSize="16" color="rgb(170, 170, 170)" fontFamily="微软雅黑" lineSpacing="multiple:1.6">
+        <p>你只需要提供一个灵感方向，剩下的交给团队协作完成：</p>
+        <p>从世界观搭建 → 角色设定 → 大纲拆解 → 章节初稿 → 审校润色 → 发布运营</p>
+      </content>
+    </shape>
+  </data>
+  <note>OpenNovel 不是一个「带 AI 按钮的写作软件」，而是一个 AI 原生的创作平台。我们把传统小说创作团队里的 7 个角色——世界观策划、角色设计师、大纲架构师、主笔写手、审校编辑、运营助手、数据分析师——全部变成了随时在线的 AI 伙伴。你只需要给一个灵感方向，整个团队就会帮你把这本书搭起来。</note>
+</slide>

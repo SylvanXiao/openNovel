@@ -270,3 +270,31 @@ async def platform_check(project_id: str, req: SensCheckReq, platform: str = 'qi
     if total > rule['max_words']:
         issues.append({'type': '字数超标', 'desc': '字数太多'})
     return {'platform': rule['name'], 'total_words': total, 'issues': issues}
+
+# 角色对话风格一致性检查 API
+@router.post('/projects/{project_id}/dialogue-check')
+async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    lines = content.split(chr(10))
+    dialogues = []
+    for line in lines:
+        if '「' in line and '」' in line:
+            start = line.index('「') + 1
+            end = line.index('」')
+            dialogues.append(line[start:end])
+    if not dialogues:
+        return {'total': 0, 'issues': [], 'msg': '本章没有对话'}
+    lengths = [len(d) for d in dialogues]
+    avg_len = sum(lengths) / len(lengths)
+    issues = []
+    for i, (d, l) in enumerate(zip(dialogues, lengths)):
+        if l > avg_len * 2:
+            issues.append({'type': '对话过长', 'line': i+1, 'desc': f'第{i+1}句对话{l}字，远超平均{int(avg_len)}字，可能是旁白写成了对话'})
+        if l < 2:
+            issues.append({'type': '对话过短', 'line': i+1, 'desc': f'第{i+1}句对话只有{l}字，可能是标点错误'})
+    return {'total': len(dialogues), 'avg_len': int(avg_len), 'issues': issues}

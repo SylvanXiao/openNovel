@@ -241,6 +241,14 @@ class ApiClient {
     return response.json();
   }
 
+  /** 快捷 POST 方法 */
+  async post<T>(endpoint: string, data?: unknown): Promise<T> {
+    return this.request<T>(endpoint, {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    });
+  }
+
   private _handleUnauthorized() {
     this.logout();
     if (typeof window !== 'undefined' && window.location.pathname !== '/login') {

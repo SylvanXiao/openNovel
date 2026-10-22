@@ -34,7 +34,7 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
     setLoading(true);
     setResult(null);
     try {
-      const res = await api.post(url, body);
+      const res = await api.post(url, body) as any;
       setResult(res.data);
     } catch (e) {
       setResult({ error: '请求失败' });

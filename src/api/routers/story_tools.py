@@ -109,3 +109,43 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
     return {"options": options, "analysis": analysis}
 
 # 完整敏感词库
+
+# 敏感词管理 API
+class AddWordReq(BaseModel):
+    category: str
+    word: str
+
+@router.get('/sensitive-words')
+async def get_words(user: dict = Depends(require_auth)):
+    return SENSITIVE_WORDS
+
+@router.post('/sensitive-words')
+async def add_word(req: AddWordReq, user: dict = Depends(require_auth)):
+    if req.category not in SENSITIVE_WORDS:
+        SENSITIVE_WORDS[req.category] = []
+    if req.word not in SENSITIVE_WORDS[req.category]:
+        SENSITIVE_WORDS[req.category].append(req.word)
+    return {'ok': True}
+
+# 伏笔更新 API
+class ForeshadowUpdateReq(BaseModel):
+    status: str
+    resolved_chapter: int = None
+
+@router.put('/projects/{project_id}/foreshadows/{fid}')
+async def update_foreshadow(project_id: str, fid: str, req: ForeshadowUpdateReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    fs_file = os.path.join(pdir, 'foreshadows.json')
+    if not os.path.exists(fs_file):
+        return {'foreshadows': []}
+    with open(fs_file, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    for fs in data.get('foreshadows', []):
+        if fs.get('id') == fid:
+            fs['status'] = req.status
+            if req.resolved_chapter:
+                fs['resolved_chapter'] = req.resolved_chapter
+            break
+    with open(fs_file, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    return {'ok': True}

@@ -194,8 +194,7 @@ async def chapter_preview(project_id: str, req: SensCheckReq, user: dict = Depen
         raise HTTPException(404, 'Chapter not found')
     with open(cf, 'r', encoding='utf-8') as f:
         content = f.read()
-    last_para = content.strip().split('
-')[-3:]
+    last_para = content.strip().split('\n')[-3:]
     preview = '下一章预告：' + ' '.join(last_para) + '...（未完待续）'
     return {'preview': preview, 'next_chapter': req.chapter + 1}
 
@@ -207,10 +206,10 @@ class TitleReq(BaseModel):
 @router.post('/title-suggest')
 async def title_suggest(req: TitleReq, user: dict = Depends(require_auth)):
     titles = [
-        {'name': '《{kw}：我在{genre}逆天改命》', 'type': '爽文型', 'desc': '突出主角逆袭'}
-        {'name': '《{kw}：从{genre}开始无敌》', 'type': '无敌流', 'desc': '突出主角实力'}
-        {'name': '《{kw}：{genre}之最强传说》', 'type': '传说型', 'desc': '突出史诗感'}
-        {'name': '《{kw}》', 'type': '简洁型', 'desc': '直接用核心关键词'}
+        {'name': '《{kw}：我在{genre}逆天改命》', 'type': '爽文型', 'desc': '突出主角逆袭'},
+        {'name': '《{kw}：从{genre}开始无敌》', 'type': '无敌流', 'desc': '突出主角实力'},
+        {'name': '《{kw}：{genre}之最强传说》', 'type': '传说型', 'desc': '突出史诗感'},
+        {'name': '《{kw}》', 'type': '简洁型', 'desc': '直接用核心关键词'},
     ]
     result = []
     kw = req.keywords or '主角'

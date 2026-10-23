@@ -838,12 +838,40 @@ async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(requ
             'count': wc['count'],
             'suggestion': f'建议替换：{wc["word"]} → 可换用其他表达方式，如"{wc["word"]}了一下"→简化为动作描写',
         })
+    
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请检查下面这一章的重复词/口头禅问题，并给出改进建议。
 
+高频词列表：
+{word_counts[:10]}
+
+高频句式：
+{pattern_counts}
+
+请输出：
+1. 一段简短的评价（50字以内）：重复词问题严重吗？
+2. 一条最关键的改进建议
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
     return {
         'total_chars': len(content),
         'high_freq_words': word_counts[:10],
         'high_freq_patterns': pattern_counts,
         'suggestions': suggestions,
+        'ai_suggestion': ai_suggestion,
+        'is_ai': ai_suggestion is not None,
     }
 
 # F07 - 读者代入感检测 API
@@ -899,11 +927,41 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
         level = '一般'
     else:
         level = '较差'
+    
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请评估下面这一章的读者代入感，并给出改进建议。
 
+章节内容摘要：
+{content[:1000]}
+
+当前代入感评分：{score}/100（{level}）
+
+发现的问题：
+{issues}
+
+请输出：
+1. 一段简短的评价（50字以内）：读者代入感如何？会出戏吗？
+2. 一条最关键的改进建议
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
     return {
         'immersive_score': score,
         'level': level,
         'issues': issues,
+        'ai_suggestion': ai_suggestion,
+        'is_ai': ai_suggestion is not None,
     }
 
 # F08 - 多视角改写 API

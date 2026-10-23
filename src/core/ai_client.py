@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-公共AI客户端 - 支持DeepSeek和NVIDIA NIM
+公共AI客户端 - 支持WorkBuddy、DeepSeek和NVIDIA NIM
 """
 import logging
 import aiohttp
+import json
 from src.core.secret_store import resolve_secret
 
 logger = logging.getLogger(__name__)
+
+# WorkBuddy配置（腾讯Copilot，白嫖模型额度）
+WORKBUDDY_BASE_URL = "https://copilot.tencent.com"
+WORKBUDDY_MODEL = "deepseek-v4.1-flash"
+WORKBUDDY_USER_AGENT = "CodeBuddy/1.0.0"
 
 # DeepSeek配置（Anthropic格式）
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/anthropic"
@@ -16,6 +22,70 @@ DEEPSEEK_MODEL = "deepseek-flash"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 NVIDIA_MODEL = "mistralai/mixtral-8x7b-instruct-v0.1"
 NVIDIA_PROXY = "http://127.0.0.1:4780"
+
+
+async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: float = 0.8) -> str:
+    """
+    调用WorkBuddy AI生成（白嫖腾讯Copilot额度）
+    
+    Args:
+        prompt: 提示词
+        max_tokens: 最大生成token数
+        temperature: 创造力温度
+    
+    Returns:
+        AI生成的文本
+    
+    Raises:
+        Exception: 调用失败时抛出
+    """
+    api_key = resolve_secret("@keyring:workbuddy")
+    if not api_key:
+        raise Exception("WorkBuddy API key未配置")
+    
+    url = f"{WORKBUDDY_BASE_URL}/v2/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "User-Agent": WORKBUDDY_USER_AGENT,
+    }
+    payload = {
+        "model": WORKBUDDY_MODEL,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "stream": True,  # WorkBuddy必须流式，不支持非流式
+    }
+    
+    timeout = aiohttp.ClientTimeout(total=60)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(url, headers=headers, json=payload) as resp:
+            if resp.status != 200:
+                error_text = await resp.text()
+                logger.error(f"WorkBuddy API错误: {resp.status} - {error_text}")
+                raise Exception(f"AI调用失败: HTTP {resp.status}")
+            
+            # 解析SSE流式响应
+            content = ""
+            async for line in resp.content:
+                line = line.decode('utf-8').strip()
+                if not line or not line.startswith('data: '):
+                    continue
+                data_str = line[6:]
+                if data_str == '[DONE]':
+                    break
+                try:
+                    data = json.loads(data_str)
+                    if 'choices' in data and len(data['choices']) > 0:
+                        delta = data['choices'][0].get('delta', {})
+                        if 'content' in delta:
+                            content += delta['content']
+                except:
+                    pass
+            
+            if not content:
+                raise Exception("AI返回空内容")
+            return content
 
 
 async def call_deepseek_ai(prompt: str, max_tokens: int = 800, temperature: float = 0.8) -> str:
@@ -110,7 +180,7 @@ async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float 
 
 async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 800, temperature: float = 0.8):
     """
-    调用AI，优先DeepSeek，失败再NVIDIA，最后降级到fallback函数
+    调用AI，优先WorkBuddy（免费），再DeepSeek，再NVIDIA，最后降级到模板
     
     Args:
         prompt: AI提示词
@@ -121,7 +191,14 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
     Returns:
         AI生成结果 或 fallback结果
     """
-    # 优先尝试DeepSeek
+    # 优先尝试WorkBuddy（免费）
+    try:
+        result = await call_workbuddy_ai(prompt, max_tokens, temperature)
+        return result, True  # (结果, 是否AI生成)
+    except Exception as e:
+        logger.warning(f"WorkBuddy调用失败，尝试DeepSeek: {e}")
+    
+    # 再尝试DeepSeek
     try:
         result = await call_deepseek_ai(prompt, max_tokens, temperature)
         return result, True  # (结果, 是否AI生成)
@@ -142,4 +219,5 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
     else:
         result = fallback_func()
     return result, False  # (结果, 是否AI生成)
+
 

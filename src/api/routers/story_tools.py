@@ -1587,3 +1587,64 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
         'ai_advice': ai_advice,
         'is_ai': ai_advice is not None,
     }
+
+# ============================================================
+# 🚀 P1: 对话式AI追问 API
+# ============================================================
+class ChatReq(BaseModel):
+    volume: int
+    chapter: int
+    messages: list  # [{role: "user"/"assistant", content: "..."}]
+
+@router.post('/projects/{project_id}/ai-chat')
+async def ai_chat(project_id: str, req: ChatReq, user: dict = Depends(require_auth)):
+    """对话式AI追问：可以多轮对话，对AI建议不满意可以继续追问"""
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        
+        # 构建prompt：先告诉AI这是哪一章，然后是对话历史
+        system_prompt = f"""你是一位资深网文编辑，正在帮作者检查和优化章节内容。
+
+当前章节内容：
+{content[:1500]}
+
+请根据作者的提问，给出专业、具体、可执行的建议。"""
+        
+        # 构建完整的messages
+        messages = [{"role": "system", "content": system_prompt}]
+        for msg in req.messages:
+            messages.append({"role": msg["role"], "content": msg["content"]})
+        
+        # 调用AI
+        result = await mm.call_model(
+            mm.default_model,
+            "\n".join([f"{m['role']}: {m['content']}" for m in messages]),
+            max_tokens=500
+        )
+        
+        if result.get('success'):
+            return {
+                'reply': result['response'],
+                'is_ai': True,
+            }
+        else:
+            return {
+                'reply': 'AI暂时不可用，请稍后再试',
+                'is_ai': False,
+                'error': result.get('error', '未知错误')
+            }
+    except Exception as e:
+        return {
+            'reply': 'AI暂时不可用，请稍后再试',
+            'is_ai': False,
+            'error': str(e)
+        }

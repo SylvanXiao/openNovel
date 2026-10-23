@@ -64,6 +64,10 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   const [activeTab, setActiveTab] = useState<TabKey>('fullCheck');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
+  // 对话式AI追问状态
+  const [chatMessages, setChatMessages] = useState<{role: 'user' | 'assistant', content: string}[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
 
   const run = async (url: string, body: any = {}) => {
     setLoading(true);
@@ -80,6 +84,26 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   // 自动运行综合检查
   const runFullCheck = () => {
     run(`/projects/${projectId}/full-check`, { volume, chapter });
+  };
+
+  // 发送对话追问
+  const sendChat = async () => {
+    if (!chatInput.trim() || chatLoading) return;
+    const userMsg = chatInput.trim();
+    setChatInput('');
+    setChatMessages(prev => [...prev, { role: 'user', content: userMsg }]);
+    setChatLoading(true);
+    try {
+      const res = await api.post(`/projects/${projectId}/ai-chat`, {
+        volume,
+        chapter,
+        messages: [...chatMessages, { role: 'user', content: userMsg }]
+      }) as any;
+      setChatMessages(prev => [...prev, { role: 'assistant', content: res.data.reply }]);
+    } catch (e) {
+      setChatMessages(prev => [...prev, { role: 'assistant', content: '抱歉，网络出错了，请稍后再试' }]);
+    }
+    setChatLoading(false);
   };
 
   return (
@@ -170,6 +194,70 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 <div className="bg-purple-50 dark:bg-purple-900/20 rounded-lg p-3">
                   <p className="text-xs font-medium mb-2">🤖 AI 改进建议：</p>
                   <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-line">{result.ai_advice}</p>
+                </div>
+              )}
+
+              {/* 💬 对话式追问 */}
+              {result && !result.error && (
+                <div className="border-t pt-3">
+                  <p className="text-xs font-medium mb-2">💬 对建议不满意？继续追问：</p>
+                  
+                  {/* 对话历史 */}
+                  {chatMessages.length > 0 && (
+                    <div className="space-y-2 mb-3 max-h-48 overflow-y-auto">
+                      {chatMessages.map((msg, i) => (
+                        <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-[80%] p-2 rounded-lg text-xs ${
+                            msg.role === 'user' 
+                              ? 'bg-blue-600 text-white' 
+                              : 'bg-gray-100 dark:bg-gray-800'
+                          }`}>
+                            <p className="whitespace-pre-line">{msg.content}</p>
+                          </div>
+                        </div>
+                      ))}
+                      {chatLoading && (
+                        <div className="flex justify-start">
+                          <div className="bg-gray-100 dark:bg-gray-800 p-2 rounded-lg text-xs">
+                            正在思考...
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 快速提问按钮 */}
+                  <div className="flex gap-1.5 flex-wrap mb-2">
+                    {['这个钩子不够爽，再改改', '还是不够燃，再加强', '给我写3个更炸的钩子', '这段对话太假了，怎么改？'].map(q => (
+                      <button
+                        key={q}
+                        onClick={() => { setChatInput(q); }}
+                        className="px-2 py-1 text-xs bg-gray-100 dark:bg-gray-800 rounded hover:bg-gray-200"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 输入框 */}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && sendChat()}
+                      placeholder="输入你的问题..."
+                      className="flex-1 px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      disabled={chatLoading}
+                    />
+                    <button
+                      onClick={sendChat}
+                      disabled={!chatInput.trim() || chatLoading}
+                      className="px-4 py-2 bg-blue-600 text-white text-xs rounded-lg disabled:opacity-50"
+                    >
+                      发送
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

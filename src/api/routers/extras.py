@@ -35,6 +35,7 @@ from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
+from src.core.intent_recognizer import detect_intent, get_available_skills
 
 router = APIRouter(tags=["扩展功能"])
 
@@ -155,6 +156,9 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
     
+    # 意图识别：检测用户是否想调用某个技能
+    detected_intent = detect_intent(request.message)
+    
     # 解析章节信息
     volume = request.volume
     chapter_num = request.chapter_num
@@ -242,7 +246,8 @@ async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict 
             "response": content,
             "annotations": annotations,
             "chapter_id": f"{volume}-{chapter_num}",
-            "injected": _inject_summary(project_id)
+            "injected": _inject_summary(project_id),
+            "detected_intent": detected_intent,
         }
     except Exception as e:
         return {"success": False, "error": str(e)}

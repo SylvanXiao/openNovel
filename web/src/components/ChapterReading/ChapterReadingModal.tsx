@@ -247,13 +247,33 @@ export function ChapterReadingModal({
 
           {/* 状态栏 */}
           {currentChapter && (
-            <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)] text-sm">
+            <div className="flex items-center gap-4 px-6 py-3 bg-[var(--muted)] text-sm flex-wrap">
               {currentChapter.word_count > 0 && (
                 <span className="flex items-center gap-1">
                   <FileText size={14} />
                   {currentChapter.word_count.toLocaleString()} 字
                 </span>
               )}
+              {/* N01 - 实时助手：距离目标字数 */}
+              {currentChapter.word_count > 0 && (() => {
+                const dailyGoal = 3000;
+                const diff = currentChapter.word_count - dailyGoal;
+                return (
+                  <span className="flex items-center gap-1" style={{ color: diff >= 0 ? "#22c55e" : "#eab308" }}>
+                    {diff >= 0 ? `✅ 达标 +${diff}` : `还差 ${Math.abs(diff)} 字`}
+                  </span>
+                );
+              })()}
+              {/* N01 - 实时助手：对话占比 */}
+              {chapterContent && (() => {
+                const dialogueCount = (chapterContent.match(/[""]/g) || []).length / 2;
+                const dialogueRatio = Math.round((dialogueCount / Math.max(1, currentChapter.word_count / 100)) * 100);
+                return (
+                  <span className="flex items-center gap-1 text-[var(--muted-foreground)]">
+                    💬 对话占比 {dialogueRatio}%
+                  </span>
+                );
+              })()}
               {currentChapter.review_score && (
                 <span 
                   className="flex items-center gap-1"

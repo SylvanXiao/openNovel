@@ -467,7 +467,42 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
             issues.append({'type': '对话过长', 'line': i+1, 'desc': f'第{i+1}句对话{l}字，远超平均{int(avg_len)}字，可能是旁白写成了对话'})
         if l < 2:
             issues.append({'type': '对话过短', 'line': i+1, 'desc': f'第{i+1}句对话只有{l}字，可能是标点错误'})
-    return {'total': len(dialogues), 'avg_len': int(avg_len), 'issues': issues}
+    
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请检查下面这一章的对话质量，并给出改进建议。
+
+对话列表（共{len(dialogues)}句）：
+{dialogues[:10]}
+
+平均对话长度：{int(avg_len)}字
+
+发现的问题：
+{issues}
+
+请输出：
+1. 一段简短的评价（50字以内）：对话质量如何？是否自然？
+2. 一条具体的改进建议
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
+    return {
+        'total': len(dialogues),
+        'avg_len': int(avg_len),
+        'issues': issues,
+        'ai_suggestion': ai_suggestion,
+        'is_ai': ai_suggestion is not None,
+    }
 
 # F01 - 竞品书名分析 API
 class TitleAnalysisReq(BaseModel):

@@ -76,6 +76,7 @@ export default function DialogsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [showNew, setShowNew] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false); // 左侧边栏默认收起
   const [form, setForm] = useState({ chapter_ref: '', title: '' });
 
   const [intent, setIntent] = useState<any>(null);
@@ -471,42 +472,52 @@ export default function DialogsPage() {
   useEffect(() => { loadFeed(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId]);
 
   return (
-    <main style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <main style={{ width: '100%', height: '100vh', margin: 0, padding: 0, fontFamily: 'system-ui, -apple-system, sans-serif', display: 'flex', flexDirection: 'column' }}>
       <style>{`@keyframes onBlink{0%,100%{opacity:1}50%{opacity:0}}.stream-cursor{animation:onBlink 1s step-end infinite}@keyframes onDot{0%,80%,100%{opacity:.25;transform:scale(.85)}40%{opacity:1;transform:scale(1)}}.stream-dot{animation:onDot 1.2s ease-in-out infinite}.stream-dot:nth-child(2){animation-delay:.2s}.stream-dot:nth-child(3){animation-delay:.4s}`}</style>
-      <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-        <MessageSquare size={26} color="#6366f1" />
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>对话控制 · 章节会话</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>直接在对话中输入创作指令 → AI 流式回复并自动识别意图 · 伙伴 / 技能 / 插件 / MCP / 模型在对话框内操作</p>
-        </div>
-        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
-          <History size={13} /> 项目版本
-        </Link>
+      
+      {/* 顶部极简栏：只有菜单按钮和返回工作台 */}
+      <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', borderBottom: '1px solid #e5e7eb' }}>
+        <button onClick={() => setShowSidebar(!showSidebar)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 4 }}>
+          <MessageSquare size={20} color="#6366f1" />
+        </button>
+        <h1 style={{ fontSize: 16, fontWeight: 600, margin: 0, flex: 1 }}>AI 创作助手</h1>
         <Link href="/workspace" style={{ fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
       </header>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center' }}>
-        <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（会话归属）"
-          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-        <button onClick={() => setShowNew(!showNew)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          <Plus size={14} /> 新对话
-        </button>
-      </div>
+      {/* 主体区域：左侧边栏（可收起） + 右侧聊天 */}
+      <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        {/* 左侧边栏：对话列表，默认收起 */}
+        {showSidebar && (
+          <div style={{ width: 280, borderRight: '1px solid #e5e7eb', overflowY: 'auto', padding: 12, background: '#fafafa' }}>
+            <button onClick={() => setShowNew(!showNew)} style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13, marginBottom: 12 }}>
+              + 新对话
+            </button>
 
-      {showNew && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))' }}>
-          <input placeholder="标题（可选）" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <input placeholder="章节引用（如 卷1-第3章，用于写入章节）" value={form.chapter_ref} onChange={(e) => setForm({ ...form, chapter_ref: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
-        </div>
-      )}
+            {showNew && (
+              <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 12, marginBottom: 12, background: '#fff', display: 'grid', gap: 8 }}>
+                <input placeholder="标题（可选）" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #ddd', fontSize: 12 }} />
+                <input placeholder="章节引用（可选）" value={form.chapter_ref} onChange={(e) => setForm({ ...form, chapter_ref: e.target.value })} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #ddd', fontSize: 12 }} />
+                <button onClick={create} style={{ padding: '6px 10px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>创建</button>
+              </div>
+            )}
 
-      {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
-      {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
+            {/* 对话列表 */}
+            <div style={{ display: 'grid', gap: 6 }}>
+              {known.map((d) => (
+                <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); refreshStatus(d); }}
+                  style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 8, padding: 8, background: '#fff', cursor: 'pointer', fontSize: 12 }}>
+                  <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{d.title || d.id}</strong>
+                  <p style={{ fontSize: 10, color: '#999', margin: '4px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {new Date(d.updated_at).toLocaleString('zh-CN')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
-        <div style={{ display: 'grid', gap: 8 }}>
-          {known.map((d) => (
+        {/* 右侧聊天区域：全屏 */}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 20, overflow: 'hidden' }}>
             <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); refreshStatus(d); }}
               style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fff', cursor: 'pointer' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>

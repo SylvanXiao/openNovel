@@ -589,3 +589,150 @@ async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', u
         'suggestion': suggestion,
         'best_end_paragraph': best_para_idx + 1,
     }
+
+# F06 - 重复用词检测 API
+@router.post('/projects/{project_id}/repeat-check')
+async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    # 常见高频词/口头禅（网文常见）
+    common_words = [
+        '突然', '忽然', '竟然', '居然', '果然', '显然', '当然',
+        '缓缓', '慢慢', '静静', '默默',
+        '冷哼', '冷笑', '大笑', '苦笑', '狞笑',
+        '眼眸', '瞳孔', '嘴角', '眉头', '脸庞',
+        '身形', '身影', '气息', '气势', '威压',
+    ]
+    word_counts = []
+    for w in common_words:
+        c = content.count(w)
+        if c >= 2:
+            word_counts.append({'word': w, 'count': c})
+    word_counts.sort(key=lambda x: x['count'], reverse=True)
+
+    # 高频句式检测
+    patterns = [
+        {'pattern': '...地说', 'count': content.count('地说')},
+        {'pattern': '...的声音', 'count': content.count('的声音')},
+        {'pattern': '...的目光', 'count': content.count('的目光')},
+        {'pattern': '...般的', 'count': content.count('般的')},
+    ]
+    pattern_counts = [p for p in patterns if p['count'] >= 3]
+    pattern_counts.sort(key=lambda x: x['count'], reverse=True)
+
+    # 替换建议
+    suggestions = []
+    for wc in word_counts[:5]:
+        suggestions.append({
+            'word': wc['word'],
+            'count': wc['count'],
+            'suggestion': f'建议替换：{wc["word"]} → 可换用其他表达方式，如"{wc["word"]}了一下"→简化为动作描写',
+        })
+
+    return {
+        'total_chars': len(content),
+        'high_freq_words': word_counts[:10],
+        'high_freq_patterns': pattern_counts,
+        'suggestions': suggestions,
+    }
+
+# F07 - 读者代入感检测 API
+@router.post('/projects/{project_id}/immersive-check')
+async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    issues = []
+
+    # 装逼检测：过度炫耀、打脸情节
+    zhuangbi_words = ['装逼', '打脸', '看不起', '瞧不起', '震惊', '惊呆了', '不敢相信', '跪舔']
+    zb_count = sum(content.count(w) for w in zhuangbi_words)
+    if zb_count >= 3:
+        issues.append({
+            'type': '装逼过多',
+            'level': 'warn',
+            'count': zb_count,
+            'desc': '本章装逼打脸情节过多，读者可能审美疲劳，建议减少炫耀式描写',
+        })
+
+    # 圣母检测：对敌人过于仁慈
+    shengmu_words = ['心软', '不忍', '放过', '饶了', '算了', '毕竟', '可怜']
+    sm_count = sum(content.count(w) for w in shengmu_words)
+    if sm_count >= 2:
+        issues.append({
+            'type': '圣母行为',
+            'level': 'warn',
+            'count': sm_count,
+            'desc': '主角对敌人过于仁慈，读者可能吐槽"圣母心"，建议立场更坚定',
+        })
+
+    # 降智检测：不合理的愚蠢决策
+    jiangzhi_words = ['居然信了', '上当了', '被骗了', '大意了', '疏忽了', '没想到会这样']
+    jz_count = sum(content.count(w) for w in jiangzhi_words)
+    if jz_count >= 2:
+        issues.append({
+            'type': '智商下线',
+            'level': 'warn',
+            'count': jz_count,
+            'desc': '主角做出不合理的愚蠢决策，读者可能吐槽"降智"，建议增加铺垫',
+        })
+
+    # 整体评分
+    score = 100 - len(issues) * 15
+    if score >= 80:
+        level = '优秀'
+    elif score >= 60:
+        level = '一般'
+    else:
+        level = '较差'
+
+    return {
+        'immersive_score': score,
+        'level': level,
+        'issues': issues,
+    }
+
+# F08 - 多视角改写 API
+class RewriteReq(BaseModel):
+    text: str = ''
+    mode: str = 'hot'  # hot: 更燃, sad: 更虐, cool: 更爽
+
+@router.post('/rewrite')
+async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
+    text = req.text or '他站在山顶，看着远方的风景，心中充满了决心。'
+    mode = req.mode
+
+    # 模板化改写（后续接 AI 模型优化）
+    rewrites = {
+        'hot': {
+            'mode': '更燃',
+            'icon': '🔥',
+            'result': f'他猛地站在山巅，衣袍猎猎作响！眼前是万里河山，胸中是万丈豪情！"今日我在此立誓——定要让这天地，都记住我的名字！"双拳紧握，眼中是燃烧的战意！',
+        },
+        'sad': {
+            'mode': '更虐',
+            'icon': '💔',
+            'result': f'他孤独地站在山顶，山风凛冽，吹起他凌乱的发丝。远方云雾缭绕，像极了她离去时的背影。"你说过会等我回来的……可如今，只剩我一个人了。"一滴泪无声滑落，被山风吹散。',
+        },
+        'cool': {
+            'mode': '更爽',
+            'icon': '✨',
+            'result': f'他轻蔑地扫了一眼脚下的群山，嘴角勾起一抹不屑的弧度。"就这点本事？"随手一挥，一道恐怖的气浪席卷而出，整座山峰轰然震动！"弱者，连让我认真的资格都没有。"',
+        },
+    }
+
+    result = rewrites.get(mode, rewrites['hot'])
+    return {
+        'original': text,
+        'mode': result['mode'],
+        'rewritten': result['result'],
+    }

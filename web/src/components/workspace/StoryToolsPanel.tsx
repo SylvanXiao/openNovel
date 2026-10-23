@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -26,6 +26,9 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'characterCheck', label: '人设检查' },
   { key: 'cliff', label: '断章点' },
   { key: 'wordCheck', label: '字数' },
+  { key: 'repeatCheck', label: '重复词' },
+  { key: 'immersiveCheck', label: '代入感' },
+  { key: 'rewrite', label: '改写' },
   { key: 'sensitiveManage', label: '词库' },
 ];
 
@@ -489,6 +492,122 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 {result.best_end_paragraph && (
                   <p className="text-gray-500 mt-1 text-[10px]">建议在第 {result.best_end_paragraph} 段附近结束</p>
                 )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F06 - 重复用词检测 */}
+      {activeTab === 'repeatCheck' && (
+        <div>
+          <button onClick={() => run(`/projects/${projectId}/repeat-check`, { volume, chapter })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '检测中...' : '检测重复用词'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-3">
+              <div>
+                <p className="font-medium mb-1">高频词（≥2次）：</p>
+                <div className="space-y-1">
+                  {result.high_freq_words && result.high_freq_words.map((w: any, i: number) => (
+                    <div key={i} className="flex justify-between p-1.5 bg-yellow-50 dark:bg-yellow-900/20 rounded">
+                      <span>「{w.word}」</span>
+                      <span className="text-yellow-700 dark:text-yellow-300">{w.count} 次</span>
+                    </div>
+                  ))}
+                  {(!result.high_freq_words || result.high_freq_words.length === 0) && (
+                    <p className="text-green-600">✅ 未发现高频词</p>
+                  )}
+                </div>
+              </div>
+              {result.high_freq_patterns && result.high_freq_patterns.length > 0 && (
+                <div>
+                  <p className="font-medium mb-1">高频句式（≥3次）：</p>
+                  <div className="space-y-1">
+                    {result.high_freq_patterns.map((p: any, i: number) => (
+                      <div key={i} className="flex justify-between p-1.5 bg-orange-50 dark:bg-orange-900/20 rounded">
+                        <span>{p.pattern}</span>
+                        <span className="text-orange-700 dark:text-orange-300">{p.count} 次</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F07 - 读者代入感检测 */}
+      {activeTab === 'immersiveCheck' && (
+        <div>
+          <button onClick={() => run(`/projects/${projectId}/immersive-check`, { volume, chapter })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '分析中...' : '分析代入感'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-3">
+              <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                <p>代入感评分：
+                  <span className={`px-1.5 rounded text-[10px] ml-1 ${
+                    result.level === '优秀' ? 'bg-green-100 text-green-700' :
+                    result.level === '一般' ? 'bg-yellow-100 text-yellow-700' :
+                    'bg-red-100 text-red-700'
+                  }`}>
+                    {result.immersive_score} 分（{result.level}）
+                  </span>
+                </p>
+              </div>
+              {result.issues && result.issues.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="font-medium">可能的吐槽点：</p>
+                  {result.issues.map((iss: any, i: number) => (
+                    <div key={i} className="p-2 bg-red-50 dark:bg-red-900/20 rounded">
+                      <p className="font-medium text-red-700 dark:text-red-300">⚠ {iss.type}（{iss.count}次）</p>
+                      <p className="text-gray-600 dark:text-gray-400 mt-1">{iss.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-green-600">✅ 代入感良好，未发现明显吐槽点</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F08 - 多视角改写 */}
+      {activeTab === 'rewrite' && (
+        <div>
+          <div className="mb-3">
+            <label className="text-xs text-gray-500">原文片段</label>
+            <textarea 
+              className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700"
+              rows={3}
+              placeholder="粘贴需要改写的段落..."
+              defaultValue="他站在山顶，看着远方的风景，心中充满了决心。"
+            />
+          </div>
+          <div className="flex gap-2 mb-3">
+            <button onClick={() => run(`/rewrite`, { text: '他站在山顶，看着远方的风景，心中充满了决心。', mode: 'hot' })} disabled={loading}
+              className="px-3 py-1.5 bg-orange-600 text-white text-xs rounded disabled:opacity-50">
+              🔥 更燃
+            </button>
+            <button onClick={() => run(`/rewrite`, { text: '他站在山顶，看着远方的风景，心中充满了决心。', mode: 'sad' })} disabled={loading}
+              className="px-3 py-1.5 bg-blue-600 text-white text-xs rounded disabled:opacity-50">
+              💔 更虐
+            </button>
+            <button onClick={() => run(`/rewrite`, { text: '他站在山顶，看着远方的风景，心中充满了决心。', mode: 'cool' })} disabled={loading}
+              className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded disabled:opacity-50">
+              ✨ 更爽
+            </button>
+          </div>
+          {result && (
+            <div className="mt-3 text-xs space-y-2">
+              <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                <p className="font-medium mb-1">改写结果（{result.mode}）：</p>
+                <p className="text-gray-700 dark:text-gray-300 leading-relaxed">{result.rewritten}</p>
               </div>
             </div>
           )}

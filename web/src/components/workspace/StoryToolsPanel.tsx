@@ -11,27 +11,47 @@ interface StoryToolsPanelProps {
 
 type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
 
-const TABS: { key: TabKey; label: string }[] = [
-  { key: 'sensitive', label: '敏感词' },
-  { key: 'hook', label: '钩子' },
-  { key: 'foreshadow', label: '伏笔' },
-  { key: 'stuck', label: '卡文' },
-  { key: 'shuang', label: '爽点' },
-  { key: 'dropout', label: '弃书' },
-  { key: 'platform', label: '平台' },
-  { key: 'preview', label: '预告' },
-  { key: 'dialogue', label: '对话' },
-  { key: 'titleAnalysis', label: '书名分析' },
-  { key: 'outlineSplit', label: '拆章' },
-  { key: 'characterCheck', label: '人设检查' },
-  { key: 'cliff', label: '断章点' },
-  { key: 'wordCheck', label: '字数' },
-  { key: 'repeatCheck', label: '重复词' },
-  { key: 'immersiveCheck', label: '代入感' },
-  { key: 'continuityCheck', label: '连贯性' },
-  { key: 'characterRelations', label: '关系图' },
-  { key: 'rewrite', label: '改写' },
-  { key: 'sensitiveManage', label: '词库' },
+const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = [
+  {
+    label: '基础检查',
+    tabs: [
+      { key: 'sensitive', label: '敏感词' },
+      { key: 'hook', label: '钩子' },
+      { key: 'foreshadow', label: '伏笔' },
+      { key: 'cliff', label: '断章点' },
+      { key: 'wordCheck', label: '字数' },
+    ],
+  },
+  {
+    label: '写作辅助',
+    tabs: [
+      { key: 'stuck', label: '卡文' },
+      { key: 'shuang', label: '爽点' },
+      { key: 'dialogue', label: '对话' },
+      { key: 'preview', label: '预告' },
+      { key: 'continuityCheck', label: '连贯性' },
+    ],
+  },
+  {
+    label: '优化分析',
+    tabs: [
+      { key: 'repeatCheck', label: '重复词' },
+      { key: 'immersiveCheck', label: '代入感' },
+      { key: 'characterCheck', label: '人设检查' },
+      { key: 'dropout', label: '弃书' },
+      { key: 'platform', label: '平台' },
+    ],
+  },
+  {
+    label: '创作工具',
+    tabs: [
+      { key: 'titleAnalysis', label: '书名分析' },
+      { key: 'outlineSplit', label: '拆章' },
+      { key: 'characterRelations', label: '关系图' },
+      { key: 'rewrite', label: '改写' },
+      { key: 'sensitiveManage', label: '词库' },
+    ],
+  },
 ];
 
 export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelProps) {
@@ -55,15 +75,23 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
     <div className="bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
       <h3 className="text-sm font-semibold mb-3">网文工具</h3>
       
-      <div className="flex gap-1.5 mb-3 flex-wrap">
-        {TABS.map(t => (
-          <button
-            key={t.key}
-            onClick={() => setActiveTab(t.key)}
-            className={`px-2.5 py-1 text-xs rounded ${activeTab === t.key ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}`}
-          >
-            {t.label}
-          </button>
+      {/* 分组标签页 */}
+      <div className="space-y-2 mb-3">
+        {TAB_GROUPS.map(group => (
+          <div key={group.label}>
+            <div className="text-xs text-gray-500 mb-1">{group.label}</div>
+            <div className="flex gap-1.5 flex-wrap">
+              {group.tabs.map(t => (
+                <button
+                  key={t.key}
+                  onClick={() => setActiveTab(t.key)}
+                  className={`px-2.5 py-1 text-xs rounded ${activeTab === t.key ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
 

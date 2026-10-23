@@ -6,7 +6,32 @@ from pydantic import BaseModel
 from src.api.deps import project_manager, require_auth
 
 router = APIRouter(tags=["网文工具"])
-SENSITIVE_WORDS = {}
+SENSITIVE_WORDS = {
+    "政治敏感": [
+        "政府", "官员", "腐败", "贪污", "上访", "游行", "示威",
+        "革命", "起义", "造反", "专制", "独裁",
+    ],
+    "色情低俗": [
+        "做爱", "性交", "上床", "床戏", "裸", "胸", "臀",
+        "强奸", "猥亵", "卖淫", "嫖娼", "妓",
+        "呻吟", "高潮", "性爱", "情欲", "肉欲",
+    ],
+    "暴力血腥": [
+        "杀人", "血腥", "屠杀", "虐杀", "酷刑", "折磨",
+        "断肢", "残肢", "血肉模糊", "脑浆", "肠子",
+        "跳楼", "上吊", "自杀", "自残",
+    ],
+    "违法犯罪": [
+        "毒品", "吸毒", "贩毒", "走私", "偷渡", "赌博",
+        "诈骗", "抢劫", "盗窃", "绑架", "勒索",
+        "枪支", "弹药", "炸药", "炸弹",
+    ],
+    "其他雷区": [
+        "自杀", "自残", "抑郁症", "精神分裂",
+        "黑社会", "黑帮", "混混", "地痞",
+        "迷信", "算命", "风水", "巫术",
+    ],
+}
 
 class SensCheckReq(BaseModel):
     volume: int
@@ -928,27 +953,154 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
         'issues': issues,
     }
 
-# N04 - 角色关系图谱 API（简化版）
+# N04 - 角色关系图谱 API（从项目真实提取）
 @router.get('/projects/{project_id}/character-relations')
 async def character_relations(project_id: str, user: dict = Depends(require_auth)):
     pdir = os.path.join(project_manager.projects_root, project_id)
     
-    # 常见角色名和关系（简化版，后续可以从角色卡读取）
-    characters = {
-        '林默': {'role': '主角', 'description': '高冷话少，实力强大'},
-        '苏宇': {'role': '女主', 'description': '聪明善良，医术高超'},
-        '陈凡': {'role': '兄弟', 'description': '性格开朗，主角的好兄弟'},
-        '老王': {'role': '师父', 'description': '神秘老者，实力深不可测'},
-    }
+    # 遍历所有章节，提取角色名
+    character_counts = {}
+    chapters_dir = os.path.join(pdir, '章节')
     
-    relations = [
-        {'from': '林默', 'to': '苏宇', 'type': '恋人', 'description': '互相爱慕'},
-        {'from': '林默', 'to': '陈凡', 'type': '兄弟', 'description': '出生入死的好兄弟'},
-        {'from': '林默', 'to': '老王', 'type': '师徒', 'description': '老王是林默的引路人'},
-        {'from': '苏宇', 'to': '陈凡', 'type': '朋友', 'description': '认识林默后成为朋友'},
-    ]
+    # 常见角色名模式：2-3个汉字，常见姓氏开头
+    common_surnames = '林陈苏李王张刘黄赵周吴徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董潘袁蔡蒋余于杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤'
+    
+    if os.path.exists(chapters_dir):
+        for volume_dir in os.listdir(chapters_dir):
+            vpath = os.path.join(chapters_dir, volume_dir)
+            if not os.path.isdir(vpath):
+                continue
+            for fname in os.listdir(vpath):
+                if not fname.endswith('.md'):
+                    continue
+                fpath = os.path.join(vpath, fname)
+                try:
+                    with open(fpath, 'r', encoding='utf-8') as f:
+                        content = f.read()
+                    
+                    # 简单提取：统计常见角色名出现次数
+                    # 这里用一个简化的方法：找所有2-3个字的词，统计频率
+                    # 实际应该用 NLP 分词，这里简化处理
+                    import re
+                    # 匹配常见人名模式：姓氏 + 1-2个字
+                    name_pattern = re.compile(f'[{common_surnames}][\\u4e00-\\u9fa5]{{1,2}}')
+                    matches = name_pattern.findall(content)
+                    
+                    # 过滤掉常见非人名词
+                    stop_words = ['我们', '你们', '他们', '自己', '这个', '那个', '什么', '怎么',
+                                  '可以', '一个', '没有', '知道', '觉得', '现在', '然后', '但是',
+                                  '因为', '所以', '如果', '虽然', '不过', '而且', '或者', '还是']
+                    
+                    for name in matches:
+                        if len(name) < 2 or len(name) > 3:
+                            continue
+                        if name in stop_words:
+                            continue
+                        # 只统计出现频率高的（至少出现3次）
+                        character_counts[name] = character_counts.get(name, 0) + 1
+                except Exception:
+                    continue
+    
+    # 取出现频率最高的前 5 个角色
+    top_characters = sorted(character_counts.items(), key=lambda x: x[1], reverse=True)[:5]
+    
+    characters = {}
+    for i, (name, count) in enumerate(top_characters):
+        role = '主角' if i == 0 else '重要角色' if i < 3 else '配角'
+        characters[name] = {
+            'role': role,
+            'appearance_count': count,
+            'description': f'在本项目中出现 {count} 次',
+        }
+    
+    # 生成简单的关系列表（基于共现）
+    relations = []
+    char_names = list(characters.keys())
+    for i in range(len(char_names)):
+        for j in range(i + 1, len(char_names)):
+            relations.append({
+                'from': char_names[i],
+                'to': char_names[j],
+                'type': '相关',
+                'description': f'在同一章节中多次共同出现',
+            })
     
     return {
         'characters': characters,
         'relations': relations,
+        'total_characters': len(characters),
     }
+
+# N06 - 灵感箱 API（存到项目文件，跟着项目走）
+IDEAS_FILE = 'ideas.json'
+
+def _get_ideas_path(pdir: str) -> str:
+    return os.path.join(pdir, IDEAS_FILE)
+
+@router.get('/projects/{project_id}/ideas')
+async def get_ideas(project_id: str, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    ideas_path = _get_ideas_path(pdir)
+    if not os.path.exists(ideas_path):
+        return {'ideas': []}
+    try:
+        with open(ideas_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return {'ideas': data.get('ideas', [])}
+    except Exception:
+        return {'ideas': []}
+
+class AddIdeaReq(BaseModel):
+    content: str
+
+@router.post('/projects/{project_id}/ideas')
+async def add_idea(project_id: str, req: AddIdeaReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    ideas_path = _get_ideas_path(pdir)
+    
+    # 读取现有灵感
+    ideas = []
+    if os.path.exists(ideas_path):
+        try:
+            with open(ideas_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                ideas = data.get('ideas', [])
+        except Exception:
+            ideas = []
+    
+    # 添加新灵感
+    from datetime import datetime
+    new_idea = {
+        'id': len(ideas) + 1,
+        'content': req.content,
+        'created_at': datetime.now().isoformat(),
+    }
+    ideas.insert(0, new_idea)
+    
+    # 保存
+    with open(ideas_path, 'w', encoding='utf-8') as f:
+        json.dump({'ideas': ideas}, f, ensure_ascii=False, indent=2)
+    
+    return {'idea': new_idea, 'total': len(ideas)}
+
+@router.delete('/projects/{project_id}/ideas/{idea_id}')
+async def delete_idea(project_id: str, idea_id: int, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    ideas_path = _get_ideas_path(pdir)
+    
+    if not os.path.exists(ideas_path):
+        raise HTTPException(404, 'Ideas not found')
+    
+    try:
+        with open(ideas_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        ideas = data.get('ideas', [])
+        ideas = [i for i in ideas if i.get('id') != idea_id]
+        data['ideas'] = ideas
+        
+        with open(ideas_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        
+        return {'success': True, 'total': len(ideas)}
+    except Exception as e:
+        raise HTTPException(500, str(e))

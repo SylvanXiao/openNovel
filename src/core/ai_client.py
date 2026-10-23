@@ -52,7 +52,10 @@ async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float 
                 logger.error(f"NVIDIA API错误: {resp.status} - {error_text}")
                 raise Exception(f"AI调用失败: HTTP {resp.status}")
             data = await resp.json()
-            return data["choices"][0]["message"]["content"]
+            content = data["choices"][0]["message"]["content"]
+            if not content:
+                raise Exception("AI返回空内容")
+            return content
 
 
 async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 800, temperature: float = 0.8):

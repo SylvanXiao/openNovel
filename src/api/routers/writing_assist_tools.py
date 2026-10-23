@@ -96,13 +96,15 @@ async def inspiration_generator(project_id: str, body: dict, user: dict = Depend
     result, is_ai = await call_ai_with_fallback(prompt, fallback, max_tokens=400)
     
     ideas = result
-    if is_ai:
+    if is_ai and result:
         lines = [line.strip() for line in result.strip().split('\n') if line.strip()]
         ideas = [line.lstrip('0123456789.、) 】') for line in lines[:8]]
         # 不够就补
         while len(ideas) < 8:
             ideas.extend(fallback())
             break
+    else:
+        ideas = fallback()
     
     return {
         "success": True,

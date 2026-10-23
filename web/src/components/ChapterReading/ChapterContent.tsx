@@ -34,6 +34,27 @@ export function ChapterContent({
 
   const countChars = (s: string) => (s || '').replace(/\s/g, '').length;
 
+  // N01 - 实时助手：敏感词高亮（简化版，后续从API获取完整词库）
+  const SENSITIVE_WORDS = [
+    '政府', '官员', '腐败', '贪污',
+    '做爱', '性交', '上床', '床戏', '裸',
+    '杀人', '血腥', '屠杀', '虐杀',
+    '毒品', '吸毒', '贩毒', '赌博',
+    '自杀', '自残', '抑郁症',
+  ];
+
+  const highlightSensitiveWords = (text: string) => {
+    if (!text) return text;
+    let result = text;
+    SENSITIVE_WORDS.forEach(word => {
+      if (result.includes(word)) {
+        const regex = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+        result = result.replace(regex, `<mark style="background-color: #fecaca; padding: 0 2px; border-radius: 2px;">${word}</mark>`);
+      }
+    });
+    return result;
+  };
+
   const handleSave = () => {
     onChange(editContent);
     if (onSave) {
@@ -108,7 +129,9 @@ export function ChapterContent({
         />
       ) : (
         <div className="whitespace-pre-wrap font-serif leading-loose text-gray-800 dark:text-gray-200">
-          {content || (
+          {content ? (
+            <span dangerouslySetInnerHTML={{ __html: highlightSensitiveWords(content) }} />
+          ) : (
             <span className="text-[var(--muted-foreground)] italic">暂无内容</span>
           )}
         </div>

@@ -88,8 +88,30 @@ class ProjectManager:
             )
             project_dir = os.path.join(self.projects_root, project_id)
             os.makedirs(project_dir, exist_ok=True)
+            
+            # 创建标准目录结构
+            self._create_project_directory_structure(project_dir)
+            
             self._save_project()
             return self.current_project
+    
+    def _create_project_directory_structure(self, project_dir: str):
+        """创建项目标准目录结构"""
+        directories = [
+            "chapters",        # 章节内容
+            "settings",        # 设定资料
+            "settings/characters",  # 角色设定
+            "assets",          # 生成素材
+            "assets/illustrations",  # 插图
+            "reports",         # 检查报告
+            "reports/敏感词检查",
+            "reports/综合检查",
+            "schedules",       # 定时任务配置
+            "conversations",   # 对话记录
+        ]
+        for dir_name in directories:
+            dir_path = os.path.join(project_dir, dir_name)
+            os.makedirs(dir_path, exist_ok=True)
 
     def _save_project(self, project: Optional[ProjectInfo] = None):
         """原子写入项目信息：先写临时文件，再 os.replace 替换"""

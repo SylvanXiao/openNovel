@@ -261,19 +261,33 @@ export function PlatformSidebar() {
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 pb-4">
+        {/* 对话（一级入口，最顶部） */}
+        <div className="px-3 pt-3 pb-1 flex items-center">
+          <span className="flex-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>对话</span>
+          <button
+            onClick={openCreateDialog}
+            title="新建对话"
+            className="p-1 rounded-md hover:bg-[var(--muted)] transition-colors"
+          >
+            <Plus size={15} style={{ color: 'var(--primary)' }} />
+          </button>
+        </div>
+        <div className="space-y-0.5">
+          <button onClick={openCreateDialog} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)', backgroundColor: 'color-mix(in srgb, var(--primary) 8%, transparent)' }}>
+            <MessageSquare size={16} style={{ color: 'var(--primary)' }} />
+            <span>开始新对话</span>
+          </button>
+        </div>
+
         {/* 创作工具 */}
-        <p className="px-3 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>创作工具</p>
+        <p className="px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--muted-foreground)' }}>创作工具</p>
         <div className="space-y-0.5">
           <button onClick={openCreateTask} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
             <PlusCircle size={16} style={{ color: 'var(--muted-foreground)' }} />
             <span>新工作任务</span>
           </button>
-          <button onClick={openCreateDialog} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors hover:bg-[var(--muted)]" style={{ color: 'var(--foreground)' }}>
-            <MessageSquare size={16} style={{ color: 'var(--muted-foreground)' }} />
-            <span>新对话</span>
-          </button>
           {item('schedules', <Clock size={16} />, '定时任务', '/schedules')}
-          {item('abilities', <Puzzle size={16} />, '能力', '/abilities')}
+          {item('abilities', <Puzzle size={16} />, '能力市场', '/abilities')}
         </div>
 
         {/* 小说市场 */}

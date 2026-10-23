@@ -1069,3 +1069,21 @@ async def generate_cover(project_id: str, user: dict = Depends(require_auth)):
     ref = f"/projects/{project_id}/cover"
     _set_project_cover(project_id, ref)
     return {"ok": True, "cover": ref, "source": source, "project_id": project_id}
+
+
+# ── 项目Wiki ──
+
+@router.get("/projects/{project_id}/wiki")
+async def get_project_wiki(project_id: str,
+                             format: str = "json",
+                             user: dict = Depends(require_auth)):
+    """获取项目Wiki（自动生成的项目索引）"""
+    from src.core.project_wiki import scan_project, generate_wiki_markdown
+    
+    project_id = _validate_project_id(project_id)
+    wiki_data = scan_project(project_id, project_manager.projects_root)
+    
+    if format == "markdown":
+        return {"markdown": generate_wiki_markdown(wiki_data)}
+    
+    return wiki_data

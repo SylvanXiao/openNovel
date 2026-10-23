@@ -1767,6 +1767,268 @@ class ApiClient {
   async deleteSchedule(scheduleId: string): Promise<{ ok: boolean }> {
     return this.request(`/schedules/${scheduleId}`, { method: 'DELETE' });
   }
+
+  // ============== 网文工具：书名与简介 ==============
+
+  async generateTitle(projectId: string, data: {
+    genre: string;
+    core_setting?: string;
+    protagonist_name?: string;
+    count?: number;
+  }): Promise<{ titles: string[]; count: number }> {
+    return this.request(`/projects/${projectId}/title/generate`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async selectTitle(projectId: string, data: { title: string }): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/title/select`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async generateIntro(projectId: string, data: {
+    style?: string;
+    length?: 'short' | 'medium' | 'long';
+  }): Promise<{ intros: Record<string, string> }> {
+    return this.request(`/projects/${projectId}/intro/generate`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async generateChapterTitle(projectId: string, data: {
+    chapter_outline?: string;
+    count?: number;
+  }): Promise<{ titles: string[] }> {
+    return this.request(`/projects/${projectId}/chapter-title/generate`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 网文工具：敏感词管理 ==============
+
+  async getSensitiveWords(projectId: string): Promise<{ words: string[]; count: number }> {
+    return this.request(`/projects/${projectId}/sensitive-words`);
+  }
+
+  async addSensitiveWord(projectId: string, word: string): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/sensitive-words`, {
+      method: 'POST',
+      body: JSON.stringify({ word }),
+    });
+  }
+
+  async deleteSensitiveWord(projectId: string, word: string): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/sensitive-words/${encodeURIComponent(word)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async checkSensitiveWords(projectId: string, text: string): Promise<{
+    hits: string[];
+    has_sensitive: boolean;
+    count: number;
+  }> {
+    return this.request(`/projects/${projectId}/sensitive-words/check`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  }
+
+  // ============== 网文工具：写作数据看板 ==============
+
+  async getWritingStats(projectId: string): Promise<{
+    today_words: number;
+    week_words: number;
+    total_words: number;
+    streak_days: number;
+    daily_stats: Array<{ date: string; words: number }>;
+    best_hour: number;
+    avg_daily: number;
+  }> {
+    return this.request(`/projects/${projectId}/writing-stats`);
+  }
+
+  async getWritingGoals(projectId: string): Promise<{
+    daily_goal: number;
+    weekly_goal: number;
+    total_goal: number;
+    current_words: number;
+    progress: number;
+  }> {
+    return this.request(`/projects/${projectId}/writing-goals`);
+  }
+
+  // ============== 网文工具：设计器 ==============
+
+  async cheatDesigner(projectId: string, data: { genre?: string }): Promise<{
+    cheats: Array<{ name: string; description: string; advantage: string; risk: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/tools/cheat-designer`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async villainDesigner(projectId: string, data: { genre?: string }): Promise<{
+    villains: Array<{ type: string; name: string; motivation: string; weakness: string; how_to_defeat: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/tools/villain-designer`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async coolPointDesigner(projectId: string, data: { genre?: string }): Promise<{
+    cool_points: Array<{ name: string; description: string; effect: string; frequency: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/tools/cool-point-designer`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async supportingCharacterDesigner(projectId: string, data: { genre?: string }): Promise<{
+    characters: Array<{ type: string; name: string; role: string; relationship: string; arc: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/tools/supporting-character-designer`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============== 网文工具：写作辅助 ==============
+
+  async stuckHelper(projectId: string, data: { current_plot?: string; stuck_point?: string }): Promise<{
+    suggestions: Array<{ type: string; title: string; description: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/tools/stuck-helper`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async inspirationGenerator(projectId: string, data: { genre?: string; count?: number }): Promise<{
+    ideas: Array<{ category: string; title: string; description: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/tools/inspiration-generator`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async repetitionDetector(projectId: string, text: string): Promise<{
+    repeated_words: Array<{ word: string; count: number }>;
+    total_words: number;
+    repetition_ratio: number;
+  }> {
+    return this.request(`/projects/${projectId}/tools/repetition-detector`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  }
+
+  async dialogueAnalyzer(projectId: string, text: string): Promise<{
+    dialogue_ratio: number;
+    dialogue_chars: number;
+    narration_chars: number;
+    evaluation: string;
+  }> {
+    return this.request(`/projects/${projectId}/tools/dialogue-analyzer`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  }
+
+  // ============== 网文工具：关系与时间线 ==============
+
+  async getRelationshipMap(projectId: string): Promise<{
+    nodes: Array<{ id: string; name: string; type: string; description: string }>;
+    edges: Array<{ source: string; target: string; relationship: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/relationship-map`);
+  }
+
+  async getStoryTimeline(projectId: string): Promise<{
+    events: Array<{ id: string; chapter: number; title: string; description: string; importance: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/story-timeline`);
+  }
+
+  async addTimelineEvent(projectId: string, data: {
+    chapter: number;
+    title: string;
+    description?: string;
+    importance?: 'low' | 'medium' | 'high';
+  }): Promise<{ ok: boolean; event: Record<string, unknown> }> {
+    return this.request(`/projects/${projectId}/story-timeline`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteTimelineEvent(projectId: string, eventId: string): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/story-timeline/${eventId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // ============== 网文工具：评论与计划 ==============
+
+  async analyzeComments(projectId: string, comments: string[]): Promise<{
+    positive: number;
+    negative: number;
+    neutral: number;
+    satisfaction: number;
+    keywords: string[];
+  }> {
+    return this.request(`/projects/${projectId}/comments/analyze`, {
+      method: 'POST',
+      body: JSON.stringify({ comments }),
+    });
+  }
+
+  async getWritingPlans(projectId: string): Promise<{
+    plans: Array<{ id: string; title: string; description: string; target_date: string; status: string }>;
+  }> {
+    return this.request(`/projects/${projectId}/writing-plans`);
+  }
+
+  async createWritingPlan(projectId: string, data: {
+    title: string;
+    description?: string;
+    target_date?: string;
+  }): Promise<{ ok: boolean; plan: Record<string, unknown> }> {
+    return this.request(`/projects/${projectId}/writing-plans`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getUpdateReminder(projectId: string): Promise<{
+    enabled: boolean;
+    remind_time: string;
+    remind_before: number;
+    message: string;
+  }> {
+    return this.request(`/projects/${projectId}/update-reminder`);
+  }
+
+  async updateUpdateReminder(projectId: string, data: {
+    enabled?: boolean;
+    remind_time?: string;
+    remind_before?: number;
+    message?: string;
+  }): Promise<{ ok: boolean; message: string }> {
+    return this.request(`/projects/${projectId}/update-reminder`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
 }
 
 // 导出单例

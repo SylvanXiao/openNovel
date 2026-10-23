@@ -9,9 +9,15 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
+type TabKey = 'fullCheck' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
 
 const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = [
+  {
+    label: '一键检查',
+    tabs: [
+      { key: 'fullCheck', label: '🚀 综合检查' },
+    ],
+  },
   {
     label: '基础检查',
     tabs: [
@@ -55,7 +61,7 @@ const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = 
 ];
 
 export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelProps) {
-  const [activeTab, setActiveTab] = useState<TabKey>('sensitive');
+  const [activeTab, setActiveTab] = useState<TabKey>('fullCheck');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
 
@@ -69,6 +75,11 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       setResult({ error: '请求失败' });
     }
     setLoading(false);
+  };
+
+  // 自动运行综合检查
+  const runFullCheck = () => {
+    run(`/projects/${projectId}/full-check`, { volume, chapter });
   };
 
   return (
@@ -94,6 +105,80 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           </div>
         ))}
       </div>
+
+      {/* 🚀 一键综合检查 */}
+      {activeTab === 'fullCheck' && (
+        <div>
+          <button onClick={runFullCheck} disabled={loading}
+            className="w-full px-4 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm rounded-lg disabled:opacity-50 font-medium">
+            {loading ? '⏳ 综合检查中...' : '🚀 一键综合检查'}
+          </button>
+          {result && !result.error && (
+            <div className="mt-4 space-y-3">
+              {/* 综合评分卡片 */}
+              <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg p-4 text-center">
+                <p className="text-3xl font-bold text-blue-600">{result.score}</p>
+                <p className="text-sm text-gray-600 mt-1">本章质量评分</p>
+                <span className={`inline-block mt-2 px-3 py-1 text-xs rounded-full ${
+                  result.level === '优秀' ? 'bg-green-100 text-green-700' :
+                  result.level === '良好' ? 'bg-blue-100 text-blue-700' :
+                  result.level === '一般' ? 'bg-yellow-100 text-yellow-700' :
+                  'bg-red-100 text-red-700'
+                }`}>
+                  {result.level}
+                </span>
+              </div>
+
+              {/* 基本信息 */}
+              <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="bg-gray-50 dark:bg-gray-800 rounded p-2">
+                  <p className="text-gray-500">字数</p>
+                  <p className="font-medium">{result.total_chars || 0}</p>
+                </div>
+                <div className="bg-gray-50 dark:bg-gray-800 rounded p-2">
+                  <p className="text-gray-500">问题数</p>
+                  <p className="font-medium">{result.issues_count || 0}</p>
+                </div>
+                <div className="bg-gray-50 dark:bg-gray-800 rounded p-2">
+                  <p className="text-gray-500">AI建议</p>
+                  <p className="font-medium">{result.is_ai ? '✅' : '❌'}</p>
+                </div>
+              </div>
+
+              {/* 问题列表 */}
+              {result.issues && result.issues.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium mb-2">发现的问题：</p>
+                  <div className="space-y-1.5">
+                    {result.issues.map((issue: any, i: number) => (
+                      <div key={i} className={`flex items-start gap-2 text-xs p-2 rounded ${
+                        issue.level === 'warn' ? 'bg-red-50 dark:bg-red-900/20' : 'bg-yellow-50 dark:bg-yellow-900/20'
+                      }`}>
+                        <span>{issue.level === 'warn' ? '⚠️' : '💡'}</span>
+                        <div>
+                          <p className="font-medium">{issue.type}</p>
+                          <p className="text-gray-600 dark:text-gray-400">{issue.desc}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* AI改进建议 */}
+              {result.ai_advice && (
+                <div className="bg-purple-50 dark:bg-purple-900/20 rounded-lg p-3">
+                  <p className="text-xs font-medium mb-2">🤖 AI 改进建议：</p>
+                  <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-line">{result.ai_advice}</p>
+                </div>
+              )}
+            </div>
+          )}
+          {result && result.error && (
+            <p className="mt-3 text-xs text-red-500">❌ {result.error}</p>
+          )}
+        </div>
+      )}
 
       {/* 敏感词预检 */}
       {activeTab === 'sensitive' && (

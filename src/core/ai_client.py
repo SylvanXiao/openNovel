@@ -9,7 +9,7 @@ from src.core.secret_store import resolve_secret
 logger = logging.getLogger(__name__)
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NVIDIA_MODEL = "nvidia/llama-3.3-70b-instruct"
 NVIDIA_PROXY = "http://127.0.0.1:4780"
 
 

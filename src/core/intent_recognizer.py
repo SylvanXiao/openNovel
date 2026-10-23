@@ -68,6 +68,66 @@ INTENT_RULES = [
         "skill": "review_chapter",
         "description": "审校和润色章节",
     },
+    {
+        "intent": "create_outline",
+        "name": "写大纲",
+        "patterns": [
+            r"写.*大纲", r"大纲.*怎么写", r"剧情.*规划", r"故事.*大纲",
+            r"帮我.*大纲", r"构思.*剧情",
+        ],
+        "skill": "create_outline",
+        "description": "生成小说大纲和剧情规划",
+    },
+    {
+        "intent": "create_character",
+        "name": "设计角色",
+        "patterns": [
+            r"设计.*角色", r"角色.*设计", r"主角.*设定", r"人物.*设定",
+            r"配角", r"反派", r"人物.*小传",
+        ],
+        "skill": "create_character",
+        "description": "设计主角和配角人物",
+    },
+    {
+        "intent": "create_world",
+        "name": "世界观设定",
+        "patterns": [
+            r"世界观", r"设定.*世界", r"背景.*设定", r"世界.*架构",
+            r"修炼体系", r"力量体系", r"地图",
+        ],
+        "skill": "create_world",
+        "description": "构建小说世界观和设定",
+    },
+    {
+        "intent": "stuck_help",
+        "name": "卡文求助",
+        "patterns": [
+            r"卡文", r"写不下去", r"不知道.*写什么", r"没思路",
+            r"灵感.*枯竭", r"接下来.*怎么办",
+        ],
+        "skill": "stuck_help",
+        "description": "卡文了，帮你想办法推进剧情",
+    },
+    {
+        "intent": "reader_analysis",
+        "name": "读者分析",
+        "patterns": [
+            r"读者.*评论", r"评论.*分析", r"读者.*喜欢", r"数据.*分析",
+            r"追读", r"订阅", r"读者.*反馈",
+        ],
+        "skill": "reader_analysis",
+        "description": "分析读者评论和反馈数据",
+    },
+    {
+        "intent": "writing_stats",
+        "name": "写作统计",
+        "patterns": [
+            r"写作.*统计", r"写了.*多久", r"今天.*写了.*字", r"效率",
+            r"字数.*统计", r"日更",
+        ],
+        "skill": "writing_stats",
+        "description": "统计写作效率和字数",
+    },
 ]
 
 

@@ -144,3 +144,12 @@ async def render_scene_template(template_id: str,
     if not prompt:
         raise HTTPException(404, "场景模板不存在")
     return {"prompt": prompt}
+
+
+# ── 产品模式 ──
+
+@router.get("/product-modes")
+async def list_product_modes(user: dict = Depends(require_auth)):
+    """获取产品三模式列表"""
+    from src.core.product_modes import get_modes
+    return {"modes": get_modes()}

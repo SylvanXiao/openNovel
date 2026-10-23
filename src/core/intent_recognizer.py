@@ -128,6 +128,17 @@ INTENT_RULES = [
         "skill": "writing_stats",
         "description": "统计写作效率和字数",
     },
+    {
+        "intent": "install_ability",
+        "name": "安装技能/插件",
+        "patterns": [
+            r"安装.*技能", r"装个.*技能", r"添加.*技能", r"下载.*技能",
+            r"安装.*插件", r"装个.*插件", r"添加.*插件",
+            r"技能市场", r"能力市场", r"有什么技能",
+        ],
+        "skill": "install_ability",
+        "description": "安装新的技能或插件",
+    },
 ]
 
 

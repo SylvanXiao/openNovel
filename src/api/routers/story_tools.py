@@ -731,35 +731,69 @@ class RewriteReq(BaseModel):
     text: str = ''
     mode: str = 'hot'  # hot: 更燃, sad: 更虐, cool: 更爽
 
+# 模板降级方案（AI 不可用时使用）
+REWRITE_TEMPLATES = {
+    'hot': {
+        'mode': '更燃',
+        'icon': '🔥',
+        'result': '他猛地站在山巅，衣袍猎猎作响！眼前是万里河山，胸中是万丈豪情！"今日我在此立誓——定要让这天地，都记住我的名字！"双拳紧握，眼中是燃烧的战意！',
+    },
+    'sad': {
+        'mode': '更虐',
+        'icon': '💔',
+        'result': '他孤独地站在山顶，山风凛冽，吹起他凌乱的发丝。远方云雾缭绕，像极了她离去时的背影。"你说过会等我回来的……可如今，只剩我一个人了。"一滴泪无声滑落，被山风吹散。',
+    },
+    'cool': {
+        'mode': '更爽',
+        'icon': '✨',
+        'result': '他轻蔑地扫了一眼脚下的群山，嘴角勾起一抹不屑的弧度。"就这点本事？"随手一挥，一道恐怖的气浪席卷而出，整座山峰轰然震动！"弱者，连让我认真的资格都没有。"',
+    },
+}
+
 @router.post('/rewrite')
 async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
     text = req.text or '他站在山顶，看着远方的风景，心中充满了决心。'
     mode = req.mode
 
-    # 模板化改写（后续接 AI 模型优化）
-    rewrites = {
-        'hot': {
-            'mode': '更燃',
-            'icon': '🔥',
-            'result': f'他猛地站在山巅，衣袍猎猎作响！眼前是万里河山，胸中是万丈豪情！"今日我在此立誓——定要让这天地，都记住我的名字！"双拳紧握，眼中是燃烧的战意！',
-        },
-        'sad': {
-            'mode': '更虐',
-            'icon': '💔',
-            'result': f'他孤独地站在山顶，山风凛冽，吹起他凌乱的发丝。远方云雾缭绕，像极了她离去时的背影。"你说过会等我回来的……可如今，只剩我一个人了。"一滴泪无声滑落，被山风吹散。',
-        },
-        'cool': {
-            'mode': '更爽',
-            'icon': '✨',
-            'result': f'他轻蔑地扫了一眼脚下的群山，嘴角勾起一抹不屑的弧度。"就这点本事？"随手一挥，一道恐怖的气浪席卷而出，整座山峰轰然震动！"弱者，连让我认真的资格都没有。"',
-        },
-    }
+    # 先尝试调用 AI 模型
+    ai_rewritten = None
+    try:
+        from src.core.model_manager import ModelManager
+        # 创建一个临时的 model manager 实例
+        mm = ModelManager(enable_router=False)
+        prompt = f"""请把下面这段文字改写成网文风格的【{REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])['mode']}】版本：
 
-    result = rewrites.get(mode, rewrites['hot'])
+原文：{text}
+
+要求：
+1. 保持原意，但更有网文的感觉
+2. 更有画面感和情绪张力
+3. 不要超过 100 字
+4. 直接输出改写后的文字，不要解释"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_rewritten = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，降级到模板
+        pass
+
+    # 如果 AI 成功了就用 AI 的结果，否则用模板
+    if ai_rewritten:
+        result = {
+            'mode': REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])['mode'],
+            'icon': REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])['icon'],
+            'result': ai_rewritten,
+            'is_ai': True,
+        }
+    else:
+        result = REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])
+
     return {
         'original': text,
         'mode': result['mode'],
         'rewritten': result['result'],
+        'is_ai': result.get('is_ai', False),
     }
 
 # N02 - 全书健康度仪表盘 API

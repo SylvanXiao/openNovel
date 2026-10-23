@@ -139,6 +139,16 @@ INTENT_RULES = [
         "skill": "install_ability",
         "description": "安装新的技能或插件",
     },
+    {
+        "intent": "create_schedule",
+        "name": "创建定时任务",
+        "patterns": [
+            r"每天.*写", r"定时.*任务", r"自动.*更新", r"每天.*更新",
+            r"定时.*写", r"自动.*写", r"每天.*早上.*写",
+        ],
+        "skill": "create_schedule",
+        "description": "创建定时自动写作任务",
+    },
 ]
 
 

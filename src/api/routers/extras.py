@@ -236,6 +236,19 @@ async def general_chat(request: GeneralChatRequest, user: dict = Depends(require
 用户说：{user_message}
 请友好地回复，格式清晰。
 """
+        elif intent_id == "create_schedule":
+            prompt = f"""你是一位网文创作助手，用户想创建定时自动写作任务。
+
+目前支持的定时任务有：
+1. 每天早上自动写一章
+2. 定时检查敏感词
+3. 定时生成章节标题
+
+你可以告诉用户，创建定时任务需要到定时任务页面去设置，或者告诉他具体的操作步骤。
+
+用户说：{user_message}
+请友好地回复，格式清晰。
+"""
         else:
             # 其他意图，用通用prompt
             prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。

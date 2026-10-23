@@ -165,9 +165,50 @@ async def general_chat(request: GeneralChatRequest, user: dict = Depends(require
     
     # 2. 构建提示词
     if detected:
-        # 识别到意图，构建对应的技能提示
+        intent_id = detected["intent"]
         intent_name = detected["name"]
-        prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。
+        
+        # 根据不同意图，用不同的专业prompt
+        if intent_id == "generate_title":
+            prompt = f"""你是一位资深网文编辑，精通各大平台爆款书名规律。
+用户需求：{user_message}
+
+请生成5-8个吸引人的小说书名，要求：
+1. 符合当前网文流行趋势（书名带悬念/反差/爽点）
+2. 每个书名不超过8个字，容易记忆
+3. 风格多样：有霸气的、有悬念的、有搞笑的
+4. 输出格式：每个书名一行，后面加一句简短的理由
+
+示例：
+《深渊觉醒》 - 暗示主角从底层崛起，有爽感
+《末世进化》 - 点明题材，吸引末世爱好者
+"""
+        elif intent_id == "create_outline":
+            prompt = f"""你是一位资深网文作者，擅长设计故事大纲。
+用户需求：{user_message}
+
+请设计一个完整的故事大纲，包括：
+1. 核心设定（世界观/金手指/主角设定）
+2. 故事主线（三幕式结构：开端-发展-高潮）
+3. 主要冲突和爽点设计
+4. 卷数规划和每卷的核心剧情
+
+输出格式清晰，分点说明。
+"""
+        elif intent_id == "stuck_helper":
+            prompt = f"""你是一位资深网文作者，最擅长帮卡文的作者找到灵感。
+用户现在卡文了，说：{user_message}
+
+请给出3个不同的剧情发展方向，每个方向：
+1. 具体的剧情节点（接下来发生什么）
+2. 为什么这样写会吸引人
+3. 怎么自然过渡到下一段
+
+要接地气，不要太虚。
+"""
+        else:
+            # 其他意图，用通用prompt
+            prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。
 用户的具体需求是：{user_message}
 
 请直接给出专业的结果，不要废话，格式清晰。

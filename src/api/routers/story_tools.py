@@ -282,7 +282,43 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
         level = '中等'
     else:
         level = '平淡'
-    return {'density': density, 'level': level, 'details': results, 'total_chars': total_chars}
+    
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请分析下面这一章的爽点分布，并给出改进建议。
+
+章节内容摘要：
+{content[:1000]}
+
+当前爽点密度：{density}/千字（{level}）
+
+各类型统计：
+{results}
+
+请输出：
+1. 一段简短的评价（50字以内）：这一章的爽点节奏是否合理？
+2. 一条具体的改进建议（如果需要的话）
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
+    return {
+        'density': density,
+        'level': level,
+        'details': results,
+        'total_chars': total_chars,
+        'ai_suggestion': ai_suggestion,
+        'is_ai': ai_suggestion is not None,
+    }
 
 # 章末预告生成 API
 @router.post('/projects/{project_id}/chapter-preview')
@@ -344,7 +380,42 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
         issues.append({'type': '结尾平淡', 'level': 'warn', 'desc': '章末没有悬念钩子'})
     dropout_score = len(issues) * 20
     level = '高风险' if dropout_score >= 60 else '中风险' if dropout_score >= 30 else '低风险'
-    return {'dropout_score': dropout_score, 'level': level, 'issues': issues}
+    
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位挑剔的网文读者。请站在读者视角，评估下面这一章的弃书风险，并给出改进建议。
+
+章节内容摘要：
+{content[:1000]}
+
+当前弃书风险评分：{dropout_score}/100（{level}）
+
+发现的问题：
+{issues}
+
+请输出：
+1. 一段简短的评价（50字以内）：作为读者，你会想继续看下去吗？
+2. 一条最关键的改进建议：怎么改能让读者不弃书？
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
+    return {
+        'dropout_score': dropout_score,
+        'level': level,
+        'issues': issues,
+        'ai_suggestion': ai_suggestion,
+        'is_ai': ai_suggestion is not None,
+    }
 
 # 平台规则适配 API
 PLATFORM_RULES = {

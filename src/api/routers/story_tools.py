@@ -1648,3 +1648,98 @@ async def ai_chat(project_id: str, req: ChatReq, user: dict = Depends(require_au
             'is_ai': False,
             'error': str(e)
         }
+
+# ============================================================
+# 🚀 P2: 读者评论情感分析 API
+# ============================================================
+class CommentAnalysisReq(BaseModel):
+    comments: list  # ["评论1", "评论2", ...]
+
+@router.post('/projects/{project_id}/comment-analysis')
+async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict = Depends(require_auth)):
+    """读者评论情感分析：自动分析好评率、喜欢什么、吐槽什么"""
+    if not req.comments or len(req.comments) == 0:
+        return {
+            'total': 0,
+            'positive_rate': 0,
+            'summary': '暂无评论',
+            'likes': [],
+            'dislikes': [],
+            'suggestions': [],
+            'is_ai': False,
+        }
+    
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        
+        comments_text = "\n".join([f"- {c}" for c in req.comments[:50]])  # 最多分析50条
+        
+        prompt = f"""你是一位资深网文编辑，请分析下面这些读者评论。
+
+评论列表：
+{comments_text}
+
+请输出：
+1. 好评率（百分比）
+2. 读者最喜欢的3点（每点一句话）
+3. 读者最吐槽的3点（每点一句话）
+4. 读者最想看的3个后续方向（每点一句话）
+
+直接输出JSON格式，不要其他文字。格式：
+{{
+  "positive_rate": 85,
+  "likes": ["xxx", "xxx", "xxx"],
+  "dislikes": ["xxx", "xxx", "xxx"],
+  "suggestions": ["xxx", "xxx", "xxx"]
+}}"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=400)
+        
+        if result.get('success'):
+            try:
+                # 尝试解析JSON
+                import json
+                reply = result['response'].strip()
+                # 去掉可能的markdown代码块
+                if reply.startswith('```'):
+                    reply = reply.split('\n', 1)[1].rsplit('```', 1)[0].strip()
+                data = json.loads(reply)
+                return {
+                    'total': len(req.comments),
+                    'positive_rate': data.get('positive_rate', 0),
+                    'likes': data.get('likes', []),
+                    'dislikes': data.get('dislikes', []),
+                    'suggestions': data.get('suggestions', []),
+                    'summary': f'共分析 {len(req.comments)} 条评论，好评率 {data.get("positive_rate", 0)}%',
+                    'is_ai': True,
+                }
+            except Exception as e:
+                # JSON解析失败，用规则模板
+                pass
+        
+        # 降级：简单规则统计
+        positive_words = ['好看', '精彩', '不错', '喜欢', '牛', '强', '赞', '期待', '追更', '给力']
+        positive_count = sum(1 for c in req.comments if any(w in c for w in positive_words))
+        rate = round(positive_count / len(req.comments) * 100, 1)
+        
+        return {
+            'total': len(req.comments),
+            'positive_rate': rate,
+            'likes': ['暂无法分析具体喜欢点'],
+            'dislikes': ['暂无法分析具体吐槽点'],
+            'suggestions': ['暂无法分析读者期待'],
+            'summary': f'共 {len(req.comments)} 条评论，好评率约 {rate}%（规则统计）',
+            'is_ai': False,
+        }
+    except Exception as e:
+        return {
+            'total': len(req.comments),
+            'positive_rate': 0,
+            'likes': [],
+            'dislikes': [],
+            'suggestions': [],
+            'summary': '分析失败，请稍后再试',
+            'is_ai': False,
+            'error': str(e),
+        }

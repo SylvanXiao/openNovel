@@ -9,13 +9,14 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'fullCheck' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
+type TabKey = 'fullCheck' | 'commentAnalysis' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
 
 const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = [
   {
     label: '一键检查',
     tabs: [
       { key: 'fullCheck', label: '🚀 综合检查' },
+      { key: 'commentAnalysis', label: '💬 评论分析' },
     ],
   },
   {
@@ -68,6 +69,10 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   const [chatMessages, setChatMessages] = useState<{role: 'user' | 'assistant', content: string}[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+  // 评论分析状态
+  const [commentInput, setCommentInput] = useState('');
+  const [commentResult, setCommentResult] = useState<any>(null);
+  const [commentLoading, setCommentLoading] = useState(false);
 
   const run = async (url: string, body: any = {}) => {
     setLoading(true);
@@ -104,6 +109,23 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       setChatMessages(prev => [...prev, { role: 'assistant', content: '抱歉，网络出错了，请稍后再试' }]);
     }
     setChatLoading(false);
+  };
+
+  // 运行评论分析
+  const runCommentAnalysis = async () => {
+    const comments = commentInput.split('\n').filter(c => c.trim());
+    if (comments.length === 0 || commentLoading) return;
+    setCommentLoading(true);
+    setCommentResult(null);
+    try {
+      const res = await api.post(`/projects/${projectId}/comment-analysis`, {
+        comments
+      }) as any;
+      setCommentResult(res.data);
+    } catch (e) {
+      setCommentResult({ error: '请求失败' });
+    }
+    setCommentLoading(false);
   };
 
   return (
@@ -264,6 +286,69 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           )}
           {result && result.error && (
             <p className="mt-3 text-xs text-red-500">❌ {result.error}</p>
+          )}
+        </div>
+      )}
+
+      {/* 💬 评论分析 */}
+      {activeTab === 'commentAnalysis' && (
+        <div>
+          <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
+            粘贴读者评论（每行一条），AI自动分析好评率、喜欢点、吐槽点和期待方向
+          </p>
+          <textarea
+            value={commentInput}
+            onChange={(e) => setCommentInput(e.target.value)}
+            placeholder={"读者1：这章太爽了！\n读者2：作者加油，期待后续！\n读者3：节奏有点慢，希望快点进入主线..."}
+            className="w-full h-32 px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 mb-3"
+          />
+          <button onClick={runCommentAnalysis} disabled={commentLoading || !commentInput.trim()}
+            className="px-4 py-2 bg-gradient-to-r from-green-600 to-teal-600 text-white text-sm rounded-lg disabled:opacity-50">
+            {commentLoading ? '⏳ 分析中...' : '🔍 开始分析'}
+          </button>
+
+          {commentResult && !commentResult.error && (
+            <div className="mt-4 space-y-3">
+              {/* 好评率卡片 */}
+              <div className="bg-gradient-to-r from-green-50 to-teal-50 dark:from-green-900/20 dark:to-teal-900/20 rounded-lg p-4 text-center">
+                <p className="text-3xl font-bold text-green-600">{commentResult.positive_rate}%</p>
+                <p className="text-sm text-gray-600 mt-1">好评率</p>
+                <p className="text-xs text-gray-500 mt-1">{commentResult.summary}</p>
+              </div>
+
+              {/* 喜欢的点 */}
+              {commentResult.likes && commentResult.likes.length > 0 && (
+                <div className="bg-green-50 dark:bg-green-900/20 rounded-lg p-3">
+                  <p className="text-xs font-medium mb-2">👍 读者最喜欢：</p>
+                  {commentResult.likes.map((item: string, i: number) => (
+                    <p key={i} className="text-xs text-gray-700 dark:text-gray-300 mb-1">• {item}</p>
+                  ))}
+                </div>
+              )}
+
+              {/* 吐槽的点 */}
+              {commentResult.dislikes && commentResult.dislikes.length > 0 && (
+                <div className="bg-red-50 dark:bg-red-900/20 rounded-lg p-3">
+                  <p className="text-xs font-medium mb-2">👎 读者最吐槽：</p>
+                  {commentResult.dislikes.map((item: string, i: number) => (
+                    <p key={i} className="text-xs text-gray-700 dark:text-gray-300 mb-1">• {item}</p>
+                  ))}
+                </div>
+              )}
+
+              {/* 读者期待 */}
+              {commentResult.suggestions && commentResult.suggestions.length > 0 && (
+                <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3">
+                  <p className="text-xs font-medium mb-2">🎯 读者最想看：</p>
+                  {commentResult.suggestions.map((item: string, i: number) => (
+                    <p key={i} className="text-xs text-gray-700 dark:text-gray-300 mb-1">• {item}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {commentResult && commentResult.error && (
+            <p className="mt-3 text-xs text-red-500">❌ {commentResult.error}</p>
           )}
         </div>
       )}

@@ -646,10 +646,40 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
             'desc': f'主角称呼不统一：{list(name_counts.keys())}',
         })
     
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请检查下面这一章的角色人设一致性，并给出改进建议。
+
+章节内容摘要：
+{content[:1000]}
+
+检查角色：{req.character_name}
+
+发现的问题：
+{issues}
+
+请输出：
+1. 一段简短的评价（50字以内）：人设有没有 OOC（崩坏）？
+2. 一条最关键的改进建议
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
     return {
         'character': req.character_name,
         'total_issues': len(issues),
         'issues': issues,
+        'ai_suggestion': ai_suggestion,
+        'is_ai': ai_suggestion is not None,
     }
 
 # F04 - 断章点智能推荐 API
@@ -1218,11 +1248,42 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
             'desc': f'上一章结尾主要角色 {prev_chars} 还在场，但本章开头没有提到他们，是视角切换了吗？',
         })
     
+    # 先尝试调用 AI 模型生成连贯性分析
+    ai_analysis = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请对比下面两章的内容，检查连贯性，并给出改进建议。
+
+上一章结尾：
+{prev_content[-300:]}
+
+本章开头：
+{current_content[:300]}
+
+发现的问题：
+{issues}
+
+请输出：
+1. 一段简短的评价（50字以内）：两章衔接自然吗？
+2. 一条最关键的改进建议
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_analysis = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
     return {
         'current_chapter': req.chapter,
         'prev_chapter': prev_chapter,
         'total_issues': len(issues),
         'issues': issues,
+        'ai_analysis': ai_analysis,
+        'is_ai': ai_analysis is not None,
     }
 
 # N04 - 角色关系图谱 API（从项目真实提取）

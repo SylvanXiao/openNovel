@@ -79,7 +79,7 @@ async def generate_titles(project_id: str, request: TitleGenerateRequest,
     
     for i, template in enumerate(templates[:request.count]):
         title = template.format(
-            protagonist=request.protagonist or "主角",
+            protagonist=request.protagonist_name or "主角",
             setting=setting,
         )
         generated.append({

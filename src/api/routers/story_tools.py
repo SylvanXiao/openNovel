@@ -1750,6 +1750,9 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
 @router.get('/projects/{project_id}/writing-stats')
 async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
     """写作效率统计：统计每天写了多少字、写作时长、连续天数"""
+    import os
+    from datetime import datetime, timedelta
+    
     pdir = os.path.join(project_manager.projects_root, project_id)
     chapters_dir = os.path.join(pdir, '章节')
     
@@ -1763,9 +1766,6 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
             'best_hour': 0,
             'avg_daily': 0,
         }
-    
-    from datetime import datetime, timedelta
-    import os
     
     # 收集所有章节文件
     chapter_files = []

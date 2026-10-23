@@ -13,8 +13,12 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
 from src.api.deps import project_manager, _validate_project_id, require_auth
+from src.core.version_manager import VersionManager
 
 router = APIRouter(tags=["章节编辑器"])
+
+# 版本管理器
+version_manager = VersionManager(project_manager.projects_root)
 
 
 class ChapterSave(BaseModel):
@@ -189,11 +193,35 @@ async def save_chapter(project_id: str, volume: int, chapter: int,
     if old_filename and old_filename != new_filename:
         old_filepath = os.path.join(volume_dir, old_filename)
         if os.path.exists(old_filepath):
+            # 删除前先保存旧版本
+            try:
+                with open(old_filepath, 'r', encoding='utf-8') as f:
+                    old_content = f.read()
+                version_manager.save_version(
+                    project_id, volume, chapter,
+                    body.title, old_content,
+                    note="保存前自动快照"
+                )
+            except:
+                pass
             os.remove(old_filepath)
     
     # 写入内容
     with open(new_filepath, 'w', encoding='utf-8') as f:
         f.write(body.content)
+    
+    # 自动保存版本快照（限频：只在内容变化较大时保存）
+    # 这里简单处理：每次保存都保存版本，由版本管理器自动清理旧版本
+    try:
+        version_manager.save_version(
+            project_id, volume, chapter,
+            body.title, body.content,
+            note="手动保存"
+        )
+        # 清理旧版本，只保留最近20个
+        version_manager.cleanup_old_versions(project_id, volume, chapter, keep_count=20)
+    except:
+        pass  # 版本保存失败不影响主流程
     
     return {
         "success": True,
@@ -328,4 +356,58 @@ async def export_chapters_txt(project_id: str, volume: Optional[int] = None,
         "success": True,
         "content": "\n".join(all_content),
         "format": "txt",
+    }
+
+
+# ═══════════════ 版本管理API ═══════════════
+
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions")
+async def list_chapter_versions(project_id: str, volume: int, chapter: int,
+                                  user: dict = Depends(require_auth)):
+    """获取章节历史版本列表"""
+    project_id = _validate_project_id(project_id)
+    versions = version_manager.list_versions(project_id, volume, chapter)
+    return {
+        "success": True,
+        "volume": volume,
+        "chapter": chapter,
+        "versions": versions,
+        "total": len(versions),
+    }
+
+
+@router.get("/projects/{project_id}/chapters/{volume}/{chapter}/versions/{version}")
+async def get_chapter_version(project_id: str, volume: int, chapter: int,
+                                version: int, user: dict = Depends(require_auth)):
+    """获取指定版本的章节内容"""
+    project_id = _validate_project_id(project_id)
+    result = version_manager.get_version(project_id, volume, chapter, version)
+    if not result:
+        raise HTTPException(status_code=404, detail="版本不存在")
+    
+    return {
+        "success": True,
+        "volume": volume,
+        "chapter": chapter,
+        "version": result,
+    }
+
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/rollback")
+async def rollback_chapter(project_id: str, volume: int, chapter: int,
+                            body: dict, user: dict = Depends(require_auth)):
+    """回滚到指定版本"""
+    project_id = _validate_project_id(project_id)
+    version = body.get("version")
+    if not version:
+        raise HTTPException(status_code=400, detail="缺少version参数")
+    
+    result = version_manager.rollback(project_id, volume, chapter, int(version))
+    if not result:
+        raise HTTPException(status_code=404, detail="版本不存在或回滚失败")
+    
+    return {
+        "success": True,
+        "message": f"已回滚到第{version}版",
+        **result,
     }

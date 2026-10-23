@@ -28,13 +28,15 @@ export async function POST(req: NextRequest) {
 
     // 通用对话模式：没有projectId和chapterId时，调用/general-chat
     if (!projectId || !chapterId) {
+        // 把历史消息也传过去，让AI有上下文记忆
+        const history = messages.slice(-10, -1); // 最近10条历史（除了最后一条用户消息）
         const upstream = await fetch(`${BACKEND}/general-chat`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
-            body: JSON.stringify({ message: msg, context, model, project_id: projectId || undefined }),
+            body: JSON.stringify({ message: msg, context, model, project_id: projectId || undefined, history }),
             signal: req.signal,
         });
         

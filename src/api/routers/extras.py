@@ -151,6 +151,7 @@ class GeneralChatRequest(BaseModel):
     context: Optional[str] = None
     model: Optional[str] = None
     project_id: Optional[str] = None  # 可选：如果用户已经在某个项目里
+    history: Optional[list] = None  # 历史对话消息，用于上下文记忆
 
 @router.post("/general-chat")
 async def general_chat(request: GeneralChatRequest, user: dict = Depends(require_auth)):
@@ -160,17 +161,28 @@ async def general_chat(request: GeneralChatRequest, user: dict = Depends(require
     """
     user_message = request.message.strip()
     
+    # 把历史消息整理成上下文
+    history_context = ""
+    if request.history and len(request.history) > 0:
+        history_context = "\n\n之前的对话历史：\n"
+        for msg in request.history[-5:]:  # 最近5条历史
+            role = "用户" if msg.get("role") == "user" else "AI助手"
+            history_context += f"{role}: {msg.get('content', '')}\n"
+    
     # 1. 识别意图
     detected = detect_intent(user_message)
     
     # 2. 构建提示词
+    # 先加历史上下文
+    base_prompt = history_context + "\n" if history_context else ""
+    
     if detected:
         intent_id = detected["intent"]
         intent_name = detected["name"]
         
         # 根据不同意图，用不同的专业prompt
         if intent_id == "generate_title":
-            prompt = f"""你是一位资深网文编辑，精通各大平台爆款书名规律。
+            prompt = f"""{base_prompt}你是一位资深网文编辑，精通各大平台爆款书名规律。
 用户需求：{user_message}
 
 请生成5-8个吸引人的小说书名，要求：

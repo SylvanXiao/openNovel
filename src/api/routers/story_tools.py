@@ -125,13 +125,52 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
         if os.path.exists(ch_file):
             with open(ch_file, "r", encoding="utf-8") as f:
                 recent += f.read()[-500:] + "\n\n"
-    options = [
+    
+    # 模板降级方案
+    template_options = [
         {"title": "方向A：稳扎稳打", "summary": "延续当前剧情线，主角按计划推进，解决眼前的小冲突。适合稳定更新期。", "tone": "平稳推进"},
         {"title": "方向B：插入小高潮", "summary": "突然插入意外事件：反派提前出现、神秘人现身、主角发现惊天秘密。把爽点提前。", "tone": "小高潮"},
         {"title": "方向C：突然反转", "summary": "最信任的人原来是反派？死掉的人其实没死？制造一个让读者炸锅的反转。", "tone": "大反转"}
     ]
-    analysis = "已读取最近 3 章剧情，建议根据当前卷节奏选择：最近 3 章平淡就选 B 或 C；刚打完大 BOSS 就选 A 缓一缓。"
-    return {"options": options, "analysis": analysis}
+    template_analysis = "已读取最近 3 章剧情，建议根据当前卷节奏选择：最近 3 章平淡就选 B 或 C；刚打完大 BOSS 就选 A 缓一缓。"
+    
+    # 先尝试调用 AI 模型
+    ai_options = None
+    ai_analysis = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文作者。作者现在卡文了，请根据最近 3 章的剧情，给出 3 个接下来的剧情方向建议。
+
+最近 3 章剧情摘要：
+{recent[:1000]}
+
+请输出：
+1. 3 个不同的剧情方向（每个方向要有：标题、一句话简介、适合的节奏）
+2. 一段简短的分析，告诉作者当前剧情处于什么阶段，适合选哪个方向
+
+格式要求：用 JSON 格式输出，不要有其他解释文字。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=500)
+        if result.get('success') and result.get('response'):
+            # 尝试解析 AI 返回的 JSON
+            try:
+                import json
+                ai_result = json.loads(result['response'])
+                ai_options = ai_result.get('options', template_options)
+                ai_analysis = ai_result.get('analysis', template_analysis)
+            except:
+                # JSON 解析失败，用模板
+                pass
+    except Exception as e:
+        # AI 调用失败，降级到模板
+        pass
+
+    return {
+        "options": ai_options or template_options,
+        "analysis": ai_analysis or template_analysis,
+        "is_ai": ai_options is not None,
+    }
 
 # 完整敏感词库
 

@@ -446,3 +446,146 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
         'total_issues': len(issues),
         'issues': issues,
     }
+
+# F04 - 断章点智能推荐 API
+class CliffReq(BaseModel):
+    volume: int
+    chapter: int
+
+@router.post('/projects/{project_id}/cliff-recommend')
+async def cliff_recommend(project_id: str, req: CliffReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    total = len(content)
+    # 按段落拆分
+    paragraphs = [p.strip() for p in content.split('\n') if p.strip()]
+    n = len(paragraphs)
+
+    # 识别断章点候选：
+    # 1. 冲突最高点：包含「突然/突然/就在这时/没想到/竟然/居然」等冲突词的段落
+    # 2. 悬念点：包含「？/到底/究竟/怎么会/为什么/是谁」等疑问的段落
+    # 3. 情绪最高点：包含感叹号、激烈情绪词的段落
+    conflict_words = ['突然', '就在这时', '没想到', '竟然', '居然', '猛地', '赫然']
+    suspense_words = ['？', '?', '到底', '究竟', '怎么会', '为什么', '是谁', '究竟']
+    emotion_words = ['！', '!', '怒吼', '咆哮', '崩溃', '绝望', '狂喜', '愤怒']
+
+    candidates = []
+    for i, p in enumerate(paragraphs):
+        pos = int(i / max(n, 1) * total)  # 估算位置
+        # 只考虑后 60% 的段落（前半段不适合断章）
+        if i < n * 0.4:
+            continue
+        score = 0
+        types = []
+        if any(w in p for w in conflict_words):
+            score += 3
+            types.append('冲突')
+        if any(w in p for w in suspense_words):
+            score += 3
+            types.append('悬念')
+        if any(w in p for w in emotion_words):
+            score += 2
+            types.append('情绪')
+        if score > 0:
+            candidates.append({
+                'paragraph_index': i,
+                'position': pos,
+                'types': types,
+                'score': score,
+                'preview': p[:80] + ('...' if len(p) > 80 else ''),
+            })
+
+    # 按分数排序，取 top 3
+    candidates.sort(key=lambda x: x['score'], reverse=True)
+    top3 = candidates[:3]
+
+    # 当前断章位置（章节末尾）的追读率预测
+    ending = content[-300:] if len(content) > 300 else content
+    ending_score = 0
+    if any(w in ending for w in conflict_words):
+        ending_score += 1
+    if any(w in ending for w in suspense_words):
+        ending_score += 2
+    if any(w in ending for w in emotion_words):
+        ending_score += 1
+    if ending_score >= 3:
+        current_retention = '高'
+    elif ending_score >= 1:
+        current_retention = '中'
+    else:
+        current_retention = '低'
+
+    return {
+        'total_chars': total,
+        'total_paragraphs': n,
+        'current_ending_position': total,
+        'current_retention_prediction': current_retention,
+        'recommendations': top3,
+    }
+
+# F05 - 章节字数自适应推荐 API
+PLATFORM_WORD_RULES = {
+    'qidian': {'name': '起点中文网', 'min': 2000, 'max': 4000, 'best': 3000},
+    'fanqie': {'name': '番茄小说', 'min': 2000, 'max': 3000, 'best': 2500},
+    'jjwxc': {'name': '晋江文学城', 'min': 3000, 'max': 6000, 'best': 4000},
+    'zhihu': {'name': '知乎盐选', 'min': 3000, 'max': 5000, 'best': 4000},
+}
+
+@router.get('/word-rules')
+async def get_word_rules(user: dict = Depends(require_auth)):
+    return {'platforms': PLATFORM_WORD_RULES}
+
+@router.post('/projects/{project_id}/word-check')
+async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    total = len(content)
+    rule = PLATFORM_WORD_RULES.get(platform, PLATFORM_WORD_RULES['qidian'])
+
+    # 状态判断
+    if total < rule['min']:
+        status = '不足'
+        suggestion = f'还差 {rule["min"] - total} 字到达最低要求，建议再写一个小情节'
+    elif total > rule['max']:
+        status = '超标'
+        suggestion = f'已超出 {total - rule["max"]} 字，建议拆分成两章或精简冗余描写'
+    elif abs(total - rule['best']) <= 300:
+        status = '最佳'
+        suggestion = f'字数在最佳区间（{rule["best"]}±300），可以在此结束'
+    else:
+        status = '适中'
+        suggestion = f'字数在合理范围，建议在 {rule["best"]} 字附近找一个断章点结束'
+
+    # 最佳结束位置提醒（按段落定位）
+    paragraphs = [p.strip() for p in content.split('\n') if p.strip()]
+    best_end_chars = rule['best']
+    # 找最接近最佳字数的段落末尾
+    cumulative = 0
+    best_para_idx = len(paragraphs) - 1
+    for i, p in enumerate(paragraphs):
+        cumulative += len(p) + 1
+        if cumulative >= best_end_chars:
+            best_para_idx = i
+            break
+
+    return {
+        'platform': rule['name'],
+        'platform_id': platform,
+        'current_words': total,
+        'min_words': rule['min'],
+        'max_words': rule['max'],
+        'best_words': rule['best'],
+        'status': status,
+        'suggestion': suggestion,
+        'best_end_paragraph': best_para_idx + 1,
+    }

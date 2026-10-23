@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -24,6 +24,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'titleAnalysis', label: '书名分析' },
   { key: 'outlineSplit', label: '拆章' },
   { key: 'characterCheck', label: '人设检查' },
+  { key: 'cliff', label: '断章点' },
+  { key: 'wordCheck', label: '字数' },
   { key: 'sensitiveManage', label: '词库' },
 ];
 
@@ -384,6 +386,108 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 ))}
                 {result.total_issues === 0 && (
                   <p className="text-green-600">✅ 人设一致，没有发现 OOC 问题</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F04 - 断章点智能推荐 */}
+      {activeTab === 'cliff' && (
+        <div>
+          <button onClick={() => run(`/projects/${projectId}/cliff-recommend`, { volume, chapter })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '分析中...' : '分析最佳断章点'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-3">
+              <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                <p>当前章节字数：{result.total_chars} 字</p>
+                <p className="mt-1">
+                  当前结尾追读率预测：
+                  <span className={`px-1.5 rounded text-[10px] ml-1 ${
+                    result.current_retention_prediction === '高' ? 'bg-green-100 text-green-700' :
+                    result.current_retention_prediction === '中' ? 'bg-yellow-100 text-yellow-700' :
+                    'bg-red-100 text-red-700'
+                  }`}>
+                    {result.current_retention_prediction}
+                  </span>
+                </p>
+              </div>
+              {result.recommendations && result.recommendations.length > 0 && (
+                <div>
+                  <p className="font-medium mb-1">推荐断章点：</p>
+                  <div className="space-y-2">
+                    {result.recommendations.map((r: any, i: number) => (
+                      <div key={i} className="p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
+                        <div className="flex justify-between items-center">
+                          <span className="font-medium">#{i + 1} 位置 {r.position} 字</span>
+                          <div className="space-x-1">
+                            {r.types && r.types.map((t: string, j: number) => (
+                              <span key={j} className="px-1.5 bg-blue-100 text-blue-700 rounded text-[10px]">{t}</span>
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-gray-600 dark:text-gray-400 mt-1">{r.preview}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {(!result.recommendations || result.recommendations.length === 0) && (
+                <p className="text-gray-500">未找到明显的断章点，建议在冲突或悬念处结束本章</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* F05 - 章节字数自适应推荐 */}
+      {activeTab === 'wordCheck' && (
+        <div>
+          <div className="mb-3">
+            <label className="text-xs text-gray-500">发布平台</label>
+            <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+              <option value="qidian">起点中文网</option>
+              <option value="fanqie">番茄小说</option>
+              <option value="jjwxc">晋江文学城</option>
+              <option value="zhihu">知乎盐选</option>
+            </select>
+          </div>
+          <button onClick={() => run(`/projects/${projectId}/word-check?platform=qidian`, { volume, chapter })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '检查中...' : '检查字数'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-2">
+              <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                <p>平台：{result.platform}</p>
+                <p className="mt-1">当前字数：{result.current_words} 字</p>
+                <p className="text-gray-500 mt-1">
+                  建议区间：{result.min_words} - {result.max_words} 字（最佳 {result.best_words} 字）
+                </p>
+              </div>
+              <div className={`p-2 rounded ${
+                result.status === '最佳' ? 'bg-green-50 dark:bg-green-900/20' :
+                result.status === '适中' ? 'bg-blue-50 dark:bg-blue-900/20' :
+                result.status === '不足' ? 'bg-yellow-50 dark:bg-yellow-900/20' :
+                'bg-red-50 dark:bg-red-900/20'
+              }`}>
+                <p className="font-medium">
+                  状态：
+                  <span className={`px-1.5 rounded text-[10px] ml-1 ${
+                    result.status === '最佳' ? 'bg-green-100 text-green-700' :
+                    result.status === '适中' ? 'bg-blue-100 text-blue-700' :
+                    result.status === '不足' ? 'bg-yellow-100 text-yellow-700' :
+                    'bg-red-100 text-red-700'
+                  }`}>
+                    {result.status}
+                  </span>
+                </p>
+                <p className="text-gray-600 dark:text-gray-400 mt-1">{result.suggestion}</p>
+                {result.best_end_paragraph && (
+                  <p className="text-gray-500 mt-1 text-[10px]">建议在第 {result.best_end_paragraph} 段附近结束</p>
                 )}
               </div>
             </div>

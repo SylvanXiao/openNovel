@@ -53,6 +53,8 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   const [loading, setLoading] = useState(true);
   const [taskSeg, setTaskSeg] = useState("全部");
   const [healthData, setHealthData] = useState<any>(null);
+  const [ideas, setIdeas] = useState<string[]>([]);
+  const [newIdea, setNewIdea] = useState("");
 
   useEffect(() => {
     if (!projectId) return;
@@ -108,12 +110,31 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
       const closed = localStorage.getItem("opennovel_onboard_closed");
       if (closed !== "1") setOnboardOpen(true);
     } catch { /* ignore */ }
+    // N06 - 加载灵感箱
+    try {
+      const saved = localStorage.getItem(`opennovel_ideas_${projectId}`);
+      if (saved) setIdeas(JSON.parse(saved));
+    } catch { /* ignore */ }
     return () => { cancelled = true; };
   }, [projectId]);
 
   const closeOnboard = () => {
     setOnboardOpen(false);
     try { localStorage.setItem("opennovel_onboard_closed", "1"); } catch { /* ignore */ }
+  };
+
+  // N06 - 灵感箱功能
+  const addIdea = () => {
+    if (!newIdea.trim()) return;
+    const updated = [newIdea.trim(), ...ideas];
+    setIdeas(updated);
+    setNewIdea("");
+    try { localStorage.setItem(`opennovel_ideas_${projectId}`, JSON.stringify(updated)); } catch { /* ignore */ }
+  };
+  const deleteIdea = (idx: number) => {
+    const updated = ideas.filter((_, i) => i !== idx);
+    setIdeas(updated);
+    try { localStorage.setItem(`opennovel_ideas_${projectId}`, JSON.stringify(updated)); } catch { /* ignore */ }
   };
 
   const stats = useMemo(() => {
@@ -313,6 +334,49 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             </div>
           </div>
         )}
+
+        {/* N06 - 灵感快速捕捉 */}
+        <div className="rounded-lg border p-4 mb-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles size={16} style={{ color: "var(--primary)" }} />
+            <h3 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>灵感箱</h3>
+            <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>{ideas.length} 条灵感</span>
+          </div>
+          <div className="flex gap-2 mb-3">
+            <input
+              type="text"
+              value={newIdea}
+              onChange={(e) => setNewIdea(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addIdea()}
+              placeholder="💡 突然想到的剧情、人物、金句... 回车快速记录"
+              className="flex-1 px-3 py-2 text-sm border rounded-lg"
+              style={{ borderColor: "var(--border)", backgroundColor: "var(--muted)", color: "var(--foreground)" }}
+            />
+            <button
+              onClick={addIdea}
+              className="px-4 py-2 text-sm rounded-lg text-white hover:opacity-90"
+              style={{ backgroundColor: "var(--primary)" }}
+            >
+              记录
+            </button>
+          </div>
+          {ideas.length > 0 && (
+            <div className="space-y-1.5 max-h-32 overflow-y-auto">
+              {ideas.map((idea, idx) => (
+                <div key={idx} className="flex items-start gap-2 p-2 rounded-lg text-sm" style={{ backgroundColor: "var(--muted)" }}>
+                  <span className="flex-1" style={{ color: "var(--foreground)" }}>{idea}</span>
+                  <button
+                    onClick={() => deleteIdea(idx)}
+                    className="text-xs hover:text-red-500"
+                    style={{ color: "var(--muted-foreground)" }}
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">

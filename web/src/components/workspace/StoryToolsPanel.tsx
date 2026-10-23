@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite';
+type TabKey = 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'sensitive', label: '敏感词' },
@@ -28,6 +28,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'wordCheck', label: '字数' },
   { key: 'repeatCheck', label: '重复词' },
   { key: 'immersiveCheck', label: '代入感' },
+  { key: 'continuityCheck', label: '连贯性' },
+  { key: 'characterRelations', label: '关系图' },
   { key: 'rewrite', label: '改写' },
   { key: 'sensitiveManage', label: '词库' },
 ];
@@ -608,6 +610,79 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
               <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
                 <p className="font-medium mb-1">改写结果（{result.mode}）：</p>
                 <p className="text-gray-700 dark:text-gray-300 leading-relaxed">{result.rewritten}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* N05 - 章节连贯性检查 */}
+      {activeTab === 'continuityCheck' && (
+        <div>
+          <button onClick={() => run(`/projects/${projectId}/continuity-check`, { volume, chapter })} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '检查中...' : '检查连贯性'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-2">
+              <p className="text-gray-500">对比第 {result.prev_chapter} 章和第 {result.current_chapter} 章</p>
+              {result.issues && result.issues.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="font-medium">发现 {result.total_issues} 个问题：</p>
+                  {result.issues.map((iss: any, i: number) => (
+                    <div key={i} className="p-2 rounded" style={{
+                      backgroundColor: iss.severity === 'warn' ? '#fef3c7' : '#dbeafe'
+                    }}>
+                      <p className="font-medium" style={{
+                        color: iss.severity === 'warn' ? '#92400e' : '#1e40af'
+                      }}>
+                        {iss.severity === 'warn' ? '⚠️' : 'ℹ️'} {iss.type}
+                      </p>
+                      <p className="text-gray-600 mt-1">{iss.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-green-600">✅ 连贯性良好，未发现明显问题</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* N04 - 角色关系图谱 */}
+      {activeTab === 'characterRelations' && (
+        <div>
+          <button onClick={() => run(`/projects/${projectId}/character-relations`)} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+            {loading ? '加载中...' : '查看角色关系'}
+          </button>
+          {result && (
+            <div className="mt-3 text-xs space-y-3">
+              <div>
+                <p className="font-medium mb-1">角色列表：</p>
+                <div className="space-y-1">
+                  {Object.entries(result.characters || {}).map(([name, info]: [string, any]) => (
+                    <div key={name} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                      <span className="font-medium">{name}</span>
+                      <span className="ml-2 text-gray-500">（{info.role}）</span>
+                      <p className="text-gray-600 dark:text-gray-400 mt-0.5">{info.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="font-medium mb-1">关系图谱：</p>
+                <div className="space-y-1">
+                  {(result.relations || []).map((rel: any, i: number) => (
+                    <div key={i} className="p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
+                      <span className="font-medium">{rel.from}</span>
+                      <span className="mx-2 text-blue-600">—{rel.type}→</span>
+                      <span className="font-medium">{rel.to}</span>
+                      <p className="text-gray-600 dark:text-gray-400 mt-0.5">{rel.description}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}

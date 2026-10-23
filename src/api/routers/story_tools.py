@@ -829,3 +829,126 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
             'daily_goal': 4000,
         },
     }
+
+# N05 - 章节连贯性检查 API
+class ContinuityReq(BaseModel):
+    volume: int
+    chapter: int
+
+@router.post('/projects/{project_id}/continuity-check')
+async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    
+    # 读取当前章节
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    with open(cf, 'r', encoding='utf-8') as f:
+        current_content = f.read()
+    
+    # 读取上一章
+    prev_chapter = req.chapter - 1
+    if prev_chapter <= 0:
+        return {'issues': [], 'message': '这是第一章，没有上一章可以对比'}
+    
+    prev_cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{prev_chapter:03d}章.md')
+    if not os.path.exists(prev_cf):
+        return {'issues': [], 'message': '上一章文件不存在'}
+    
+    with open(prev_cf, 'r', encoding='utf-8') as f:
+        prev_content = f.read()
+    
+    issues = []
+    
+    # 1. 时间线检查
+    # 上一章结尾的时间提示词
+    prev_time_words = ['三天后', '两天后', '一天后', '一周后', '一个月后', '第二天', '当晚', '半夜']
+    current_time_words = ['三天后', '两天后', '一天后', '一周后', '一个月后', '第二天', '当晚', '半夜']
+    
+    prev_time = None
+    for tw in prev_time_words:
+        if tw in prev_content[-200:]:  # 看上一章结尾200字
+            prev_time = tw
+            break
+    
+    current_time = None
+    for tw in current_time_words:
+        if tw in current_content[:200]:  # 看这一章开头200字
+            current_time = tw
+            break
+    
+    if prev_time and current_time:
+        # 简单判断：如果上一章说"三天后"，这一章开头又说"一个月后"，可能有问题
+        time_map = {'一天后': 1, '两天后': 2, '三天后': 3, '一周后': 7, '一个月后': 30}
+        prev_days = time_map.get(prev_time, 0)
+        current_days = time_map.get(current_time, 0)
+        if current_days < prev_days:
+            issues.append({
+                'type': '时间线矛盾',
+                'severity': 'warn',
+                'desc': f'上一章结尾提到"{prev_time}"，但本章开头又提到"{current_time}"，时间似乎倒流了',
+            })
+    
+    # 2. 主角状态检查（简化版）
+    # 上一章结尾提到受伤/生病
+    injury_words = ['受伤', '重伤', '生病', '晕倒', '昏迷', '吐血']
+    prev_injury = any(w in prev_content[-300:] for w in injury_words)
+    current_healthy = any(w in current_content[:300] for w in ['活蹦乱跳', '生龙活虎', '精神抖擞', '没事人一样'])
+    
+    if prev_injury and current_healthy:
+        issues.append({
+            'type': '状态矛盾',
+            'severity': 'warn',
+            'desc': '上一章结尾主角似乎受伤/生病了，但本章开头就活蹦乱跳了，恢复速度是不是太快了？',
+        })
+    
+    # 3. 地点一致性检查（简化版）
+    # 上一章结尾提到的地点
+    place_words = ['在', '位于', '回到', '来到', '抵达']
+    # 简单检测：上一章结尾和本章开头有没有明显的地点跳跃
+    # 这个比较复杂，先跳过
+    
+    # 4. 人物出场检查
+    # 上一章结尾主要角色，本章开头是否还在
+    main_chars = ['林默', '陈凡', '苏宇', '主角']
+    prev_chars = [c for c in main_chars if c in prev_content[-200:]]
+    current_chars = [c for c in main_chars if c in current_content[:200]]
+    
+    if prev_chars and not current_chars:
+        issues.append({
+            'type': '人物跳跃',
+            'severity': 'info',
+            'desc': f'上一章结尾主要角色 {prev_chars} 还在场，但本章开头没有提到他们，是视角切换了吗？',
+        })
+    
+    return {
+        'current_chapter': req.chapter,
+        'prev_chapter': prev_chapter,
+        'total_issues': len(issues),
+        'issues': issues,
+    }
+
+# N04 - 角色关系图谱 API（简化版）
+@router.get('/projects/{project_id}/character-relations')
+async def character_relations(project_id: str, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    
+    # 常见角色名和关系（简化版，后续可以从角色卡读取）
+    characters = {
+        '林默': {'role': '主角', 'description': '高冷话少，实力强大'},
+        '苏宇': {'role': '女主', 'description': '聪明善良，医术高超'},
+        '陈凡': {'role': '兄弟', 'description': '性格开朗，主角的好兄弟'},
+        '老王': {'role': '师父', 'description': '神秘老者，实力深不可测'},
+    }
+    
+    relations = [
+        {'from': '林默', 'to': '苏宇', 'type': '恋人', 'description': '互相爱慕'},
+        {'from': '林默', 'to': '陈凡', 'type': '兄弟', 'description': '出生入死的好兄弟'},
+        {'from': '林默', 'to': '老王', 'type': '师徒', 'description': '老王是林默的引路人'},
+        {'from': '苏宇', 'to': '陈凡', 'type': '朋友', 'description': '认识林默后成为朋友'},
+    ]
+    
+    return {
+        'characters': characters,
+        'relations': relations,
+    }

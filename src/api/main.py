@@ -275,6 +275,12 @@ from src.api.routers.environment_scene import router as environment_scene_router
 from src.api.routers.chapter_score import router as chapter_score_router
 from src.api.routers.character_tracking import router as character_tracking_router
 from src.api.routers.foreshadowing import router as foreshadowing_router
+from src.api.routers.title_generator import router as title_generator_router
+from src.api.routers.sensitive_words import router as sensitive_words_router
+from src.api.routers.writing_stats import router as writing_stats_router
+from src.api.routers.intro_title import router as intro_title_router
+from src.api.routers.novel_design_tools import router as novel_design_tools_router
+from src.api.routers.writing_assist_tools import router as writing_assist_tools_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -302,6 +308,12 @@ app.include_router(environment_scene_router)
 app.include_router(chapter_score_router)
 app.include_router(character_tracking_router)
 app.include_router(foreshadowing_router)
+app.include_router(title_generator_router)
+app.include_router(sensitive_words_router)
+app.include_router(writing_stats_router)
+app.include_router(intro_title_router)
+app.include_router(novel_design_tools_router)
+app.include_router(writing_assist_tools_router)
 
 # ============== 启动配置 ==============
 

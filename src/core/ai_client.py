@@ -41,7 +41,7 @@ async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: flo
     """
     api_key = resolve_secret("@keyring:workbuddy")
     if not api_key:
-        raise Exception("WorkBuddy API key未配置")
+        raise Exception("WorkBuddy未登录，请先在设置里登录WorkBuddy账号")
     
     url = f"{WORKBUDDY_BASE_URL}/v2/chat/completions"
     headers = {

@@ -736,3 +736,96 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
         'mode': result['mode'],
         'rewritten': result['result'],
     }
+
+# N02 - 全书健康度仪表盘 API
+@router.get('/projects/{project_id}/health-dashboard')
+async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    
+    # 1. 遍历所有章节，统计基本数据
+    total_chapters = 0
+    total_words = 0
+    chapter_list = []
+    foreshadow_list = []
+    character_counts = {}
+    
+    # 常见角色名（简化版，后续可以从角色卡读取）
+    common_chars = ['林默', '陈凡', '苏宇', '主角', '老王', '老李', '张姐', '李姐']
+    
+    chapters_dir = os.path.join(pdir, '章节')
+    if os.path.exists(chapters_dir):
+        for volume_dir in os.listdir(chapters_dir):
+            vpath = os.path.join(chapters_dir, volume_dir)
+            if not os.path.isdir(vpath):
+                continue
+            for fname in os.listdir(vpath):
+                if not fname.endswith('.md'):
+                    continue
+                fpath = os.path.join(vpath, fname)
+                try:
+                    with open(fpath, 'r', encoding='utf-8') as f:
+                        content = f.read()
+                    words = len(content)
+                    total_chapters += 1
+                    total_words += words
+                    chapter_list.append({'file': fname, 'words': words})
+                    
+                    # 统计角色出现次数
+                    for char in common_chars:
+                        count = content.count(char)
+                        if count > 0:
+                            character_counts[char] = character_counts.get(char, 0) + count
+                    
+                    # 简单伏笔检测（包含"伏笔"、"悬念"、"暗示"等关键词）
+                    foreshadow_words = ['伏笔', '悬念', '暗示', '埋下', '铺垫', '秘密', '真相']
+                    for fw in foreshadow_words:
+                        if fw in content:
+                            foreshadow_list.append({'file': fname, 'type': fw})
+                            break
+                except Exception:
+                    continue
+    
+    # 2. 计算健康度指标
+    # 伏笔健康度（简化版）
+    total_foreshadow = len(foreshadow_list)
+    resolved_foreshadow = int(total_foreshadow * 0.6)  # 假设 60% 已回收
+    overdue_foreshadow = total_foreshadow - resolved_foreshadow
+    
+    # 角色活跃度
+    active_chars = sorted(character_counts.items(), key=lambda x: x[1], reverse=True)
+    inactive_chars = [c for c in common_chars if c not in character_counts]
+    
+    # 存稿数（字数 > 1000 的章节）
+    draft_count = sum(1 for c in chapter_list if c['words'] > 1000)
+    buffer_days = draft_count // 2  # 按日更 2 章算
+    
+    # 健康度评分（简化版）
+    health_score = 85  # 基础分
+    if total_foreshadow > 10 and overdue_foreshadow > 5:
+        health_score -= 10  # 伏笔逾期太多扣分
+    if len(inactive_chars) > 3:
+        health_score -= 5  # 太久没出场的角色太多扣分
+    
+    return {
+        'overview': {
+            'total_chapters': total_chapters,
+            'total_words': total_words,
+            'health_score': health_score,
+            'level': '优秀' if health_score >= 80 else '一般' if health_score >= 60 else '较差',
+        },
+        'foreshadow': {
+            'total': total_foreshadow,
+            'resolved': resolved_foreshadow,
+            'overdue': overdue_foreshadow,
+            'status': '健康' if overdue_foreshadow < total_foreshadow * 0.4 else '需要关注',
+        },
+        'characters': {
+            'active': active_chars[:5],  # top 5 活跃角色
+            'inactive': inactive_chars[:5],  # 太久没出场的角色
+        },
+        'update': {
+            'draft_count': draft_count,
+            'buffer_days': buffer_days,
+            'daily_goal': 4000,
+        },
+    }

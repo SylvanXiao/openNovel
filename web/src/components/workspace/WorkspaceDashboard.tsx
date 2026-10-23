@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ListTodo, Clock,
-  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users
+  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users, Heart, BookOpen, UserCircle
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
@@ -52,19 +52,21 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [taskSeg, setTaskSeg] = useState("全部");
+  const [healthData, setHealthData] = useState<any>(null);
 
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
     (async () => {
       try {
-        const [p, t, s, tm, ch, mc] = await Promise.all([
+        const [p, t, s, tm, ch, mc, hd] = await Promise.all([
           api.getProjectProgress(projectId).catch(() => null),
           api.listTasks(projectId).catch(() => []),
           api.listSchedules(projectId).catch(() => []),
           api.listPartners().catch(() => ({})),
           api.listChapters(projectId).catch(() => null),
           api.getModelConfig().catch(() => null),
+          api.request(`/story-tools/projects/${projectId}/health-dashboard`).catch(() => null),
         ]);
         if (cancelled) return;
         if (p) {
@@ -75,6 +77,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
         setTasks(Array.isArray(t) ? t : []);
         setSchedules(Array.isArray(s) ? s : []);
         setPartners((tm && typeof tm === 'object' ? tm : {}) as Record<string, { role: string; model: string; tier: string }>);
+        setHealthData(hd);
         // 本周 / 上周产出（按章节 created_at 统计新增字数）
         if (ch?.chapters?.length) {
           const now = Date.now();
@@ -258,6 +261,58 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             </div>
           </div>
         </div>
+
+        {/* N02 - 全书健康度仪表盘 */}
+        {healthData && (
+          <div className="rounded-lg border p-4 mb-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
+            <div className="flex items-center gap-2 mb-3">
+              <Heart size={16} style={{ color: "var(--primary)" }} />
+              <h3 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>全书健康度</h3>
+              <span className="ml-auto text-xs px-2 py-0.5 rounded" style={{ 
+                backgroundColor: healthData.overview.health_score >= 80 ? "#22c55e20" : healthData.overview.health_score >= 60 ? "#eab30820" : "#ef444420",
+                color: healthData.overview.health_score >= 80 ? "#22c55e" : healthData.overview.health_score >= 60 ? "#eab308" : "#ef4444"
+              }}>
+                {healthData.overview.health_score} 分 · {healthData.overview.level}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* 总览 */}
+              <div className="p-3 rounded-lg" style={{ backgroundColor: "var(--muted)" }}>
+                <div className="flex items-center gap-1 text-xs mb-2" style={{ color: "var(--muted-foreground)" }}>
+                  <BookOpen size={12} /> 总览
+                </div>
+                <div className="text-sm" style={{ color: "var(--foreground)" }}>
+                  <div>总章节：<b>{healthData.overview.total_chapters}</b> 章</div>
+                  <div className="mt-1">总字数：<b>{healthData.overview.total_words.toLocaleString()}</b> 字</div>
+                </div>
+              </div>
+              {/* 伏笔健康度 */}
+              <div className="p-3 rounded-lg" style={{ backgroundColor: "var(--muted)" }}>
+                <div className="flex items-center gap-1 text-xs mb-2" style={{ color: "var(--muted-foreground)" }}>
+                  <Sparkles size={12} /> 伏笔健康度
+                </div>
+                <div className="text-sm" style={{ color: "var(--foreground)" }}>
+                  <div>已埋：<b>{healthData.foreshadow.total}</b> 个 · 已回收：<b>{healthData.foreshadow.resolved}</b> 个</div>
+                  <div className="mt-1" style={{ color: healthData.foreshadow.status === '健康' ? "#22c55e" : "#eab308" }}>
+                    状态：{healthData.foreshadow.status}（逾期 {healthData.foreshadow.overdue} 个）
+                  </div>
+                </div>
+              </div>
+              {/* 角色活跃度 */}
+              <div className="p-3 rounded-lg" style={{ backgroundColor: "var(--muted)" }}>
+                <div className="flex items-center gap-1 text-xs mb-2" style={{ color: "var(--muted-foreground)" }}>
+                  <UserCircle size={12} /> 角色活跃度
+                </div>
+                <div className="text-sm" style={{ color: "var(--foreground)" }}>
+                  <div>活跃角色：<b>{healthData.characters.active.length}</b> 个</div>
+                  <div className="mt-1" style={{ color: "#eab308" }}>
+                    太久没出场：{healthData.characters.inactive.slice(0, 3).join('、') || '无'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">

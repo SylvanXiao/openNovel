@@ -5,6 +5,7 @@
 """
 import os
 import re
+import json
 import logging
 from typing import Optional, List, Dict
 from collections import Counter
@@ -13,10 +14,23 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
 from src.api.deps import project_manager, _validate_project_id, require_auth
+from src.core.ai_client import call_ai_with_fallback
 
 router = APIRouter(tags=["写作辅助工具"])
 
 logger = logging.getLogger(__name__)
+
+
+# ========== 降级模板 ==========
+
+def fallback_stuck(current_plot: str):
+    return [
+        {"type": "引入新角色", "description": "突然出现一个神秘人物，带来新的冲突或机遇", "example": "就在主角不知如何是好时，一个黑衣人突然出现..."},
+        {"type": "意外事件", "description": "发生突发事件，打断当前节奏，引入新剧情", "example": "突然，大地震动起来，远处传来一声巨响..."},
+        {"type": "回忆杀", "description": "主角回忆过去的经历，呼应前文，埋下伏笔", "example": "看到这一幕，主角突然想起十年前的那个夜晚..."},
+        {"type": "敌人出现", "description": "反派角色登场，制造危机感，推动剧情", "example": "就在这时，一阵阴笑声传来，\"没想到吧，我还活着！\""},
+        {"type": "获得奇遇", "description": "主角意外获得宝物/传承/信息，打破僵局", "example": "主角无意间触碰了石壁，一道金光突然射入他的脑海..."},
+    ]
 
 
 @router.post("/projects/{project_id}/tools/stuck-helper")
@@ -25,38 +39,34 @@ async def stuck_helper(project_id: str, body: dict, user: dict = Depends(require
     project_id = _validate_project_id(project_id)
     current_plot = body.get("current_plot", "")
     
-    suggestions = [
-        {
-            "type": "引入新角色",
-            "description": "突然出现一个神秘人物，带来新的冲突或机遇",
-            "example": "就在主角不知如何是好时，一个黑衣人突然出现...",
-        },
-        {
-            "type": "意外事件",
-            "description": "发生突发事件，打断当前节奏，引入新剧情",
-            "example": "突然，大地震动起来，远处传来一声巨响...",
-        },
-        {
-            "type": "回忆杀",
-            "description": "主角回忆过去的经历，呼应前文，埋下伏笔",
-            "example": "看到这一幕，主角突然想起十年前的那个夜晚...",
-        },
-        {
-            "type": "敌人出现",
-            "description": "反派角色登场，制造危机感，推动剧情",
-            "example": "就在这时，一阵阴笑声传来，\"没想到吧，我还活着！\"",
-        },
-        {
-            "type": "获得奇遇",
-            "description": "主角意外获得宝物/传承/信息，打破僵局",
-            "example": "主角无意间触碰了石壁，一道金光突然射入他的脑海...",
-        },
-    ]
+    prompt = f"""我写小说卡文了！现在的剧情是：{current_plot or '（请根据网文常见场景自由发挥）'}
+    请给我5个打破僵局的剧情建议，每个建议包括：
+    - 类型（比如：引入新角色/意外事件/回忆杀/敌人出现/获得奇遇）
+    - 描述（具体怎么操作）
+    - 示例（一句话开头）
+    
+    请按JSON数组格式输出，不要有其他解释。
+    """
+    
+    def fallback():
+        return fallback_stuck(current_plot)
+    
+    result, is_ai = await call_ai_with_fallback(prompt, fallback, max_tokens=600)
+    
+    suggestions = result
+    if is_ai:
+        try:
+            json_match = re.search(r'\[.*\]', result, re.DOTALL)
+            if json_match:
+                suggestions = json.loads(json_match.group())
+        except:
+            suggestions = fallback()
     
     return {
         "success": True,
         "current_plot": current_plot,
         "suggestions": suggestions,
+        "ai_generated": is_ai,
     }
 
 
@@ -66,21 +76,39 @@ async def inspiration_generator(project_id: str, body: dict, user: dict = Depend
     project_id = _validate_project_id(project_id)
     genre = body.get("genre", "玄幻")
     
-    ideas = [
-        "主角意外获得可以看到未来的能力",
-        "主角发现自己是书中的人物，想要改变命运",
-        "世界末日降临，主角带领人类寻找新家园",
-        "主角穿越到游戏世界，必须通关才能回去",
-        "主角获得轮回眼，可以看到前世今生",
-        "主角发现自己的师傅是最终BOSS",
-        "主角进入梦境世界，必须在梦中战斗",
-        "主角获得时间暂停的能力",
-    ]
+    def fallback():
+        return [
+            "主角意外获得可以看到未来的能力",
+            "主角发现自己是书中的人物，想要改变命运",
+            "世界末日降临，主角带领人类寻找新家园",
+            "主角穿越到游戏世界，必须通关才能回去",
+            "主角获得轮回眼，可以看到前世今生",
+            "主角发现自己的师傅是最终BOSS",
+            "主角进入梦境世界，必须在梦中战斗",
+            "主角获得时间暂停的能力",
+        ]
+    
+    prompt = f"""请为{genre}小说生成8个有创意的故事灵感/设定。
+    每个灵感一句话，要新颖、吸引人、有网文感。
+    请直接输出列表，每行一个，不要序号，不要解释。
+    """
+    
+    result, is_ai = await call_ai_with_fallback(prompt, fallback, max_tokens=400)
+    
+    ideas = result
+    if is_ai:
+        lines = [line.strip() for line in result.strip().split('\n') if line.strip()]
+        ideas = [line.lstrip('0123456789.、) 】') for line in lines[:8]]
+        # 不够就补
+        while len(ideas) < 8:
+            ideas.extend(fallback())
+            break
     
     return {
         "success": True,
         "genre": genre,
         "ideas": ideas,
+        "ai_generated": is_ai,
     }
 
 

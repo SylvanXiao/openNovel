@@ -142,12 +142,11 @@ class ModelManager:
             return {"success": False, "error": f"No credentials for {model_name}"}
         provider = cred.get("provider", "openai")
         try:
-            if provider == "openai" or provider == "iflow":
+            if provider in ["openai", "iflow", "nvidia", "deepseek", "tencent", "agnes"]:
+                # 这些 provider 都是 OpenAI 兼容格式
                 return await self._call_openai(cred, prompt, **kwargs)
             elif provider == "zhipu":
                 return await self._call_zhipu(cred, prompt, **kwargs)
-            elif provider == "openai":
-                return await self._call_openai(cred, prompt, **kwargs)
             else:
                 return {"success": False, "error": f"Unknown provider: {provider}"}
         except Exception as e:

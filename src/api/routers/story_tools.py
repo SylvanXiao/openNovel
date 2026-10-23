@@ -1437,3 +1437,153 @@ async def delete_idea(project_id: str, idea_id: int, user: dict = Depends(requir
         return {'success': True, 'total': len(ideas)}
     except Exception as e:
         raise HTTPException(500, str(e))
+
+# ============================================================
+# 🚀 P0: 一键综合检查 API
+# ============================================================
+class FullCheckReq(BaseModel):
+    volume: int
+    chapter: int
+
+@router.post('/projects/{project_id}/full-check')
+async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(require_auth)):
+    """一键综合检查：跑完所有检查，给综合评分和AI改进建议"""
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    cf = os.path.join(pdir, '章节', f'卷{req.volume}', f'第{req.chapter:03d}章.md')
+    if not os.path.exists(cf):
+        raise HTTPException(404, 'Chapter not found')
+    
+    with open(cf, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    issues_summary = []
+    total_score = 100
+    
+    # 1. 敏感词检查
+    sens_issues = []
+    sens_total = 0
+    for cat, words in SENSITIVE_WORDS.items():
+        ci = []
+        for w in words:
+            c = content.count(w)
+            if c > 0:
+                ci.append({'word': w, 'count': c})
+                sens_total += c
+        if ci:
+            sens_issues.append({'category': cat, 'words': ci})
+    if sens_total > 0:
+        issues_summary.append({'type': '敏感词', 'level': 'warn', 'desc': f'发现 {sens_total} 个敏感词'})
+        total_score -= sens_total * 2
+    
+    # 2. 章末钩子检查
+    import re
+    ending = content[-500:] if len(content) > 500 else content
+    has_suspense = bool(re.search(r'[？?]|竟然|居然|难道|到底|究竟', ending))
+    has_reversal = bool(re.search(r'原来|竟然|居然|没想到|谁知|反转', ending))
+    has_conflict = bool(re.search(r'杀|战|打|怒|仇|敌|冲|撞|死|血|拼|斗', ending))
+    has_emotion = bool(re.search(r'泪|哭|笑|痛|爱|恨|心|情|感', ending))
+    hook_score = sum([has_suspense * 25, has_reversal * 25, has_conflict * 25, has_emotion * 25])
+    if hook_score < 50:
+        issues_summary.append({'type': '章末钩子', 'level': 'warn', 'desc': '钩子太弱，可能留不住读者'})
+        total_score -= 15
+    
+    # 3. 爽点密度
+    SHUANG_WORDS = {
+        "升级": ["突破", "升级", "晋级", "进阶", "突破瓶颈", "顿悟"],
+        "打脸": ["嘲讽", "打脸", "震惊", "不敢相信", "傻眼", "目瞪口呆"],
+        "收获": ["获得", "得到", "捡到", "收获", "宝物", "秘籍"],
+        "复仇": ["报仇", "复仇", "血债血偿", "手刃", "干掉", "灭了"],
+        "认可": ["崇拜", "敬佩", "敬畏", "女神", "美女", "倒追"]
+    }
+    total_chars = len(content)
+    total_hits = 0
+    for cat, words in SHUANG_WORDS.items():
+        for w in words:
+            total_hits += content.count(w)
+    density = round(total_hits / max(total_chars / 1000, 1), 1)
+    if density < 2:
+        issues_summary.append({'type': '爽点密度', 'level': 'info', 'desc': '爽点偏少，可能有点平淡'})
+        total_score -= 10
+    
+    # 4. 对话检查
+    lines = content.split('\n')
+    dialogues = []
+    for line in lines:
+        if '「' in line and '」' in line:
+            start = line.index('「') + 1
+            end = line.index('」')
+            dialogues.append(line[start:end])
+    if len(dialogues) < 3:
+        issues_summary.append({'type': '对话', 'level': 'info', 'desc': '对话偏少，可能像流水账'})
+        total_score -= 5
+    
+    # 5. 段落长度检查
+    paragraphs = [p for p in content.split('\n') if p.strip()]
+    avg_para_len = total_chars / max(len(paragraphs), 1)
+    if avg_para_len > 200:
+        issues_summary.append({'type': '段落', 'level': 'info', 'desc': '平均段落过长，读者容易疲劳'})
+        total_score -= 5
+    
+    # 6. 字数检查
+    if total_chars < 2000:
+        issues_summary.append({'type': '字数', 'level': 'warn', 'desc': '本章字数不足 2000'})
+        total_score -= 10
+    
+    # 计算最终评分
+    final_score = max(0, min(100, total_score))
+    if final_score >= 90:
+        level = '优秀'
+    elif final_score >= 75:
+        level = '良好'
+    elif final_score >= 60:
+        level = '一般'
+    else:
+        level = '需要改进'
+    
+    # AI 综合改进建议
+    ai_advice = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请综合评估下面这一章的质量，给出改进建议。
+
+章节内容摘要：
+{content[:1000]}
+
+本章检查结果：
+- 敏感词：{sens_total} 个
+- 章末钩子评分：{hook_score}/100
+- 爽点密度：{density}/千字
+- 对话数量：{len(dialogues)} 句
+- 总字数：{total_chars} 字
+
+发现的问题：
+{issues_summary}
+
+请输出：
+1. 一段简短的总评（80字以内）
+2. 3条最关键的改进建议（每条一句话）
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=300)
+        if result.get('success') and result.get('response'):
+            ai_advice = result['response'].strip()
+    except Exception as e:
+        pass
+    
+    return {
+        'score': final_score,
+        'level': level,
+        'total_chars': total_chars,
+        'issues_count': len(issues_summary),
+        'issues': issues_summary,
+        'details': {
+            'sensitive_words': {'total': sens_total, 'categories': sens_issues},
+            'hook_score': hook_score,
+            'shuang_density': density,
+            'dialogue_count': len(dialogues),
+        },
+        'ai_advice': ai_advice,
+        'is_ai': ai_advice is not None,
+    }

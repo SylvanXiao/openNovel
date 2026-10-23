@@ -267,6 +267,7 @@ from src.api.routers.schedules import router as schedules_router
 from src.api.routers.notifications import router as notifications_router
 from src.api.routers.story_tools import router as story_tools_router
 from src.api.routers.chapter_editor import router as chapter_editor_router
+from src.api.routers.writing_sidebar import router as writing_sidebar_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -286,6 +287,7 @@ app.include_router(schedules_router)
 app.include_router(notifications_router)
 app.include_router(story_tools_router)
 app.include_router(chapter_editor_router)
+app.include_router(writing_sidebar_router)
 
 # ============== 启动配置 ==============
 

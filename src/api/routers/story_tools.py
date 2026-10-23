@@ -78,7 +78,42 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
     has_emotion = bool(re.search(r"泪|哭|笑|痛|爱|恨|心|情|感", ending))
     score = sum([has_suspense * 25, has_reversal * 25, has_conflict * 25, has_emotion * 25])
     level = "strong" if score >= 75 else ("medium" if score >= 50 else "weak")
-    return {"score": score, "level": level, "has_suspense": has_suspense, "has_reversal": has_reversal, "has_conflict": has_conflict, "has_emotion": has_emotion}
+    
+    # 先尝试调用 AI 模型生成改进建议
+    ai_suggestion = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是一位资深网文编辑。请评估下面这段章末结尾的"钩子"质量，并给出具体的改进建议。
+
+章末结尾：
+{ending}
+
+当前评分：{score}/100（{level}）
+
+请输出：
+1. 一段简短的评价（50字以内）
+2. 一条具体的改进建议（怎么改能让钩子更强）
+
+直接输出文字，不要 JSON 或其他格式。"""
+        
+        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        if result.get('success') and result.get('response'):
+            ai_suggestion = result['response'].strip()
+    except Exception as e:
+        # AI 调用失败，不返回建议
+        pass
+    
+    return {
+        "score": score,
+        "level": level,
+        "has_suspense": has_suspense,
+        "has_reversal": has_reversal,
+        "has_conflict": has_conflict,
+        "has_emotion": has_emotion,
+        "ai_suggestion": ai_suggestion,
+        "is_ai": ai_suggestion is not None,
+    }
 
 @router.get("/projects/{project_id}/foreshadows")
 async def list_foreshadows(project_id: str, user: dict = Depends(require_auth)):

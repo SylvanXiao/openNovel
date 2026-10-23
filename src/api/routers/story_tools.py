@@ -1743,3 +1743,101 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
             'is_ai': False,
             'error': str(e),
         }
+
+# ============================================================
+# 🚀 P3: 写作效率统计 API
+# ============================================================
+@router.get('/projects/{project_id}/writing-stats')
+async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
+    """写作效率统计：统计每天写了多少字、写作时长、连续天数"""
+    pdir = os.path.join(project_manager.projects_root, project_id)
+    chapters_dir = os.path.join(pdir, '章节')
+    
+    if not os.path.exists(chapters_dir):
+        return {
+            'today_words': 0,
+            'week_words': 0,
+            'total_words': 0,
+            'streak_days': 0,
+            'daily_stats': [],
+            'best_hour': 0,
+            'avg_daily': 0,
+        }
+    
+    from datetime import datetime, timedelta
+    import os
+    
+    # 收集所有章节文件
+    chapter_files = []
+    for root, dirs, files in os.walk(chapters_dir):
+        for f in files:
+            if f.endswith('.md'):
+                fpath = os.path.join(root, f)
+                mtime = os.path.getmtime(fpath)
+                with open(fpath, 'r', encoding='utf-8') as fh:
+                    content = fh.read()
+                words = len(content)
+                chapter_files.append({
+                    'path': fpath,
+                    'mtime': mtime,
+                    'words': words,
+                    'date': datetime.fromtimestamp(mtime).date(),
+                    'hour': datetime.fromtimestamp(mtime).hour,
+                })
+    
+    # 按天统计
+    daily_stats = {}
+    for cf in chapter_files:
+        day = str(cf['date'])
+        if day not in daily_stats:
+            daily_stats[day] = 0
+        daily_stats[day] += cf['words']
+    
+    # 计算各项指标
+    today = datetime.now().date()
+    today_str = str(today)
+    week_ago = today - timedelta(days=7)
+    
+    today_words = daily_stats.get(today_str, 0)
+    week_words = sum(v for k, v in daily_stats.items() if datetime.strptime(k, '%Y-%m-%d').date() >= week_ago)
+    total_words = sum(daily_stats.values())
+    
+    # 连续写作天数
+    streak = 0
+    check_date = today
+    while str(check_date) in daily_stats:
+        streak += 1
+        check_date -= timedelta(days=1)
+    
+    # 最佳写作时段（按小时统计）
+    hour_stats = {}
+    for cf in chapter_files:
+        h = cf['hour']
+        if h not in hour_stats:
+            hour_stats[h] = 0
+        hour_stats[h] += cf['words']
+    best_hour = max(hour_stats, key=hour_stats.get) if hour_stats else 0
+    
+    # 平均每日字数
+    days_count = len(daily_stats)
+    avg_daily = round(total_words / days_count, 0) if days_count > 0 else 0
+    
+    # 最近7天统计列表
+    recent_days = []
+    for i in range(6, -1, -1):
+        d = today - timedelta(days=i)
+        recent_days.append({
+            'date': str(d),
+            'words': daily_stats.get(str(d), 0),
+        })
+    
+    return {
+        'today_words': today_words,
+        'week_words': week_words,
+        'total_words': total_words,
+        'streak_days': streak,
+        'daily_stats': recent_days,
+        'best_hour': best_hour,
+        'avg_daily': avg_daily,
+        'total_chapters': len(chapter_files),
+    }

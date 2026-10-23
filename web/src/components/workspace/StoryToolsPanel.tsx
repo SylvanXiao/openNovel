@@ -9,7 +9,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'fullCheck' | 'commentAnalysis' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
+type TabKey = 'fullCheck' | 'commentAnalysis' | 'writingStats' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
 
 const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = [
   {
@@ -17,6 +17,7 @@ const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = 
     tabs: [
       { key: 'fullCheck', label: '🚀 综合检查' },
       { key: 'commentAnalysis', label: '💬 评论分析' },
+      { key: 'writingStats', label: '📊 写作统计' },
     ],
   },
   {
@@ -73,6 +74,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   const [commentInput, setCommentInput] = useState('');
   const [commentResult, setCommentResult] = useState<any>(null);
   const [commentLoading, setCommentLoading] = useState(false);
+  // 写作统计状态
+  const [writingStats, setWritingStats] = useState<any>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   const run = async (url: string, body: any = {}) => {
     setLoading(true);
@@ -126,6 +130,19 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       setCommentResult({ error: '请求失败' });
     }
     setCommentLoading(false);
+  };
+
+  // 加载写作统计
+  const loadWritingStats = async () => {
+    if (statsLoading) return;
+    setStatsLoading(true);
+    try {
+      const res = await api.get(`/projects/${projectId}/writing-stats`) as any;
+      setWritingStats(res.data);
+    } catch (e) {
+      setWritingStats(null);
+    }
+    setStatsLoading(false);
   };
 
   return (
@@ -349,6 +366,70 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           )}
           {commentResult && commentResult.error && (
             <p className="mt-3 text-xs text-red-500">❌ {commentResult.error}</p>
+          )}
+        </div>
+      )}
+
+      {/* 📊 写作统计 */}
+      {activeTab === 'writingStats' && (
+        <div>
+          <button onClick={loadWritingStats} disabled={statsLoading}
+            className="px-4 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white text-sm rounded-lg disabled:opacity-50 mb-4">
+            {statsLoading ? '⏳ 统计中...' : '📊 加载写作统计'}
+          </button>
+
+          {writingStats && (
+            <div className="space-y-3">
+              {/* 核心指标卡片 */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 text-center">
+                  <p className="text-2xl font-bold text-blue-600">{writingStats.today_words}</p>
+                  <p className="text-xs text-gray-600 mt-1">今日字数</p>
+                </div>
+                <div className="bg-green-50 dark:bg-green-900/20 rounded-lg p-3 text-center">
+                  <p className="text-2xl font-bold text-green-600">{writingStats.streak_days}天</p>
+                  <p className="text-xs text-gray-600 mt-1">连续写作</p>
+                </div>
+                <div className="bg-purple-50 dark:bg-purple-900/20 rounded-lg p-3 text-center">
+                  <p className="text-2xl font-bold text-purple-600">{writingStats.week_words}</p>
+                  <p className="text-xs text-gray-600 mt-1">本周字数</p>
+                </div>
+                <div className="bg-orange-50 dark:bg-orange-900/20 rounded-lg p-3 text-center">
+                  <p className="text-2xl font-bold text-orange-600">{writingStats.avg_daily}</p>
+                  <p className="text-xs text-gray-600 mt-1">日均字数</p>
+                </div>
+              </div>
+
+              {/* 更多信息 */}
+              <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-3 text-xs space-y-1">
+                <p>📚 总章节数：{writingStats.total_chapters}</p>
+                <p>📝 总字数：{writingStats.total_words}</p>
+                <p>⏰ 最佳写作时段：{writingStats.best_hour}:00</p>
+              </div>
+
+              {/* 最近7天柱状图（简单版） */}
+              {writingStats.daily_stats && writingStats.daily_stats.length > 0 && (
+                <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-3">
+                  <p className="text-xs font-medium mb-2">最近7天写作量：</p>
+                  <div className="flex items-end gap-1.5 h-24">
+                    {writingStats.daily_stats.map((day: any, i: number) => {
+                      const maxWords = Math.max(...writingStats.daily_stats.map((d: any) => d.words), 1);
+                      const height = Math.max((day.words / maxWords) * 80, 4);
+                      return (
+                        <div key={i} className="flex-1 flex flex-col items-center">
+                          <div 
+                            className="w-full bg-blue-500 rounded-t"
+                            style={{ height: `${height}px` }}
+                            title={`${day.date}: ${day.words}字`}
+                          />
+                          <p className="text-xs text-gray-500 mt-1">{day.date.slice(5)}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

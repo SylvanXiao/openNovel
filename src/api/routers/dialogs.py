@@ -108,3 +108,39 @@ async def open_dialog(project_id: Optional[str] = Body(None),
                     updated_at=datetime.utcnow())
     platform_store.put(NS, dialog_id, d.model_dump(mode="json"))
     return d
+
+
+# ── 场景模板 ──
+
+@router.get("/scene-templates")
+async def list_scene_templates(category: Optional[str] = Query(None),
+                                 user: dict = Depends(require_auth)):
+    """获取场景模板列表"""
+    from src.core.scene_templates import get_categories, get_templates
+    return {
+        "categories": get_categories(),
+        "templates": get_templates(category),
+    }
+
+
+@router.get("/scene-templates/{template_id}")
+async def get_scene_template(template_id: str,
+                               user: dict = Depends(require_auth)):
+    """获取单个场景模板"""
+    from src.core.scene_templates import get_template, render_prompt
+    template = get_template(template_id)
+    if not template:
+        raise HTTPException(404, "场景模板不存在")
+    return template
+
+
+@router.post("/scene-templates/{template_id}/render")
+async def render_scene_template(template_id: str,
+                                 params: dict = Body({}),
+                                 user: dict = Depends(require_auth)):
+    """渲染场景模板提示词"""
+    from src.core.scene_templates import render_prompt
+    prompt = render_prompt(template_id, params)
+    if not prompt:
+        raise HTTPException(404, "场景模板不存在")
+    return {"prompt": prompt}

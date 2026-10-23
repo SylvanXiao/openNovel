@@ -134,6 +134,32 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   const totalChapters = progress?.chapters ?? chapters.length;
   const percent = progress?.percentage ?? (totalChapters ? Math.min(100, Math.round((totalWords / 500000) * 100)) : 0);
 
+  // N03 - 更新管理数据计算
+  const updateStats = useMemo(() => {
+    // 存稿数：已写完（word_count > 1000）的章节
+    const drafts = chapters.filter((c) => (c.word_count || 0) > 1000);
+    const draftCount = drafts.length;
+    // 预计可断更天数（按日更 2 章算）
+    const bufferDays = Math.floor(draftCount / 2);
+    // 今日已写：今天修改过的章节的字数
+    const today = new Date().toDateString();
+    let todayWords = 0;
+    for (const c of chapters) {
+      const ts = typeof c.modified_at === 'number' ? c.modified_at * 1000 : new Date(c.modified_at || 0).getTime();
+      if (Number.isNaN(ts)) continue;
+      if (new Date(ts).toDateString() === today) {
+        todayWords += c.word_count || 0;
+      }
+    }
+    // 今日目标（默认 4000 字）
+    const dailyGoal = 4000;
+    const todayRemaining = Math.max(0, dailyGoal - todayWords);
+    // 本周目标（默认 28000 字）
+    const weekGoal = 28000;
+    const weekProgress = Math.min(100, Math.round(((weekStats.week || 0) / weekGoal) * 100));
+    return { draftCount, bufferDays, todayWords, dailyGoal, todayRemaining, weekGoal, weekProgress };
+  }, [chapters, weekStats]);
+
   // 最近编辑章节（继续创作）
   const lastChapter = useMemo(() => {
     try {
@@ -177,6 +203,61 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>跳过</button>
           </div>
         )}
+
+        {/* N03 - 更新管理横幅 */}
+        <div className="rounded-lg border p-4 mb-3" style={{ borderColor: "var(--border)", backgroundColor: "color-mix(in srgb, var(--primary) 5%, var(--card))" }}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock size={16} style={{ color: "var(--primary)" }} />
+              <h3 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>更新管理</h3>
+            </div>
+            <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>日更 2 章 · 4000 字</span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div>
+              <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>今日已写</div>
+              <div className="text-xl font-bold mt-0.5" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums" }}>
+                {updateStats.todayWords.toLocaleString()}
+                <span className="text-xs font-normal ml-1" style={{ color: "var(--muted-foreground)" }}>字</span>
+              </div>
+              <div className="mt-1 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                <i className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.round((updateStats.todayWords / updateStats.dailyGoal) * 100))}%`, backgroundColor: "var(--primary)" }} />
+              </div>
+              <div className="mt-1 text-[11px]" style={{ color: "var(--muted-foreground)" }}>
+                {updateStats.todayRemaining > 0 ? `还差 ${updateStats.todayRemaining.toLocaleString()} 字` : "✅ 今日目标完成"}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>存稿数</div>
+              <div className="text-xl font-bold mt-0.5" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums" }}>
+                {updateStats.draftCount}
+                <span className="text-xs font-normal ml-1" style={{ color: "var(--muted-foreground)" }}>章</span>
+              </div>
+              <div className="mt-1 text-[11px]" style={{ color: "var(--muted-foreground)" }}>
+                {updateStats.bufferDays > 0 ? `可断更 ${updateStats.bufferDays} 天` : "⚠️ 存稿不足"}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>本周完成率</div>
+              <div className="text-xl font-bold mt-0.5" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums" }}>
+                {updateStats.weekProgress}
+                <span className="text-xs font-normal ml-1" style={{ color: "var(--muted-foreground)" }}>%</span>
+              </div>
+              <div className="mt-1 h-1.5 rounded-full bg-[var(--muted)] overflow-hidden">
+                <i className="block h-full rounded-full" style={{ width: `${updateStats.weekProgress}%`, backgroundColor: updateStats.weekProgress >= 80 ? "#22c55e" : updateStats.weekProgress >= 50 ? "#eab308" : "#ef4444" }} />
+              </div>
+              <div className="mt-1 text-[11px]" style={{ color: "var(--muted-foreground)" }}>
+                目标 {updateStats.weekGoal.toLocaleString()} 字
+              </div>
+            </div>
+            <div className="flex items-end">
+              <button onClick={() => onContinue()} className="w-full px-3 py-2 text-sm rounded-lg text-white hover:opacity-90"
+                style={{ backgroundColor: "var(--primary)" }}>
+                继续写作
+              </button>
+            </div>
+          </div>
+        </div>
 
         {/* KPI 卡（对齐原型：本周产出 / 进行中任务 / 定时任务 / 模型调度） */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">

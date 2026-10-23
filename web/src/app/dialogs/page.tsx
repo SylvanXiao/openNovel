@@ -105,6 +105,26 @@ export default function DialogsPage() {
     streamProtocol: 'text',
   });
   const streaming = isLoading;
+
+  // 对话自动保存：messages变化时存到localStorage
+  useEffect(() => {
+    if (messages.length > 0) {
+      localStorage.setItem('opennovel_current_chat', JSON.stringify(messages));
+    }
+  }, [messages]);
+
+  // 页面加载时，从localStorage恢复对话
+  useEffect(() => {
+    const saved = localStorage.getItem('opennovel_current_chat');
+    if (saved) {
+      try {
+        const savedMessages = JSON.parse(saved);
+        if (savedMessages.length > 0) {
+          setMessages(savedMessages);
+        }
+      } catch {}
+    }
+  }, []);
   const [plusMenu, setPlusMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [ctxScope, setCtxScope] = useState<'project' | 'all'>('project');

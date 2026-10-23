@@ -272,6 +272,7 @@ from src.api.routers.chapter_polish import router as chapter_polish_router
 from src.api.routers.chapter_outline import router as chapter_outline_router
 from src.api.routers.battle_scene import router as battle_scene_router
 from src.api.routers.environment_scene import router as environment_scene_router
+from src.api.routers.chapter_score import router as chapter_score_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -296,6 +297,7 @@ app.include_router(chapter_polish_router)
 app.include_router(chapter_outline_router)
 app.include_router(battle_scene_router)
 app.include_router(environment_scene_router)
+app.include_router(chapter_score_router)
 
 # ============== 启动配置 ==============
 

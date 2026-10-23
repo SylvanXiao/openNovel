@@ -26,11 +26,40 @@ export async function POST(req: NextRequest) {
     const model = body.model || undefined;
     const token = body.token || '';
 
+    // 通用对话模式：没有projectId和chapterId时，调用/general-chat
     if (!projectId || !chapterId) {
-      return new Response(JSON.stringify({ error: '缺少 project_id / chapter_id（请选择项目内会话）' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        const upstream = await fetch(`${BACKEND}/general-chat`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ message: msg, context, model, project_id: projectId || undefined }),
+            signal: req.signal,
+        });
+        
+        if (!upstream.ok || !upstream.body) {
+            const errText = await upstream.text().catch(() => '');
+            return new Response(
+                JSON.stringify({ error: `通用对话服务错误 ${upstream.status}：${errText.slice(0, 200)}` }),
+                { status: 502, headers: { 'Content-Type': 'application/json' } }
+            );
+        }
+        
+        const data = await upstream.json();
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(encoder.encode(data.reply || '（无回复）'));
+                controller.close();
+            },
+        });
+        return new Response(stream, {
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
     }
 
-    // 转发到 Python 编排 SSE；req.signal 支持 useChat stop() 的中断
+    // 项目内对话：转发到 Python 编排 SSE；req.signal 支持 useChat stop() 的中断
     const upstream = await fetch(`${BACKEND}/projects/${encodeURIComponent(projectId)}/chapter-chat/stream`, {
       method: 'POST',
       headers: {

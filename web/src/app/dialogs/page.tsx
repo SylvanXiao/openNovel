@@ -302,12 +302,17 @@ export default function DialogsPage() {
 
   // v1.63：发送 → useChat（AI SDK v5）。意图识别仍在对话中并行进行
   const send = () => {
-    if (!current || !input.trim() || streaming) return;
+    if (!input.trim() || streaming) return;
     const msg = input.trim();
     setIntent(null); setIntentResult(null); setError(null);
-    api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
-      setIntent(r);
-    }).catch(() => { /* 识别失败不阻塞对话 */ });
+    
+    // 通用对话模式：没有选中对话时，也允许发送（自动走/general-chat）
+    if (current?.project_id) {
+      api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
+        setIntent(r);
+      }).catch(() => { /* 识别失败不阻塞对话 */ });
+    }
+    
     handleSubmit(undefined as any, { body: buildBody(msg) });
   };
 
@@ -836,7 +841,54 @@ export default function DialogsPage() {
               )}
             </div>
           ) : (
-            <p style={{ color: '#999', fontSize: 13 }}>从左侧选择会话查看状态与操作，或新建一个会话；定时任务执行结果会出现在「定时任务产出」中</p>
+            /* 通用对话模式：没有选中项目时，也显示聊天窗口 */
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+                <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', background: '#6366f1' }}>
+                  青
+                </span>
+                <h2 style={{ fontSize: 17, margin: 0 }}>通用对话 · 直接输入你的需求</h2>
+                <span style={{ fontSize: 11, color: '#6b7280' }}>○ 空闲</span>
+              </div>
+
+              <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
+                {messages.length === 0 && (
+                  <div style={{ display: 'grid', gap: 10, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '18px 0' }}>
+                    <Sparkle size={22} color="#a5b4fc" />
+                    <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>
+                      你好！我是你的网文创作助手。<br/>
+                      直接输入任何需求，我会自动理解并帮你完成：
+                    </p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 }}>
+                      {['帮我生成几个玄幻小说书名', '帮我设计一个修仙金手指', '卡文了，给我点灵感'].map((sg) => (
+                        <button key={sg} onClick={() => { setInput(sg); setTimeout(() => send(), 100); }}
+                          style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5 }}>
+                          {sg}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {messages.map((m, i) => (
+                  <div key={i} style={{ textAlign: m.role === 'user' ? 'right' : 'left' }}>
+                    <div style={{ display: 'inline-block', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 13, lineHeight: 1.6, background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#1f2937', border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
+                      <ReactMarkdown components={mdComponents}>{m.content}</ReactMarkdown>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 输入框 */}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
+                  placeholder="输入你的创作需求，AI自动理解并完成…"
+                  style={{ flex: 1, padding: '10px 14px', borderRadius: 10, border: '1px solid #ddd', fontSize: 13 }} />
+                <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()}
+                  style={{ padding: '10px 18px', borderRadius: 10, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
+                  {streaming ? '停止' : '发送'}
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>

@@ -214,6 +214,7 @@ export default function WorkspacePage() {
   // 模型设置弹窗
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'>('workbench');
+  const [showToolsPanel, setShowToolsPanel] = useState(false); // 默认隐藏工具面板，对话驱动
   // v1.53：章节目录点击 → 通知编辑区切换章节
   const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
   // v1.54：目录高亮跟随实际编辑章节（编辑区/目录点击都会更新）
@@ -3863,15 +3864,32 @@ export default function WorkspacePage() {
             />
             )}
 
-            {/* 网文工具面板：仅小说内容 Tab 显示 */}
+            {/* 网文工具面板：仅小说内容 Tab 显示，默认隐藏，可手动展开 */}
             {activeWorkTab === 'content' && (
-              <div className="w-72 border-l shrink-0 overflow-y-auto p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
-                <StoryToolsPanel
-                  projectId={currentProject.project_id}
-                  volume={editingChapter?.volume || 1}
-                  chapter={editingChapter?.chapter || 1}
-                />
-              </div>
+              <>
+                <button 
+                  onClick={() => setShowToolsPanel(!showToolsPanel)}
+                  style={{ 
+                    position: 'fixed', right: 0, top: '50%', 
+                    width: 24, height: 80, 
+                    background: 'var(--primary)', color: 'white',
+                    border: 'none', borderRadius: '8px 0 0 8px',
+                    cursor: 'pointer', zIndex: 100,
+                    writingMode: 'vertical-rl', fontSize: 12,
+                  }}
+                >
+                  {showToolsPanel ? '◀ 收起工具' : '工具面板 ▶'}
+                </button>
+                {showToolsPanel && (
+                  <div className="w-72 border-l shrink-0 overflow-y-auto p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+                    <StoryToolsPanel
+                      projectId={currentProject.project_id}
+                      volume={editingChapter?.volume || 1}
+                      chapter={editingChapter?.chapter || 1}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </div>
         ) : (

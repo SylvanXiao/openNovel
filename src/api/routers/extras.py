@@ -36,6 +36,7 @@ from src.agents import (
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
 from src.core.intent_recognizer import detect_intent, get_available_skills
+from src.core.ai_client import call_nvidia_ai, call_ai_with_fallback
 
 router = APIRouter(tags=["扩展功能"])
 
@@ -142,6 +143,68 @@ class ChapterChatRequest(BaseModel):
     model: Optional[str] = None  # 显式指定模型；缺省用角色绑定模型
     abilities: Optional[List[str]] = None  # v1.42.4：本条消息启用的能力（skill:/plugin:/mcp: 前缀 + 能力名），注入提示词
     partner: Optional[str] = None  # v1.56：对话召唤的伙伴（平台级伙伴库，运行时注入人设）
+
+
+class GeneralChatRequest(BaseModel):
+    """通用对话请求（不需要绑定项目和章节）"""
+    message: str
+    context: Optional[str] = None
+    model: Optional[str] = None
+    project_id: Optional[str] = None  # 可选：如果用户已经在某个项目里
+
+@router.post("/general-chat")
+async def general_chat(request: GeneralChatRequest, user: dict = Depends(require_auth)):
+    """
+    通用对话 - 不需要绑定项目和章节
+    自动识别用户意图，调用对应的技能
+    """
+    user_message = request.message.strip()
+    
+    # 1. 识别意图
+    detected = detect_intent(user_message)
+    
+    # 2. 构建提示词
+    if detected:
+        # 识别到意图，构建对应的技能提示
+        intent_name = detected["name"]
+        prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。
+用户的具体需求是：{user_message}
+
+请直接给出专业的结果，不要废话，格式清晰。
+"""
+    else:
+        # 没有识别到意图，普通对话
+        prompt = f"""你是一位专业的网文创作助手，名叫"墨墨"。
+用户说：{user_message}
+
+请友好地回复，帮助用户进行小说创作。如果你觉得用户可能需要某个工具，可以主动推荐。
+你可以告诉用户你能做的事情：生成书名、设计角色、写大纲、写章节、检查敏感词、检查钩子等等。
+"""
+    
+    # 3. 调用AI
+    try:
+        def fallback_reply():
+            return "（AI暂时不可用，这是一个降级回复）你好！我是墨墨，你的网文创作助手。你可以让我帮你生成书名、设计角色、写大纲、写章节等等。试试说：帮我生成几个玄幻小说书名。"
+        
+        ai_result, is_ai = await call_ai_with_fallback(
+            prompt,
+            fallback_func=fallback_reply,
+            max_tokens=1000,
+        )
+        
+        return {
+            "success": True,
+            "reply": ai_result,
+            "is_ai_generated": is_ai,
+            "detected_intent": detected,
+            "skills_available": get_available_skills(),
+        }
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error(f"通用对话失败: {e}")
+        raise HTTPException(status_code=500, detail=f"对话失败: {str(e)}")
+
 
 @router.post("/projects/{project_id}/chapter-chat")
 async def chapter_chat(project_id: str, request: ChapterChatRequest, user: dict = Depends(require_auth)):
@@ -540,8 +603,13 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
     if request.chapter_id and not volume:
         parts = request.chapter_id.split("-")
         if len(parts) == 2:
-            volume = int(parts[0])
-            chapter_num = int(parts[1])
+            try:
+                volume = int(parts[0])
+                chapter_num = int(parts[1])
+            except ValueError:
+                # 不是数字格式（比如d-xxxx这种dialog_id），当成通用对话处理
+                volume = None
+                chapter_num = None
 
     async def event_generator():
         def sse(data: dict) -> str:
@@ -550,10 +618,47 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
         if not os.path.exists(project_dir):
             yield sse({"type": "error", "error": "Project not found"})
             return
+        
+        # 通用对话模式：没有章节信息时，走通用对话逻辑
         if not volume or not chapter_num:
-            yield sse({"type": "error", "error": "必须提供章节信息 (volume + chapter_num 或 chapter_id)"})
-            return
+            # 识别意图
+            detected = detect_intent(request.message)
+            
+            # 构建提示词
+            if detected:
+                intent_name = detected["name"]
+                prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。
+用户的具体需求是：{request.message}
 
+请直接给出专业的结果，不要废话，格式清晰。
+"""
+            else:
+                prompt = f"""你是一位专业的网文创作助手。
+用户说：{request.message}
+
+请友好地回复，帮助用户进行小说创作。
+"""
+            
+            # 调用AI
+            try:
+                def fallback_reply():
+                    return "（AI暂时不可用，这是一个降级回复）你好！我是墨墨，你的网文创作助手。你可以让我帮你生成书名、设计角色、写大纲、写章节等等。"
+                
+                ai_result, is_ai = await call_ai_with_fallback(
+                    prompt,
+                    fallback_func=fallback_reply,
+                    max_tokens=1000,
+                )
+                
+                # 流式输出（模拟，直接一次性返回）
+                yield sse({"type": "start", "chapter_id": "general", "injected": None})
+                yield sse({"type": "delta", "content": ai_result})
+                yield sse({"type": "done", "chapter_id": "general"})
+                return
+            except Exception as e:
+                yield sse({"type": "error", "error": f"通用对话失败: {str(e)}"})
+                return
+        
         chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter_num:03d}章.md")
         if not os.path.exists(chapter_file):
             yield sse({"type": "error", "error": f"Chapter {volume}-{chapter_num} not found"})

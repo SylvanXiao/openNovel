@@ -8,9 +8,9 @@ from src.core.secret_store import resolve_secret
 
 logger = logging.getLogger(__name__)
 
-# DeepSeek配置
-DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
-DEEPSEEK_MODEL = "deepseek-chat"
+# DeepSeek配置（Anthropic格式）
+DEEPSEEK_BASE_URL = "https://api.deepseek.com/anthropic"
+DEEPSEEK_MODEL = "deepseek-flash"
 
 # NVIDIA配置
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"

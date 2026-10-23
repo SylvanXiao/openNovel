@@ -95,15 +95,15 @@ async def dialog_status(dialog_id: str, user: dict = Depends(require_auth)):
 
 
 @router.post("/dialogs")
-async def open_dialog(project_id: str = Body(...),
+async def open_dialog(project_id: Optional[str] = Body(None),
                       chapter_ref: Optional[str] = Body(None),
                       title: Optional[str] = Body(None),
                       partner: Optional[str] = Body(None),
                       user: dict = Depends(require_auth)):
-    """新建会话（关联项目与章节；后续消息走 chapter-chat/stream）。"""
+    """新建会话（可关联项目，也可为独立对话；后续消息走 chapter-chat/stream）。"""
     import uuid
     dialog_id = f"d-{uuid.uuid4().hex[:8]}"
-    d = DialogState(id=dialog_id, project_id=project_id, chapter_ref=chapter_ref,
+    d = DialogState(id=dialog_id, project_id=project_id or "standalone", chapter_ref=chapter_ref,
                     title=title, partner=partner,
                     updated_at=datetime.utcnow())
     platform_store.put(NS, dialog_id, d.model_dump(mode="json"))

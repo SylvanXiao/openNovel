@@ -55,18 +55,17 @@ export function PlatformSidebar() {
     setCreateKind('dialog');
   };
   const doCreateDialog = async () => {
-    const pid = dialogForm.project_id || projects[0]?.project_id;
-    if (!pid) { setCreateErr('请选择所属项目'); return; }
+    const pid = dialogForm.project_id;
     setCreateBusy(true); setCreateErr(null);
     try {
       await api.openDialog({
-        project_id: pid,
+        project_id: pid || undefined,
         title: dialogForm.title.trim() || undefined,
         partner: dialogForm.partner || undefined,
       });
       setCreateKind(null);
       setCreateErr(null);
-      router.push(`/dialogs?project=${encodeURIComponent(pid)}`);
+      router.push(pid ? `/dialogs?project=${encodeURIComponent(pid)}` : '/dialogs');
     } catch (e) {
       setCreateErr((e as Error).message || '创建对话失败');
     } finally {
@@ -703,7 +702,7 @@ export function PlatformSidebar() {
               <>
                 <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>新建对话</h3>
                 <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
-                  选择所属项目与对话主题 —— 对话上下文按项目聚合。
+                  选择所属项目或创建独立对话 —— 对话上下文按项目聚合。
                 </p>
                 {createErr && (
                   <div className="mb-3 px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: 'color-mix(in srgb, #dc2626 10%, transparent)', color: '#dc2626' }}>
@@ -714,15 +713,15 @@ export function PlatformSidebar() {
                   <div>
                     <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>所属项目</label>
                     <select
-                      value={dialogForm.project_id || projects[0]?.project_id || ''}
+                      value={dialogForm.project_id || ''}
                       onChange={(e) => setDialogForm({ ...dialogForm, project_id: e.target.value })}
                       className="w-full px-3 py-2 rounded-lg text-sm outline-none"
                       style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
                     >
+                      <option value="">独立对话（不绑定项目）</option>
                       {projects.map((p) => (
-                        <option key={p.project_id} value={p.project_id}>{p.book_name || p.name || '未命名项目'}{p.project_id === projects[0]?.project_id ? '（当前项目）' : ''}</option>
+                        <option key={p.project_id} value={p.project_id}>{p.book_name || p.name || '未命名项目'}</option>
                       ))}
-                      {projects.length === 0 && <option value="">暂无项目</option>}
                     </select>
                   </div>
                   <div>
@@ -754,7 +753,7 @@ export function PlatformSidebar() {
                   <button onClick={() => setCreateKind(null)} className="px-4 py-2 rounded-lg text-sm" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>取消</button>
                   <button
                     onClick={doCreateDialog}
-                    disabled={createBusy || !projects.length}
+                    disabled={createBusy}
                     className="px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
                     style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground)' }}
                   >

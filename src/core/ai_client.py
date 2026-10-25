@@ -189,7 +189,8 @@ async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float 
 
 async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 800, temperature: float = 0.8):
     """
-    调用AI，优先WorkBuddy（免费），再DeepSeek，再NVIDIA，最后降级到模板
+    调用AI，按当前可用性顺序（NVIDIA 直连可用 → DeepSeek → WorkBuddy[已登录时]），
+    全部失败后降级到模板。
     
     Args:
         prompt: AI提示词
@@ -200,26 +201,29 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
     Returns:
         AI生成结果 或 fallback结果
     """
-    # 优先尝试WorkBuddy（免费）
-    try:
-        result = await call_workbuddy_ai(prompt, max_tokens, temperature)
-        return result, True  # (结果, 是否AI生成)
-    except Exception as e:
-        logger.warning(f"WorkBuddy调用失败，尝试DeepSeek: {e}")
-    
-    # 再尝试DeepSeek
-    try:
-        result = await call_deepseek_ai(prompt, max_tokens, temperature)
-        return result, True  # (结果, 是否AI生成)
-    except Exception as e:
-        logger.warning(f"DeepSeek调用失败，尝试NVIDIA: {e}")
-    
-    # 再尝试NVIDIA
+    # 1) NVIDIA（直连可用，实测稳定）
     try:
         result = await call_nvidia_ai(prompt, max_tokens, temperature)
         return result, True  # (结果, 是否AI生成)
     except Exception as e:
-        logger.warning(f"NVIDIA调用也失败，降级到模板: {e}")
+        logger.warning(f"NVIDIA调用失败，尝试DeepSeek: {e}")
+    
+    # 2) DeepSeek（端点已修复，余额充足时可用）
+    try:
+        result = await call_deepseek_ai(prompt, max_tokens, temperature)
+        return result, True  # (结果, 是否AI生成)
+    except Exception as e:
+        logger.warning(f"DeepSeek调用失败，尝试WorkBuddy: {e}")
+    
+    # 3) WorkBuddy（免费，需 OAuth 登录；未登录/无 key 时快速跳过）
+    try:
+        api_key = resolve_secret("@keyring:workbuddy")
+        if api_key:
+            result = await call_workbuddy_ai(prompt, max_tokens, temperature)
+            return result, True  # (结果, 是否AI生成)
+        logger.warning("WorkBuddy未登录（密钥环为空），跳过")
+    except Exception as e:
+        logger.warning(f"WorkBuddy调用失败，降级到模板: {e}")
     
     # 最后降级到模板
     import asyncio

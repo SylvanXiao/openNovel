@@ -96,18 +96,20 @@ class ProjectManager:
             return self.current_project
     
     def _create_project_directory_structure(self, project_dir: str):
-        """创建项目标准目录结构"""
+        """创建项目标准目录结构（与实际读写链路保持一致，统一中文目录）"""
         directories = [
-            "chapters",        # 章节内容
-            "settings",        # 设定资料
-            "settings/characters",  # 角色设定
-            "assets",          # 生成素材
-            "assets/illustrations",  # 插图
-            "reports",         # 检查报告
+            "章节",                    # 章节正文：章节/卷N/第N章.md
+            "版本记录",                # 章节版本备份：版本记录/卷N/第N章/v_*.md
+            "设定库",                  # 大纲/世界观/角色设定：设定库/大纲.md 等
+            "创作资料",                # 角色档案：创作资料/角色档案/*.md
+            "创作资料/角色档案",
+            "assets",                 # 生成素材
+            "assets/illustrations",   # 插图
+            "reports",                # 检查报告
             "reports/敏感词检查",
             "reports/综合检查",
-            "schedules",       # 定时任务配置
-            "conversations",   # 对话记录
+            "schedules",              # 定时任务配置
+            "conversations",          # 对话记录
         ]
         for dir_name in directories:
             dir_path = os.path.join(project_dir, dir_name)

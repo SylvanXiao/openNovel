@@ -41,16 +41,20 @@ class TaskComplexity(Enum):
 
 def _is_retryable_error(err: str) -> bool:
     """瞬时类错误判定（同模型重试可缓解）：
-    - 余额误判 / 限流：Insufficient Balance / 429
+    - 限流：429 / Too Many Requests（重试可缓解）
     - 网络瞬时：timeout / 超时 / Cannot connect / Connection / reset
     - 服务端 5xx
-    非瞬时（401 认证、404 模型不存在、400 参数错误）不重试，直接切换模型。
+    非瞬时（401 认证、404 模型不存在、400 参数错误、402/Insufficient Balance 余额不足）不重试，
+    直接切换模型（重试 402 不会恢复余额）。
     """
     if not err:
         return False
     low = err.lower()
+    # 402 余额不足 / 配额耗尽：重试无意义，直接熔断切换
+    if "402" in err or "insufficient balance" in low or "balance" in low or "quota" in low:
+        return False
     retry_keys = (
-        "insufficient balance", "balance", "429", "too many requests", "限流",
+        "429", "too many requests", "限流",
         "timeout", "timed out", "超时", "cannot connect", "connection",
         "reset by peer", "temporarily", "unavailable", "internal server",
         "service unavailable", "502", "503", "504",
@@ -471,7 +475,7 @@ class ModelRouter:
                 response_time = (datetime.now() - start_time).total_seconds()
                 
                 # 更新统计
-                self._update_model_stats(model_name, result["success"], response_time)
+                self._update_model_stats(model_name, result["success"], response_time, result.get("error") or "")
                 
                 if result["success"]:
                     return ModelCallResult(
@@ -890,7 +894,7 @@ class ModelRouter:
                 yield {"type": "error", "error": err.get("message", str(data)[:300])}
 
     
-    def _update_model_stats(self, model_name: str, success: bool, response_time: float):
+    def _update_model_stats(self, model_name: str, success: bool, response_time: float, error: str = ""):
         """更新模型统计"""
         model = self.models.get(model_name)
         if not model:
@@ -909,6 +913,14 @@ class ModelRouter:
             model.avg_response_time = response_time
         else:
             model.avg_response_time = (model.avg_response_time * 0.8 + response_time * 0.2)
+        
+        # 余额不足 / 配额耗尽：重试无意义，直接熔断（整进程内不再选择该模型）
+        low_err = (error or "").lower()
+        if "402" in error or "insufficient balance" in low_err or "quota" in low_err:
+            model.status = ModelStatus.UNHEALTHY
+            model.consecutive_failures = 999
+            logger.warning(f"模型 {model_name} 余额不足/配额耗尽，已熔断跳过（充值后可重启恢复）")
+            return
         
         # 更新状态
         if model.consecutive_failures >= 3:

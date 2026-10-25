@@ -151,6 +151,7 @@ export default function AbilitiesPage() {
             const st: any = await api.request('/abilities/workbuddy/status');
             setWbStatus(st);
             await load();
+            alert('✅ WorkBuddy 授权成功！免费模型 deepseek-v4.1-flash 已启用。');
             break;
           }
         } catch (e: any) {
@@ -158,6 +159,9 @@ export default function AbilitiesPage() {
           if ((e?.message || '').includes('授权尚未完成')) continue;
           // 其他错误也继续轮询，直到超时
         }
+      }
+      if (Date.now() >= deadline && !wbStatus?.logged_in) {
+        setError('授权等待超时，请重试「去授权 →」');
       }
     } catch (e: any) {
       setError(e?.message || 'WorkBuddy 授权失败');

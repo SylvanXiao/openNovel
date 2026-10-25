@@ -14,14 +14,14 @@ WORKBUDDY_BASE_URL = "https://copilot.tencent.com"
 WORKBUDDY_MODEL = "deepseek-v4.1-flash"
 WORKBUDDY_USER_AGENT = "CodeBuddy/1.0.0"
 
-# DeepSeek配置（Anthropic格式）
-DEEPSEEK_BASE_URL = "https://api.deepseek.com/anthropic"
-DEEPSEEK_MODEL = "deepseek-flash"
+# DeepSeek配置（OpenAI兼容格式）
+DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
+DEEPSEEK_MODEL = "deepseek-chat"
 
 # NVIDIA配置
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_MODEL = "mistralai/mixtral-8x7b-instruct-v0.1"
-NVIDIA_PROXY = "http://127.0.0.1:4780"
+NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NVIDIA_PROXY = ""  # 直连可用；如需代理再设置 http://127.0.0.1:4780
 
 
 async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: float = 0.8) -> str:
@@ -166,13 +166,22 @@ async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float 
     
     timeout = aiohttp.ClientTimeout(total=60)
     async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.post(url, headers=headers, json=payload, proxy=NVIDIA_PROXY) as resp:
+        post_kwargs = {"json": payload, "headers": headers}
+        if NVIDIA_PROXY:
+            post_kwargs["proxy"] = NVIDIA_PROXY
+        async with session.post(url, **post_kwargs) as resp:
             if resp.status != 200:
                 error_text = await resp.text()
                 logger.error(f"NVIDIA API错误: {resp.status} - {error_text}")
                 raise Exception(f"AI调用失败: HTTP {resp.status}")
             data = await resp.json()
-            content = data["choices"][0]["message"]["content"]
+            msg = data["choices"][0]["message"]
+            content = msg.get("content") or ""
+            if not content:
+                # 推理模型（如 nemotron）可能把 max_tokens 全部用于 reasoning，正文为空
+                reasoning = msg.get("reasoning_content") or ""
+                if reasoning:
+                    content = reasoning[-800:]  # 保留推理尾部作为可用输出
             if not content:
                 raise Exception("AI返回空内容")
             return content

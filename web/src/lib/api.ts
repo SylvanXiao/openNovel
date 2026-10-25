@@ -1701,7 +1701,7 @@ class ApiClient {
 
   // ============== 对话控制（PRD 21.2 / v1.10-v1.11） ==============
 
-  async openDialog(data: { project_id: string; chapter_ref?: string; title?: string; partner?: string }): Promise<any> {
+  async openDialog(data: { project_id?: string; chapter_ref?: string; title?: string; partner?: string }): Promise<any> {
     return this.request('/dialogs', {
       method: 'POST',
       body: JSON.stringify(data),

@@ -236,19 +236,77 @@ async def general_chat(request: GeneralChatRequest, user: dict = Depends(require
 用户说：{user_message}
 请友好地回复，格式清晰。
 """
+        elif intent_id == "create_project":
+            # v1.65：通过对话真实创建项目（调用 projects API，自动建本地目录结构）
+            try:
+                from src.api.routers.projects import create_project as _cp
+                from src.api.routers.projects import ProjectCreate
+                name = user_message
+                # 清理语气词与指令前缀，尽量提取书名
+                m = re.sub(r"^(创建|新建|开个|新开|帮我|请|写一本|写个|写|做|来)", "", user_message)
+                m = re.sub(r"^[（(]?[\u4e00-\u9fa5A-Za-z0-9]{0,4}小说[)）]?", "", m)
+                name = (m or user_message)[:40]
+                pc = ProjectCreate(
+                    name=name,
+                    genre="玄幻",
+                    style="轻松",
+                    protagonist_name="萧远行",
+                    heroine_name="苏晚晴",
+                )
+                result = await _cp(pc, BackgroundTasks(), user)
+                created = {
+                    "ok": True,
+                    "project_id": result["project"]["project_id"],
+                    "name": result["project"]["name"],
+                }
+            except Exception as _e:  # noqa: BLE001
+                created = {"ok": False, "error": str(_e)}
+            prompt = f"""你是一位网文创作助手。用户通过对话创建小说项目。
+{json.dumps(created, ensure_ascii=False) if created.get("ok") else '项目创建失败（' + str(created.get('error')) + '），请引导用户到项目页手动创建。'}
+如创建成功，请告知用户项目已创建（名称/ID），并提示可在左侧「我的项目」查看、在对话中继续「写第一章」「设计角色」等推进创作。"""
         elif intent_id == "create_schedule":
-            prompt = f"""你是一位网文创作助手，用户想创建定时自动写作任务。
+            # v1.65：对话直接创建定时任务（不再只是文字引导）
+            # 解析用户消息中的时间/频率与动作，调用 schedules API 真实落库
+            try:
+                from src.api.routers.schedules import create_schedule as _cs
+                from src.api.routers.schedules import ScheduleCreate, ScheduleFreq
+                freq = ScheduleFreq.DAILY
+                if re.search(r"每周|周[一二三四五六日天]", user_message):
+                    freq = ScheduleFreq.WEEKLY
+                elif re.search(r"一次|一次性", user_message):
+                    freq = ScheduleFreq.ONCE
+                phase = "章节"
+                if re.search(r"敏感词|违禁|查重", user_message):
+                    phase = "审校"
+                elif re.search(r"大纲", user_message):
+                    phase = "大纲"
+                elif re.search(r"设定|世界观", user_message):
+                    phase = "设定"
+                elif re.search(r"人物|角色", user_message):
+                    phase = "人物"
+                # 标题：截取用户表述中的动作短语
+                title = re.sub(r"[（(].*?[)）]|[\s。！？!?，,]+", "", user_message)[:30] or "定时写作任务"
+                sc = await _cs(ScheduleCreate(
+                    project_id=request.project_id,
+                    title=f"[对话] {title}",
+                    freq=freq,
+                    action="执行任务",
+                    phase=phase,
+                    partner="自动调度",
+                ), user)
+                created = {
+                    "ok": True,
+                    "schedule_id": sc.id,
+                    "freq": sc.freq.value,
+                    "phase": sc.phase,
+                    "next_run": sc.next_run,
+                }
+            except Exception as _e:  # noqa: BLE001
+                created = {"ok": False, "error": str(_e)}
+            prompt = f"""你是一位网文创作助手。用户想创建定时自动写作任务。
+{json.dumps(created, ensure_ascii=False) if created.get("ok") else '定时任务创建失败（' + str(created.get('error')) + '），请引导用户稍后重试或到定时任务页面设置。'}
+如创建成功，请告知用户任务已创建（频率/动作/下次执行时间），并说明可在左侧「定时任务」查看与管理。"""
 
-目前支持的定时任务有：
-1. 每天早上自动写一章
-2. 定时检查敏感词
-3. 定时生成章节标题
-
-你可以告诉用户，创建定时任务需要到定时任务页面去设置，或者告诉他具体的操作步骤。
-
-用户说：{user_message}
-请友好地回复，格式清晰。
-"""
         else:
             # 其他意图，用通用prompt
             prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。

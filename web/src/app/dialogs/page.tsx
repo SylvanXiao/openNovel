@@ -216,7 +216,26 @@ export default function DialogsPage() {
   const [selModel, setSelModel] = useState('自动调度');
 
   useEffect(() => {
+    // v1.65：从后端拉取全部对话历史（跨设备），与本地 localStorage 合并去重
     try { setKnown(JSON.parse(localStorage.getItem(LS_KEY) || '[]')); } catch { /* ignore */ }
+    api
+      .request('/dialogs')
+      .then((r: any) => {
+        const remote: Dialog[] = (r?.dialogs || []).map((d: any) => ({
+          id: d.id, project_id: d.project_id, title: d.title,
+          partner: d.partner, chapter_ref: d.chapter_ref,
+          last_short: d.last_short, model: d.model, updated_at: d.updated_at,
+        }));
+        if (remote.length) {
+          setKnown((prev) => {
+            const seen = new Set(remote.map((x) => x.id));
+            const merged = [...remote, ...(prev || []).filter((x) => !seen.has(x.id))];
+            localStorage.setItem(LS_KEY, JSON.stringify(merged));
+            return merged;
+          });
+        }
+      })
+      .catch(() => { /* 后端对话历史拉取失败不阻塞（保留本地） */ });
   }, []);
 
   useEffect(() => {
@@ -861,7 +880,7 @@ export default function DialogsPage() {
                     </p>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 }}>
                       {['帮我生成几个玄幻小说书名', '帮我设计一个修仙金手指', '卡文了，给我点灵感'].map((sg) => (
-                        <button key={sg} onClick={() => { setInput(sg); setTimeout(() => send(), 100); }}
+                        <button key={sg} onClick={() => { quickAsk(sg); }}
                           style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5 }}>
                           {sg}
                         </button>

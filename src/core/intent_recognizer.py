@@ -49,6 +49,17 @@ INTENT_RULES = [
         "description": "生成小说封面",
     },
     {
+        "intent": "create_schedule",
+        "name": "创建定时任务",
+        "patterns": [
+            r"(每天|每日|定时|自动|每周|每天早上|每天晚上).*(写|更新|生成|发布)",
+            r"每天.*写", r"定时.*任务", r"自动.*更新", r"每天.*更新",
+            r"定时.*写", r"自动.*写", r"每天.*早上.*写", r"设置.*定时",
+        ],
+        "skill": "create_schedule",
+        "description": "创建定时自动写作任务",
+    },
+    {
         "intent": "write_chapter",
         "name": "写章节",
         "patterns": [
@@ -140,14 +151,14 @@ INTENT_RULES = [
         "description": "安装新的技能或插件",
     },
     {
-        "intent": "create_schedule",
-        "name": "创建定时任务",
+        "intent": "create_project",
+        "name": "创建项目",
         "patterns": [
-            r"每天.*写", r"定时.*任务", r"自动.*更新", r"每天.*更新",
-            r"定时.*写", r"自动.*写", r"每天.*早上.*写",
+            r"创建.*项目", r"新建.*项目", r"开个.*新书", r"创建.*新书",
+            r"新开.*小说", r"创建.*小说", r"新建.*书",
         ],
-        "skill": "create_schedule",
-        "description": "创建定时自动写作任务",
+        "skill": "create_project",
+        "description": "通过对话创建小说项目",
     },
 ]
 

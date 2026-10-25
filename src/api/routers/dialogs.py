@@ -110,6 +110,34 @@ async def open_dialog(project_id: Optional[str] = Body(None),
     return d
 
 
+@router.get("/dialogs")
+async def list_dialogs(project_id: Optional[str] = Query(None),
+                       user: dict = Depends(require_auth)):
+    """对话历史列表（按项目过滤可选；未指定返回全部，standalone 为独立对话）。
+    供左侧菜单「对话」展示全部历史，按最近更新排序。"""
+    items = platform_store.list_all(NS)
+    dialogs = []
+    for d in items.values():
+        try:
+            state = DialogState(**d)
+        except Exception:  # noqa: BLE001
+            continue
+        if project_id and state.project_id != project_id:
+            continue
+        dialogs.append({
+            "id": state.id,
+            "project_id": state.project_id,
+            "title": state.title,
+            "partner": state.partner,
+            "chapter_ref": state.chapter_ref,
+            "last_short": state.last_short,
+            "model": state.model,
+            "updated_at": state.updated_at.isoformat() if state.updated_at else None,
+        })
+    dialogs.sort(key=lambda x: x["updated_at"] or "", reverse=True)
+    return {"dialogs": dialogs}
+
+
 # ── 场景模板 ──
 
 @router.get("/scene-templates")

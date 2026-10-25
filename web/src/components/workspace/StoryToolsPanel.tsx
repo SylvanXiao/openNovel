@@ -137,7 +137,7 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
     if (statsLoading) return;
     setStatsLoading(true);
     try {
-      const res = await api.get(`/projects/${projectId}/writing-stats`) as any;
+      const res = await api.request(`/projects/${projectId}/writing-stats`) as any;
       setWritingStats(res.data);
     } catch (e) {
       setWritingStats(null);

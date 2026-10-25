@@ -156,7 +156,7 @@ class ModelRouter:
         
         # 路由策略
         self.enable_fallback = True
-        self.max_fallback_attempts = 3
+        self.max_fallback_attempts = 6
         self.health_check_interval = 300  # 5分钟
         
         # 统计

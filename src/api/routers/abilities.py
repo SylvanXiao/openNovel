@@ -93,11 +93,11 @@ MARKET: List[Ability] = [
     Ability(id="pl-snippet", name="素材剪贴板", type=AbilityType.PLUGIN, source="平台自研", description="创作 · 片段 / 金句暂存与快速插入"),
     Ability(id="pl-toc", name="章节目录生成", type=AbilityType.PLUGIN, source="平台自研", description="排版 · 自动生成卷 / 章目录"),
     Ability(id="pl-export", name="多格式导出", type=AbilityType.PLUGIN, source="平台自研", description="发布 · TXT / Markdown / EPUB 导出"),
-    # ── WorkBuddy 免费模型插件（腾讯 WorkBuddy，OAuth 登录后可用，无需 API Key） ──
+    # ── WorkBuddy 免费模型插件（腾讯 WorkBuddy，OAuth 登录后可用，无需 API Key；个人版入口为 /app 在线工作台） ──
     Ability(id="pl-workbuddy", name="WorkBuddy 免费模型", type=AbilityType.PLUGIN, source="腾讯 WorkBuddy", stars=0,
             description="模型 · 接入腾讯 WorkBuddy 免费模型额度（deepseek-v4.1-flash）；安装后需 OAuth 登录授权，无需 API Key",
             runtime="登录态调用 · 模型路由备选（NVIDIA 直连不可用时自动尝试）",
-            config={"auth": "oauth", "login_url": "https://www.workbuddy.cn/login", "logged_in": False}),
+            config={"auth": "oauth", "login_url": "https://www.workbuddy.cn/app", "logged_in": False}),
     Ability(id="mcp-filesystem", name="本地素材库", type=AbilityType.MCP, source="MCP 官方 filesystem", description="文件系统 · 草稿 / 素材目录读写"),
     Ability(id="mcp-memory", name="创作记忆", type=AbilityType.MCP, source="MCP 官方 memory", description="知识图谱 · 角色 / 设定持久记忆"),
     Ability(id="mcp-fetch", name="资料检索", type=AbilityType.MCP, source="MCP 官方 fetch", description="网页 · 内容抓取与调研"),
@@ -190,9 +190,9 @@ async def workbuddy_status(user: dict = Depends(require_auth)):
         "provider": "腾讯 WorkBuddy",
         "model": "deepseek-v4.1-flash",
         "auth": "oauth",
-        "login_url": "https://www.workbuddy.cn/login",
+        "login_url": "https://www.workbuddy.cn/app",
         "logged_in": logged_in,
-        "hint": "已登录" if logged_in else "未登录：请在浏览器打开 WorkBuddy 登录页（https://www.workbuddy.cn/login）完成登录，将 Cookie 中的 access_token 填入密钥环（@keyring:workbuddy）后自动启用",
+        "hint": "已登录" if logged_in else "未登录：请在浏览器打开 WorkBuddy 个人版在线工作台（https://www.workbuddy.cn/app）登录，登录后 Cookie 中的 access_token 填入密钥环（@keyring:workbuddy）即自动启用",
     }
 
 

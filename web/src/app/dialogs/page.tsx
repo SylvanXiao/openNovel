@@ -49,6 +49,7 @@ type Dialog = {
   stop_requested?: boolean;
   updated_at: string;
   title?: string | null;
+  partner?: string | null;
 };
 
 type Msg = { role: 'user' | 'assistant'; content: string };
@@ -76,7 +77,7 @@ export default function DialogsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ chapter_ref: '', title: '' });
+  const [form, setForm] = useState({ chapter_ref: '', title: '', partner: '' });
 
   const [intent, setIntent] = useState<any>(null);
   const [intentResult, setIntentResult] = useState<any>(null);
@@ -225,8 +226,7 @@ export default function DialogsPage() {
           id: d.id, project_id: d.project_id, title: d.title,
           partner: d.partner, chapter_ref: d.chapter_ref,
           last_short: d.last_short, model: d.model, updated_at: d.updated_at,
-        }));
-        if (remote.length) {
+        }));        if (remote.length) {
           setKnown((prev) => {
             const seen = new Set(remote.map((x) => x.id));
             const merged = [...remote, ...(prev || []).filter((x) => !seen.has(x.id))];
@@ -274,12 +274,15 @@ export default function DialogsPage() {
         project_id: projectId,
         chapter_ref: form.chapter_ref || undefined,
         title: form.title || undefined,
+        partner: form.partner || undefined,
       });
       persist([d, ...known.filter((k) => k.id !== d.id)]);
       setCurrent(d);
+      // 新建对话：绑定所选智能体（默认青鸾·主笔）
+      setSelPartner(form.partner || '青鸾');
       setMessages([]);
       setShowNew(false);
-      setForm({ chapter_ref: '', title: '' });
+      setForm({ chapter_ref: '', title: '', partner: '' });
     } catch (e: any) {
       setError(e.message || '新建会话失败');
     }
@@ -516,6 +519,13 @@ export default function DialogsPage() {
         <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))' }}>
           <input placeholder="标题（可选）" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <input placeholder="章节引用（如 卷1-第3章，用于写入章节）" value={form.chapter_ref} onChange={(e) => setForm({ ...form, chapter_ref: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
+          <select value={form.partner} onChange={(e) => setForm({ ...form, partner: e.target.value })}
+            style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13, background: '#fff' }}>
+            <option value="">默认·青鸾（主笔）</option>
+            {partnerList.map((p) => (
+              <option key={p.name} value={p.name}>{p.name}（{p.role}）</option>
+            ))}
+          </select>
           <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
         </div>
       )}
@@ -526,7 +536,7 @@ export default function DialogsPage() {
       <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 8 }}>
           {known.map((d) => (
-            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); refreshStatus(d); }}
+            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); if (d.partner) setSelPartner(d.partner); refreshStatus(d); }}
               style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fff', cursor: 'pointer' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title || d.id}</strong>

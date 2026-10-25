@@ -45,27 +45,28 @@ export function PlatformSidebar() {
   const [squadsMap, setSquadsMap] = useState<Record<string, any>>({});
   const [createBusy, setCreateBusy] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
-  // 新建对话表单（对齐原型 dmodal：项目 / 主题 / 伙伴）
-  const [dialogForm, setDialogForm] = useState({ project_id: '', title: '', partner: '' });
+  // 新建对话表单（对话驱动：项目 / 主题；智能体无需选择，由主智能体·青鸾自动分配）
+  const [dialogForm, setDialogForm] = useState({ project_id: '', title: '' });
   const resetTaskForm = () =>
     setTaskForm({ project_id: projects[0]?.project_id || '', title: '', phase: '章节', assign_type: '伙伴', assign_to: '青鸾', model: '自动调度', tier: '均衡', asset: '', skill: '', sched: '', cron: '' });
   const openCreateDialog = () => {
     setCreateErr(null);
-    setDialogForm((f) => ({ ...f, project_id: f.project_id || projects[0]?.project_id || '', partner: f.partner || '自由对话' }));
+    setDialogForm((f) => ({ ...f, project_id: f.project_id || projects[0]?.project_id || '' }));
     setCreateKind('dialog');
   };
   const doCreateDialog = async () => {
     const pid = dialogForm.project_id;
     setCreateBusy(true); setCreateErr(null);
     try {
-      await api.openDialog({
+      const d = await api.openDialog({
         project_id: pid || undefined,
         title: dialogForm.title.trim() || undefined,
-        partner: dialogForm.partner || undefined,
+        // 智能体无需选择：由主智能体·青鸾根据消息意图自动分配
       });
       setCreateKind(null);
       setCreateErr(null);
-      router.push(pid ? `/dialogs?project=${encodeURIComponent(pid)}` : '/dialogs');
+      // 携带 dialog id：跳转后自动选中该对话进入聊天（默认自动分配）
+      router.push(pid ? `/dialogs?project=${encodeURIComponent(pid)}&dialog=${encodeURIComponent(d.id)}` : `/dialogs?dialog=${encodeURIComponent(d.id)}`);
     } catch (e) {
       setCreateErr((e as Error).message || '创建对话失败');
     } finally {
@@ -702,7 +703,7 @@ export function PlatformSidebar() {
               <>
                 <h3 className="text-base font-semibold mb-1" style={{ color: 'var(--foreground)', fontFamily: 'var(--font-serif)' }}>新建对话</h3>
                 <p className="text-xs mb-4" style={{ color: 'var(--muted-foreground)' }}>
-                  选择所属项目或创建独立对话 —— 对话上下文按项目聚合。
+                  智能体无需选择：由主智能体「青鸾」根据消息自动分配；也可在聊天输入框上方随时指定伙伴。
                 </p>
                 {createErr && (
                   <div className="mb-3 px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: 'color-mix(in srgb, #dc2626 10%, transparent)', color: '#dc2626' }}>
@@ -733,20 +734,6 @@ export function PlatformSidebar() {
                       className="w-full px-3 py-2 rounded-lg text-sm outline-none"
                       style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs mb-1" style={{ color: 'var(--muted-foreground)' }}>对话伙伴（可选）</label>
-                    <select
-                      value={dialogForm.partner}
-                      onChange={(e) => setDialogForm({ ...dialogForm, partner: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg text-sm outline-none"
-                      style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}
-                    >
-                      <option value="">自由对话（策划）</option>
-                      {Object.keys(partnersMap).length
-                        ? Object.keys(partnersMap).map((n) => { const p = partnersMap[n] || {}; return <option key={n}>{n} · {p.role || '伙伴'}</option>; })
-                        : ['青鸾', '墨渊', '拾光'].map((n) => <option key={n}>{n}</option>)}
-                    </select>
                   </div>
                 </div>
                 <div className="flex justify-end gap-2">

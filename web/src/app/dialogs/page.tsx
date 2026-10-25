@@ -65,11 +65,15 @@ function parseChapterRef(ref?: string | null): { vol: number; ch: number } | nul
 }
 
 export default function DialogsPage() {
-  // 支持 ?project= 参数（平台侧栏「新对话」全局入口选项目后跳转）
+  // 支持 ?project= 参数（平台侧栏「新对话」全局入口选项目后跳转）；?dialog= 用于创建后自动选中进入聊天
   const [projectId, setProjectId] = useState('34c603d4');
+  const [pendingDialogId, setPendingDialogId] = useState<string | null>(null);
   useEffect(() => {
-    const p = new URLSearchParams(window.location.search).get('project');
+    const q = new URLSearchParams(window.location.search);
+    const p = q.get('project');
     if (p) setProjectId(p);
+    const dd = q.get('dialog');
+    if (dd) setPendingDialogId(dd);
   }, []);
   const [known, setKnown] = useState<Dialog[]>([]);
   const [current, setCurrent] = useState<Dialog | null>(null);
@@ -309,6 +313,20 @@ export default function DialogsPage() {
     persist(known.filter((k) => k.id !== id));
     if (current?.id === id) { setCurrent(null); setMessages([]); }
   };
+
+  // 跨页创建（平台侧栏「开始新对话」）：URL 携带 ?dialog=，加载完成后自动选中该对话并进入聊天
+  useEffect(() => {
+    if (!pendingDialogId || !known.length) return;
+    const hit = known.find((k) => k.id === pendingDialogId);
+    if (hit) {
+      setCurrent(hit);
+      setMessages([]);
+      setSelPartner(hit.partner || 'auto');
+      refreshStatus(hit);
+      setPendingDialogId(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [known, pendingDialogId]);
 
   // 组装桥接请求体（参数与旧 SSE 编排一致：章节 / 伙伴 / 能力 / 本地资料 / 知识范围 / 模型）
   const buildBody = (msg: string) => {

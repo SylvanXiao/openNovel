@@ -232,14 +232,14 @@ export default function AbilitiesPage() {
               {wbStatus?.logged_in ? '✓ 已登录' : '○ 未登录'}
             </span>
             {!wbStatus?.logged_in && (
-              <a href={wbStatus?.login_url || 'https://copilot.tencent.com'} target="_blank" rel="noreferrer"
+              <a href={wbStatus?.login_url || 'https://www.workbuddy.cn/login'} target="_blank" rel="noreferrer"
                 style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: '#fff', background: '#f59e0b', padding: '4px 10px', borderRadius: 6, textDecoration: 'none' }}>
                 去授权 →
               </a>
             )}
           </div>
           <p style={{ margin: '6px 0 0', color: 'var(--muted-foreground)', fontSize: 11, lineHeight: 1.5 }}>
-            {wbStatus?.logged_in ? '免费模型 deepseek-v4.1-flash 已可用（模型路由备选）' : (wbStatus?.hint || '在浏览器登录腾讯 Copilot 后，将 access_token 填入密钥环 @keyring:workbuddy 即启用')}
+            {wbStatus?.logged_in ? '免费模型 deepseek-v4.1-flash 已可用（模型路由备选）' : (wbStatus?.hint || '在浏览器登录 WorkBuddy 后，将 access_token 填入密钥环 @keyring:workbuddy 即启用')}
           </p>
         </div>
       )}

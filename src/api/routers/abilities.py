@@ -8,15 +8,160 @@
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 from enum import Enum
+import json, time, asyncio
+from urllib.parse import quote
 
+import aiohttp
+import urllib.request
+import urllib.error
+import os
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from src.api.deps import require_auth
 from src.core import platform_store
+from src.core.secret_store import resolve_secret, get_secret, store_secret, store_workbuddy_cred, load_workbuddy_cred, clear_workbuddy_cred
 
 router = APIRouter(tags=["平台能力"])
 NS = "abilities_installed"
+
+# ── WorkBuddy OAuth 授权会话（逆向协议：copilot.tencent.com/v2/plugin，与 dsh-llm-workbuddy 同链路） ──
+WB_ENDPOINT = "https://copilot.tencent.com"
+WB_PLUGIN_BASE = f"{WB_ENDPOINT}/v2/plugin"
+WB_UA = "CLI/unknown CodeBuddy/2.137.1"
+WB_NO_ACCOUNT_HEADERS = {
+    "accept": "application/json",
+    "content-type": "application/json",
+    "user-agent": WB_UA,
+    "x-product": "SaaS",
+    "X-No-Authorization": "true",
+    "X-No-User-Id": "true",
+    "X-No-Enterprise-Id": "true",
+    "X-No-Department-Info": "true",
+}
+# 未完成授权的登录会话（user_key -> {state, auth_url, created_at}）；进程重启后自动重建
+WB_PENDING: Dict[str, dict] = {}
+
+
+async def _wb_request(method: str, path: str, headers: dict, body: str | None = "{}", timeout: float = 20) -> dict:
+    """向 WorkBuddy /v2/plugin 发请求并解析 JSON（code=0 才算成功）。
+    采用 urllib 实现：实测 aiohttp 对该服务端 GET 存在兼容性问题（返回 code=11217 login ing...），
+    而 urllib 同参请求稳定返回 code=0 + 令牌（与 dsh-llm-workbuddy 插件 CLI 实测一致）。"""
+    url = f"{WB_PLUGIN_BASE}{path}"
+    data = body.encode("utf-8") if body else None
+
+    def _sync() -> tuple[int, dict]:
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                text = r.read().decode("utf-8", "replace")
+                return r.status, (json.loads(text) if text else {})
+        except urllib.error.HTTPError as e:
+            text = e.read().decode("utf-8", "replace")
+            return e.code, (json.loads(text) if text else {})
+
+    status, payload = await asyncio.to_thread(_sync)
+    if status != 200 or (payload.get("code") not in (None, 0)):
+        raise HTTPException(502, f"WorkBuddy 接口错误: HTTP {status} - {payload.get('msg') or payload.get('message') or str(payload)[:200]}")
+    return payload.get("data") or payload
+
+
+async def _wb_create_session(user_key: str) -> dict:
+    """创建 WorkBuddy 授权会话，返回 {state, auth_url}。auth_url 即真正的授权确认页。"""
+    data = await _wb_request("POST", "/auth/state?platform=CLI", WB_NO_ACCOUNT_HEADERS, "{}")
+    state = data.get("state")
+    auth_url = data.get("authUrl")
+    if not state or not auth_url:
+        raise HTTPException(502, "WorkBuddy 未返回授权地址")
+    WB_PENDING[user_key] = {"state": state, "auth_url": auth_url, "created_at": int(time.time())}
+    return {"state": state, "auth_url": auth_url}
+
+
+async def _wb_poll_token(state: str) -> dict:
+    """用授权会话 state 换取 accessToken + refreshToken（用户已授权后返回）。"""
+    return await _wb_request("GET", f"/auth/token?state={quote(state)}", WB_NO_ACCOUNT_HEADERS, None)
+
+
+async def _wb_refresh_token(refresh_token: str) -> dict:
+    """刷新访问令牌。"""
+    return await _wb_request("POST", "/auth/token/refresh", {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": WB_UA,
+        "x-product": "SaaS",
+        "X-Refresh-Token": refresh_token,
+        "X-Auth-Refresh-Source": "plugin",
+    }, "{}")
+
+
+def _wb_user_key(user: dict) -> str:
+    return str(user.get("id") or user.get("username") or "default")
+
+
+def _wb_persist_token(auth: dict) -> bool:
+    """授权换到的令牌落盘：accessToken 超长 JWT 走主目录文件（Windows 凭据管理器写不下），
+    refreshToken / 过期时间一并保存。"""
+    at, rt = auth.get("accessToken"), auth.get("refreshToken")
+    if not at:
+        return False
+    exp = int(time.time()) + int(auth["expiresIn"]) if auth.get("expiresIn") else 0
+    store_workbuddy_cred(at, rt or "", exp)
+    return True
+
+
+def _wb_vault_files() -> list[dict]:
+    """扫描本机 dsh 插件落盘的 WorkBuddy 凭据文件（~/.dsh/workbuddy-vault/<region>/*.json）。
+
+    返回按 refreshedAtMs 倒序的有效凭据（auth.accessToken 存在）。这是 dsh-llm-workbuddy
+    插件登录 WorkBuddy 后写盘的位置——若用户在本机已登录过 WorkBuddy，可直接复用，
+    无需再走网页授权。
+    """
+    vault_root = Path(os.path.expanduser("~/.dsh/workbuddy-vault"))
+    if not vault_root.exists():
+        return []
+    found: list[dict] = []
+    for p in sorted(vault_root.rglob("*.json")):
+        if p.name.endswith(".tmp") or ".tmp" in p.name:
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        auth = data.get("auth") or {}
+        if not auth.get("accessToken"):
+            continue
+        found.append({
+            "path": str(p),
+            "accountId": data.get("accountId") or "",
+            "account": data.get("account") or {},
+            "accessToken": auth.get("accessToken", ""),
+            "refreshToken": auth.get("refreshToken", ""),
+            "expiresAt": auth.get("expiresAt") or auth.get("refreshExpiresAt") or 0,
+            "refreshedAtMs": data.get("refreshedAtMs") or 0,
+        })
+    found.sort(key=lambda x: x["refreshedAtMs"], reverse=True)
+    return found
+
+
+def _wb_import_from_vault() -> dict:
+    """把本机 dsh vault 中最新一份有效凭据写入 OpenNovel 密钥环。返回导入结果。"""
+    files = _wb_vault_files()
+    if not files:
+        return {"imported": False, "reason": "no_vault", "account": None}
+    best = files[0]
+    # 过期判断：优先 accessToken 过期时间，其次 refreshToken 过期时间
+    exp = int(best.get("expiresAt") or 0)
+    if exp and exp <= time.time():
+        return {"imported": False, "reason": "expired", "account": None}
+    store_workbuddy_cred(best["accessToken"], best.get("refreshToken", ""), exp, best.get("account"))
+    return {
+        "imported": True,
+        "reason": "ok",
+        "account": best.get("account"),
+        "expiresAt": exp,
+        "source": best.get("path", ""),
+    }
 
 
 class AbilityType(str, Enum):
@@ -93,11 +238,11 @@ MARKET: List[Ability] = [
     Ability(id="pl-snippet", name="素材剪贴板", type=AbilityType.PLUGIN, source="平台自研", description="创作 · 片段 / 金句暂存与快速插入"),
     Ability(id="pl-toc", name="章节目录生成", type=AbilityType.PLUGIN, source="平台自研", description="排版 · 自动生成卷 / 章目录"),
     Ability(id="pl-export", name="多格式导出", type=AbilityType.PLUGIN, source="平台自研", description="发布 · TXT / Markdown / EPUB 导出"),
-    # ── WorkBuddy 免费模型插件（腾讯 Copilot，OAuth 登录后可用，无需 API Key） ──
-    Ability(id="pl-workbuddy", name="WorkBuddy 免费模型", type=AbilityType.PLUGIN, source="腾讯 Copilot", stars=0,
-            description="模型 · 接入腾讯 WorkBuddy 免费模型额度（deepseek-v4.1-flash）；安装后需 OAuth 登录授权，无需 API Key",
+    # ── WorkBuddy 免费模型插件（腾讯 WorkBuddy，无需 API Key；优先从本机登录态一键导入，无本机凭据时走 OAuth 授权页） ──
+    Ability(id="pl-workbuddy", name="WorkBuddy 免费模型", type=AbilityType.PLUGIN, source="腾讯 WorkBuddy", stars=0,
+            description="模型 · 接入腾讯 WorkBuddy 免费模型额度（deepseek-v4.1-flash）；检测到本机已登录的 WorkBuddy 账号可一键导入直接启用，否则点「去授权 →」打开授权页，均无需 API Key",
             runtime="登录态调用 · 模型路由备选（NVIDIA 直连不可用时自动尝试）",
-            config={"auth": "oauth", "login_url": "https://copilot.tencent.com", "logged_in": False}),
+            config={"auth": "oauth", "login_url": "", "logged_in": False}),
     Ability(id="mcp-filesystem", name="本地素材库", type=AbilityType.MCP, source="MCP 官方 filesystem", description="文件系统 · 草稿 / 素材目录读写"),
     Ability(id="mcp-memory", name="创作记忆", type=AbilityType.MCP, source="MCP 官方 memory", description="知识图谱 · 角色 / 设定持久记忆"),
     Ability(id="mcp-fetch", name="资料检索", type=AbilityType.MCP, source="MCP 官方 fetch", description="网页 · 内容抓取与调研"),
@@ -181,19 +326,118 @@ async def list_abilities(user: dict = Depends(require_auth)):
 
 @router.get("/abilities/workbuddy/status")
 async def workbuddy_status(user: dict = Depends(require_auth)):
-    """WorkBuddy 插件登录状态（OAuth）：已登录 / 未登录 + 授权地址 + 模型名。"""
+    """WorkBuddy 插件登录状态（OAuth）：已登录 / 未登录 + 授权地址 + 模型名。
+    未登录时自动创建授权会话（POST /v2/plugin/auth/state），login_url 即真正的
+    第三方 OAuth 授权确认页（copilot.tencent.com/login?platform=CLI&state=…）。
+    若已有待授权会话，会先尝试用 state 换取令牌（用户授权完成后自动回填，无需刷新）。"""
     from src.core.secret_store import resolve_secret
-    logged_in = bool(resolve_secret("@keyring:workbuddy"))
+    wb = load_workbuddy_cred()
+    logged_in = bool(wb.get("access_token")) and (not wb.get("expires_at") or wb["expires_at"] > time.time())
+    login_url = ""
+    vault_available = False
+    vault_account = None
+    if not logged_in:
+        # 优先检测本机 dsh vault 已有凭据（用户之前登录过 WorkBuddy 则无需网页授权）
+        vaults = _wb_vault_files()
+        if vaults:
+            best = vaults[0]
+            exp = int(best.get("expiresAt") or 0)
+            if not exp or exp > time.time():
+                vault_available = True
+                vault_account = best.get("account") or {}
+        if not vault_available:
+            key = _wb_user_key(user)
+            pending = WB_PENDING.get(key)
+            if pending:
+                login_url = pending["auth_url"]
+                # 已有待授权会话：尝试换令牌（用户可能刚完成授权）
+                try:
+                    auth = await _wb_poll_token(pending["state"])
+                    if _wb_persist_token(auth):
+                        logged_in = True
+                        WB_PENDING.pop(key, None)
+                except Exception:
+                    pass  # 尚未授权完成，保持未登录
+            else:
+                try:
+                    sess = await _wb_create_session(key)
+                    login_url = sess["auth_url"]
+                except Exception:
+                    login_url = ""
     return {
         "plugin_id": "pl-workbuddy",
         "name": "WorkBuddy 免费模型",
-        "provider": "腾讯 Copilot",
+        "provider": "腾讯 WorkBuddy",
         "model": "deepseek-v4.1-flash",
         "auth": "oauth",
-        "login_url": "https://copilot.tencent.com",
+        "login_url": login_url,
         "logged_in": logged_in,
-        "hint": "已登录" if logged_in else "未登录：请在浏览器打开腾讯 Copilot 完成登录，将 Cookie 中的 access_token 填入密钥环（@keyring:workbuddy）后自动启用",
+        "vault_available": vault_available,
+        "vault_account": vault_account,
+        "hint": "已登录" if logged_in else (
+            "检测到本机已登录的 WorkBuddy 账号，点击「一键导入」直接启用（无需授权页）"
+            if vault_available else "点击「去授权 →」在 WorkBuddy 授权页确认登录，确认后自动回填令牌并启用（无需 API Key）"
+        ),
     }
+
+
+@router.post("/abilities/workbuddy/import-local")
+async def workbuddy_import_local(user: dict = Depends(require_auth)):
+    """从本机 dsh 插件凭据库导入 WorkBuddy 登录态（无需网页 OAuth 授权）。
+
+    适用：用户之前在本机通过 dsh-llm-workbuddy 插件登录过 WorkBuddy，
+    凭据存在 ~/.dsh/workbuddy-vault/。导入成功后即可直接使用免费模型。
+    """
+    result = _wb_import_from_vault()
+    if not result.get("imported"):
+        raise HTTPException(502, "未找到可用的本机 WorkBuddy 凭据（请先在 WorkBuddy 授权页登录一次）")
+    key = _wb_user_key(user)
+    WB_PENDING.pop(key, None)
+    return {
+        "logged_in": True,
+        "imported": True,
+        "account": result.get("account") or {},
+        "expires_at": result.get("expiresAt") or 0,
+        "source": result.get("source", ""),
+    }
+
+
+class WorkBuddyComplete(BaseModel):
+    state: str = Field(..., min_length=1, max_length=128)
+
+
+@router.post("/abilities/workbuddy/authorize")
+async def workbuddy_authorize(user: dict = Depends(require_auth)):
+    """创建新的 WorkBuddy 授权会话，返回 {state, auth_url}（授权页地址）。"""
+    key = _wb_user_key(user)
+    sess = await _wb_create_session(key)
+    return {"state": sess["state"], "auth_url": sess["auth_url"]}
+
+
+@router.post("/abilities/workbuddy/complete")
+async def workbuddy_complete(payload: WorkBuddyComplete, user: dict = Depends(require_auth)):
+    """用户已在授权页确认后，用会话 state 轮询换取 accessToken，落密钥环即完成登录。
+    调用方（前端）可重试数次；服务端在 401/403 之外的重试窗口内持续轮询。"""
+    try:
+        auth = await _wb_poll_token(payload.state)
+    except HTTPException as exc:
+        if exc.status_code == 502:
+            raise HTTPException(502, "WorkBuddy 授权尚未完成，请稍后重试（或确认已在授权页点击确认）")
+        raise
+    if not _wb_persist_token(auth):
+        raise HTTPException(502, "WorkBuddy 授权结果缺少访问令牌，请重试")
+    key = _wb_user_key(user)
+    WB_PENDING.pop(key, None)
+    return {"logged_in": True, "account": auth.get("accountName") or auth.get("userId") or ""}
+
+
+@router.post("/abilities/workbuddy/logout")
+async def workbuddy_logout(user: dict = Depends(require_auth)):
+    """退出 WorkBuddy 登录：清空凭据文件 / 密钥环中的令牌与授权会话。"""
+    clear_workbuddy_cred()
+    key = _wb_user_key(user)
+    WB_PENDING.pop(key, None)
+    return {"logged_in": False}
 
 
 @router.post("/abilities/{ability_id}/install")

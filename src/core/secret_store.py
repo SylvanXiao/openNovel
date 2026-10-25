@@ -28,6 +28,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import json
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -252,3 +254,76 @@ def resolve_secret(value: str | None, warn_plaintext: bool = True) -> str:
             "python scripts/migrate_keys_to_keyring.py", len(value),
         )
     return value
+
+
+# ── WorkBuddy 长令牌专用存储 ──
+# Windows 凭据管理器（WinVaultKeyring）写不下超长 JWT（实测 1331 字符报错 1783），
+# 而 WorkBuddy accessToken 恰是超长 JWT。因此这类令牌统一落盘用户主目录私有文件
+# （~/.opennovel/workbuddy_cred.json，非同步盘目录），读取顺序：文件 → 密钥环。
+WORKBUDDY_CRED_FILE = os.path.join(os.path.expanduser("~"), ".opennovel", "workbuddy_cred.json")
+
+
+def store_workbuddy_cred(access_token: str, refresh_token: str = "", expires_at: int = 0, account: dict | None = None) -> bool:
+    """保存 WorkBuddy 凭据到主目录私有文件（非同步盘）。返回是否成功。"""
+    if not access_token:
+        return False
+    try:
+        os.makedirs(os.path.dirname(WORKBUDDY_CRED_FILE), exist_ok=True)
+        data = {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "expires_at": expires_at,
+            "account": account or {},
+            "updated_at": int(time.time()),
+        }
+        # 先写临时文件再原子替换，避免写一半损坏
+        tmp = WORKBUDDY_CRED_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, WORKBUDDY_CRED_FILE)
+        logger.info("WorkBuddy 凭据已写入 %s", WORKBUDDY_CRED_FILE)
+        return True
+    except Exception as exc:
+        logger.warning("WorkBuddy 凭据写文件失败：%s", exc)
+        return False
+
+
+def load_workbuddy_cred() -> dict:
+    """读取 WorkBuddy 凭据。顺序：主目录文件 → 密钥环（兼容旧存储）。
+    返回 {access_token, refresh_token, expires_at, account}，无则全空。"""
+    result = {"access_token": "", "refresh_token": "", "expires_at": 0, "account": {}}
+    # 1) 主目录文件
+    try:
+        if os.path.exists(WORKBUDDY_CRED_FILE):
+            with open(WORKBUDDY_CRED_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            result["access_token"] = data.get("access_token") or ""
+            result["refresh_token"] = data.get("refresh_token") or ""
+            result["expires_at"] = int(data.get("expires_at") or 0)
+            result["account"] = data.get("account") or {}
+            if result["access_token"]:
+                return result
+    except Exception:
+        pass
+    # 2) 密钥环（旧路径，短值可写入）
+    at = get_secret("workbuddy")
+    if at:
+        result["access_token"] = at
+        result["refresh_token"] = get_secret("workbuddy_refresh") or ""
+        try:
+            result["expires_at"] = int(get_secret("workbuddy_expires") or 0)
+        except (TypeError, ValueError):
+            result["expires_at"] = 0
+    return result
+
+
+def clear_workbuddy_cred() -> None:
+    """删除 WorkBuddy 凭据（文件 + 密钥环）。"""
+    try:
+        if os.path.exists(WORKBUDDY_CRED_FILE):
+            os.remove(WORKBUDDY_CRED_FILE)
+    except Exception:
+        pass
+    delete_secret("workbuddy")
+    delete_secret("workbuddy_refresh")
+    delete_secret("workbuddy_expires")

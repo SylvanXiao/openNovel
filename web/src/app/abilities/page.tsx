@@ -120,10 +120,86 @@ export default function AbilitiesPage() {
   const byType = (t: 'skill' | 'plugin' | 'mcp') => market.filter((a) => a.type === t);
 
   // WorkBuddy 插件登录状态（OAuth）：登录后自动作为模型备选
-  const [wbStatus, setWbStatus] = useState<{ logged_in?: boolean; login_url?: string; hint?: string } | null>(null);
+  const [wbStatus, setWbStatus] = useState<{ logged_in?: boolean; login_url?: string; hint?: string; vault_available?: boolean; vault_account?: { nickname?: string; uid?: string } } | null>(null);
+  const [wbBusy, setWbBusy] = useState(false);
   useEffect(() => {
     api.request('/abilities/workbuddy/status').then((r: any) => setWbStatus(r)).catch(() => { /* 后端未就绪忽略 */ });
   }, []);
+
+  // WorkBuddy 一键导入本机登录态：从 ~/.dsh/workbuddy-vault 直接读取凭据（无需网页授权）
+  const workbuddyImportLocal = async () => {
+    if (wbBusy) return;
+    setWbBusy(true);
+    setError('');
+    try {
+      const r: any = await api.request('/abilities/workbuddy/import-local', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+      if (r?.logged_in) {
+        const st: any = await api.request('/abilities/workbuddy/status');
+        setWbStatus(st);
+        await load();
+        alert('✅ WorkBuddy 已通过本机登录态导入！免费模型 deepseek-v4.1-flash 已启用。');
+      }
+    } catch (e: any) {
+      setError(e?.message || 'WorkBuddy 本机导入失败');
+    } finally {
+      setWbBusy(false);
+    }
+  };
+
+  // WorkBuddy 授权：创建授权会话 → 打开授权页 → 轮询 complete 直到令牌落环
+  const workbuddyAuthorize = async () => {
+    if (wbBusy) return;
+    setWbBusy(true);
+    setError('');
+    try {
+      const sess: any = await api.request('/abilities/workbuddy/authorize', { method: 'POST' });
+      const authUrl = sess?.auth_url;
+      if (!authUrl) throw new Error('授权地址获取失败');
+      window.open(authUrl, '_blank', 'noopener,noreferrer');
+      // 轮询完成授权（最长 10 分钟）
+      const deadline = Date.now() + 10 * 60 * 1000;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 3000));
+        if (Date.now() > deadline) break;
+        try {
+          const r: any = await api.request('/abilities/workbuddy/complete', {
+            method: 'POST',
+            body: JSON.stringify({ state: sess.state }),
+            headers: { 'Content-Type': 'application/json' },
+          });
+          if (r?.logged_in) {
+            const st: any = await api.request('/abilities/workbuddy/status');
+            setWbStatus(st);
+            await load();
+            alert('✅ WorkBuddy 授权成功！免费模型 deepseek-v4.1-flash 已启用。');
+            break;
+          }
+        } catch (e: any) {
+          // 未授权完成时静默重试
+          if ((e?.message || '').includes('授权尚未完成')) continue;
+          // 其他错误也继续轮询，直到超时
+        }
+      }
+      if (Date.now() >= deadline && !wbStatus?.logged_in) {
+        setError('授权等待超时，请重试「去授权 →」');
+      }
+    } catch (e: any) {
+      setError(e?.message || 'WorkBuddy 授权失败');
+    } finally {
+      setWbBusy(false);
+    }
+  };
+
+  // WorkBuddy 退出登录
+  const workbuddyLogout = async () => {
+    try {
+      await api.request('/abilities/workbuddy/logout', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+      setWbStatus({ ...(wbStatus as any), logged_in: false });
+      await load();
+    } catch (e: any) {
+      setError(e?.message || '退出登录失败');
+    }
+  };
 
   const tabs = [
     { key: 'skill', label: '技能', icon: <Puzzle size={15} />, count: installed.skill.length },
@@ -232,14 +308,27 @@ export default function AbilitiesPage() {
               {wbStatus?.logged_in ? '✓ 已登录' : '○ 未登录'}
             </span>
             {!wbStatus?.logged_in && (
-              <a href={wbStatus?.login_url || 'https://copilot.tencent.com'} target="_blank" rel="noreferrer"
-                style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: '#fff', background: '#f59e0b', padding: '4px 10px', borderRadius: 6, textDecoration: 'none' }}>
-                去授权 →
-              </a>
+              wbStatus?.vault_available ? (
+                <button onClick={workbuddyImportLocal} disabled={wbBusy}
+                  style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: '#fff', background: '#10b981', padding: '4px 10px', borderRadius: 6, cursor: wbBusy ? 'wait' : 'pointer', border: 'none' }}>
+                  {wbBusy ? '导入中…' : '一键导入 →'}
+                </button>
+              ) : (
+                <button onClick={workbuddyAuthorize} disabled={wbBusy}
+                  style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: '#fff', background: '#f59e0b', padding: '4px 10px', borderRadius: 6, cursor: wbBusy ? 'wait' : 'pointer', border: 'none' }}>
+                  {wbBusy ? '授权中…' : '去授权 →'}
+                </button>
+              )
+            )}
+            {wbStatus?.logged_in && (
+              <button onClick={workbuddyLogout}
+                style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 600, color: '#64748b', background: 'transparent', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', border: '1px solid color-mix(in srgb, #64748b 40%, transparent)' }}>
+                退出登录
+              </button>
             )}
           </div>
           <p style={{ margin: '6px 0 0', color: 'var(--muted-foreground)', fontSize: 11, lineHeight: 1.5 }}>
-            {wbStatus?.logged_in ? '免费模型 deepseek-v4.1-flash 已可用（模型路由备选）' : (wbStatus?.hint || '在浏览器登录腾讯 Copilot 后，将 access_token 填入密钥环 @keyring:workbuddy 即启用')}
+            {wbStatus?.logged_in ? '免费模型 deepseek-v4.1-flash 已可用（模型路由备选）' : (wbStatus?.hint || '点击「去授权 →」打开 WorkBuddy OAuth 授权页，确认后自动回填令牌并启用（无需 API Key）')}
           </p>
         </div>
       )}

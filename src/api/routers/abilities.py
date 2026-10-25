@@ -93,6 +93,11 @@ MARKET: List[Ability] = [
     Ability(id="pl-snippet", name="素材剪贴板", type=AbilityType.PLUGIN, source="平台自研", description="创作 · 片段 / 金句暂存与快速插入"),
     Ability(id="pl-toc", name="章节目录生成", type=AbilityType.PLUGIN, source="平台自研", description="排版 · 自动生成卷 / 章目录"),
     Ability(id="pl-export", name="多格式导出", type=AbilityType.PLUGIN, source="平台自研", description="发布 · TXT / Markdown / EPUB 导出"),
+    # ── WorkBuddy 免费模型插件（腾讯 Copilot，OAuth 登录后可用，无需 API Key） ──
+    Ability(id="pl-workbuddy", name="WorkBuddy 免费模型", type=AbilityType.PLUGIN, source="腾讯 Copilot", stars=0,
+            description="模型 · 接入腾讯 WorkBuddy 免费模型额度（deepseek-v4.1-flash）；安装后需 OAuth 登录授权，无需 API Key",
+            runtime="登录态调用 · 模型路由备选（NVIDIA 直连不可用时自动尝试）",
+            config={"auth": "oauth", "login_url": "https://copilot.tencent.com", "logged_in": False}),
     Ability(id="mcp-filesystem", name="本地素材库", type=AbilityType.MCP, source="MCP 官方 filesystem", description="文件系统 · 草稿 / 素材目录读写"),
     Ability(id="mcp-memory", name="创作记忆", type=AbilityType.MCP, source="MCP 官方 memory", description="知识图谱 · 角色 / 设定持久记忆"),
     Ability(id="mcp-fetch", name="资料检索", type=AbilityType.MCP, source="MCP 官方 fetch", description="网页 · 内容抓取与调研"),
@@ -120,7 +125,23 @@ async def market(type: Optional[AbilityType] = None, q: Optional[str] = None,
     items = [a for a in MARKET if (type is None or a.type == type)
              and (not q or q.lower() in (a.name + a.description).lower())]
     installed = _installed()
-    return [a.model_dump(mode="json") | {"installed": a.id in installed} for a in items]
+    out = []
+    for a in items:
+        is_installed = a.id in installed
+        d = a.model_dump(mode="json") | {"installed": is_installed}
+        # WorkBuddy 插件：实时回填 OAuth 登录状态（密钥环是否有 token）
+        if a.id == "pl-workbuddy":
+            try:
+                from src.core.secret_store import resolve_secret
+                d["config"] = dict(d.get("config") or {})
+                d["config"]["logged_in"] = bool(resolve_secret("@keyring:workbuddy"))
+            except Exception:
+                pass
+            # WorkBuddy 是模型接入能力：默认视为已接入（enabled），无需「安装」语义
+            d["installed"] = True
+            d["enabled"] = True
+        out.append(d)
+    return out
 
 
 @router.post("/abilities")
@@ -156,6 +177,23 @@ async def list_abilities(user: dict = Depends(require_auth)):
         if t in by_type:
             by_type[t].append(v)
     return by_type
+
+
+@router.get("/abilities/workbuddy/status")
+async def workbuddy_status(user: dict = Depends(require_auth)):
+    """WorkBuddy 插件登录状态（OAuth）：已登录 / 未登录 + 授权地址 + 模型名。"""
+    from src.core.secret_store import resolve_secret
+    logged_in = bool(resolve_secret("@keyring:workbuddy"))
+    return {
+        "plugin_id": "pl-workbuddy",
+        "name": "WorkBuddy 免费模型",
+        "provider": "腾讯 Copilot",
+        "model": "deepseek-v4.1-flash",
+        "auth": "oauth",
+        "login_url": "https://copilot.tencent.com",
+        "logged_in": logged_in,
+        "hint": "已登录" if logged_in else "未登录：请在浏览器打开腾讯 Copilot 完成登录，将 Cookie 中的 access_token 填入密钥环（@keyring:workbuddy）后自动启用",
+    }
 
 
 @router.post("/abilities/{ability_id}/install")

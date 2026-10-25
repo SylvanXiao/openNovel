@@ -9,10 +9,10 @@ from src.core.secret_store import resolve_secret
 
 logger = logging.getLogger(__name__)
 
-# WorkBuddy配置（腾讯Copilot，白嫖模型额度）
+# WorkBuddy配置（腾讯Copilot，白嫖模型额度；token 模式只发 Authorization，stream 必须 true，UA 需带版本号）
 WORKBUDDY_BASE_URL = "https://copilot.tencent.com"
 WORKBUDDY_MODEL = "deepseek-v4.1-flash"
-WORKBUDDY_USER_AGENT = "CodeBuddy/1.0.0"
+WORKBUDDY_USER_AGENT = "CLI/unknown CodeBuddy/2.137.1"
 
 # DeepSeek配置（OpenAI兼容格式）
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
@@ -27,6 +27,17 @@ NVIDIA_PROXY = ""  # 直连可用；如需代理再设置 http://127.0.0.1:4780
 async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: float = 0.8) -> str:
     """
     调用WorkBuddy AI生成（白嫖腾讯Copilot额度）
+    
+    Args:
+        prompt: 提示词
+        max_tokens: 最大生成token数
+        temperature: 创造力温度
+    
+    Returns:
+        AI生成的文本
+    
+    Raises:
+        Exception: 调用失败时抛出
     """
     api_key = resolve_secret("@keyring:workbuddy")
     if not api_key:
@@ -37,6 +48,7 @@ async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: flo
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "User-Agent": WORKBUDDY_USER_AGENT,
+        "x-product": "SaaS",
     }
     payload = {
         "model": WORKBUDDY_MODEL,
@@ -54,6 +66,7 @@ async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: flo
                 logger.error(f"WorkBuddy API错误: {resp.status} - {error_text}")
                 raise Exception(f"AI调用失败: HTTP {resp.status}")
             
+            # 解析SSE流式响应
             content = ""
             async for line in resp.content:
                 line = line.decode('utf-8').strip()
@@ -79,6 +92,17 @@ async def call_workbuddy_ai(prompt: str, max_tokens: int = 800, temperature: flo
 async def call_deepseek_ai(prompt: str, max_tokens: int = 800, temperature: float = 0.8) -> str:
     """
     调用DeepSeek AI生成
+    
+    Args:
+        prompt: 提示词
+        max_tokens: 最大生成token数
+        temperature: 创造力温度
+    
+    Returns:
+        AI生成的文本
+    
+    Raises:
+        Exception: 调用失败时抛出
     """
     api_key = resolve_secret("@keyring:deepseek")
     if not api_key:
@@ -113,6 +137,17 @@ async def call_deepseek_ai(prompt: str, max_tokens: int = 800, temperature: floa
 async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float = 0.8) -> str:
     """
     调用NVIDIA NIM AI生成
+    
+    Args:
+        prompt: 提示词
+        max_tokens: 最大生成token数
+        temperature: 创造力温度
+    
+    Returns:
+        AI生成的文本
+    
+    Raises:
+        Exception: 调用失败时抛出
     """
     api_key = resolve_secret("@keyring:nvidia")
     if not api_key:
@@ -144,9 +179,10 @@ async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float 
             msg = data["choices"][0]["message"]
             content = msg.get("content") or ""
             if not content:
+                # 推理模型（如 nemotron）可能把 max_tokens 全部用于 reasoning，正文为空
                 reasoning = msg.get("reasoning_content") or ""
                 if reasoning:
-                    content = reasoning[-800:]
+                    content = reasoning[-800:]  # 保留推理尾部作为可用输出
             if not content:
                 raise Exception("AI返回空内容")
             return content
@@ -156,31 +192,44 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
     """
     调用AI，按当前可用性顺序（NVIDIA 直连可用 → DeepSeek → WorkBuddy[已登录时]），
     全部失败后降级到模板。
+    
+    Args:
+        prompt: AI提示词
+        fallback_func: 降级函数（同步或异步）
+        max_tokens: 最大token
+        temperature: 温度
+    
+    Returns:
+        AI生成结果 或 fallback结果
     """
+    # 1) NVIDIA（直连可用，实测稳定）
     try:
         result = await call_nvidia_ai(prompt, max_tokens, temperature)
-        return result, True
+        return result, True  # (结果, 是否AI生成)
     except Exception as e:
         logger.warning(f"NVIDIA调用失败，尝试DeepSeek: {e}")
     
+    # 2) DeepSeek（端点已修复，余额充足时可用）
     try:
         result = await call_deepseek_ai(prompt, max_tokens, temperature)
-        return result, True
+        return result, True  # (结果, 是否AI生成)
     except Exception as e:
         logger.warning(f"DeepSeek调用失败，尝试WorkBuddy: {e}")
     
+    # 3) WorkBuddy（免费，需 OAuth 登录；未登录/无 key 时快速跳过）
     try:
         api_key = resolve_secret("@keyring:workbuddy")
         if api_key:
             result = await call_workbuddy_ai(prompt, max_tokens, temperature)
-            return result, True
+            return result, True  # (结果, 是否AI生成)
         logger.warning("WorkBuddy未登录（密钥环为空），跳过")
     except Exception as e:
         logger.warning(f"WorkBuddy调用失败，降级到模板: {e}")
     
+    # 最后降级到模板
     import asyncio
     if asyncio.iscoroutinefunction(fallback_func):
         result = await fallback_func()
     else:
         result = fallback_func()
-    return result, False
+    return result, False  # (结果, 是否AI生成)

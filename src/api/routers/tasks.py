@@ -106,6 +106,8 @@ DEFAULT_PARTNERS = {
     "白泽": {"role": "查重", "model": "GPT-4o", "tier": "均衡"},
     "星尘": {"role": "灵感", "model": "Gemini-2.5 Flash", "tier": "快速"},
 }
+# ── 主智能体（唯一且不可修改）：平台编排中枢，负责调配各伙伴响应；对话默认绑定 ──
+MAIN_AGENT_NAME = "青鸾"
 # 默认小队（成员从伙伴库选择；组织架构 org 可 PATCH 配置）
 DEFAULT_SQUADS = {
     "创作小队": {"captain": "青鸾", "members": list(DEFAULT_PARTNERS.keys()), "org": ["策划·星尘", "设定·墨渊", "大纲·墨渊", "正文·青鸾", "审校·拾光", "发布"]},
@@ -116,6 +118,9 @@ def _partners() -> dict:
     p = platform_store.get(NS_PARTNERS, "library", None)
     merged = dict(DEFAULT_PARTNERS)
     merged.update(p or {})
+    # 主智能体唯一且不可修改：任何持久化覆盖后都强制回写主智能体标记
+    if MAIN_AGENT_NAME in merged:
+        merged[MAIN_AGENT_NAME]["is_main"] = True
     return merged
 
 
@@ -259,6 +264,8 @@ async def create_partner(name: str, role: str, model: Optional[str] = None,
     persona：人设描述（可选；对话运行时注入 prompt，缺省用 role 生成人设）。"""
     if not name or not role:
         raise HTTPException(400, "伙伴名称与角色必填")
+    if name == MAIN_AGENT_NAME:
+        raise HTTPException(400, f"「{MAIN_AGENT_NAME}」是主智能体（唯一且不可修改），无法新增同名伙伴")
     p = _partners()
     if name in p:
         raise HTTPException(409, f"伙伴已存在：{name}")
@@ -276,6 +283,8 @@ async def update_partner(name: str, model: Optional[str] = None, tier: Optional[
     p = _partners()
     if name not in p:
         raise HTTPException(404, f"伙伴不存在：{name}")
+    if name == MAIN_AGENT_NAME:
+        raise HTTPException(400, f"「{MAIN_AGENT_NAME}」是主智能体（唯一且不可修改），模型 / 档位 / 人设固定")
     if model is not None:
         p[name]["model"] = model or "自动调配"
     if tier is not None:
@@ -292,6 +301,8 @@ async def delete_partner(name: str, user: dict = Depends(require_auth)):
     p = _partners()
     if name not in p:
         raise HTTPException(404, f"伙伴不存在：{name}")
+    if name == MAIN_AGENT_NAME:
+        raise HTTPException(400, f"「{MAIN_AGENT_NAME}」是主智能体（唯一且不可修改），无法删除")
     in_use = any(t.get("assign_to") == name for t in platform_store.list_all(NS_TASKS).values())
     if in_use:
         raise HTTPException(409, f"伙伴「{name}」正被任务引用，请先重新指派")

@@ -93,13 +93,24 @@ export default function DialogsPage() {
     setCopiedId(i);
     setTimeout(() => setCopiedId((c) => (c === i ? null : c)), 1600);
   };
-  // v1.64：建议问题（空会话时快捷提问，直接发起一轮对话）
-  const SUGGESTIONS = ['写一章 2000 字左右的正文（接续当前章节）', '润色并优化上一条生成内容', '查一下设定库里的人物关系', '规划下一章的大纲与冲突点'];
-  const quickAsk = (sg: string) => {
-    if (!current || streaming) return;
+  // v1.64：建议问题（空会话时快捷提问，直接发起一轮对话；参考豆包：新建对话页居中欢迎语 + 快捷入口）
+  const WELCOME_QUICK = ['写一章 2000 字左右的正文（接续当前章节）', '帮我设计主角人设与金手指', '查一下设定库里的人物关系', '生成下一章的大纲与冲突点', '检查上一章有没有敏感词和违禁内容', '卡文了，给我点剧情灵感', '帮我生成几个玄幻小说书名', '润色并优化上一条生成内容'];
+  const quickAsk = async (sg: string) => {
+    if (streaming) return;
     setIntent(null); setIntentResult(null); setError(null);
-    api.recognizeIntent({ user_input: sg, project_id: current.project_id }).then((r: any) => setIntent(r)).catch(() => { /* 识别失败不阻塞对话 */ });
-    append({ role: 'user', content: sg }, { body: buildBody(sg) });
+    let cur = current;
+    if (!cur) {
+      // 新建对话页：未选中对话时快捷提问 → 自动创建对话（默认主智能体·青鸾自动分配）
+      try {
+        const d = await api.openDialog({ project_id: projectId || undefined, title: sg.slice(0, 18) });
+        persist([d, ...known.filter((k) => k.id !== d.id)]);
+        setCurrent(d); setSelPartner('auto'); setMessages([]);
+        cur = d;
+      } catch (e: any) { setError(e.message || '创建对话失败'); return; }
+    }
+    if (!cur) return; // TS 收窄：创建失败已提前返回
+    api.recognizeIntent({ user_input: sg, project_id: cur.project_id }).then((r: any) => setIntent(r)).catch(() => { /* 识别失败不阻塞对话 */ });
+    append({ role: 'user', content: sg }, { body: buildBody(sg, cur) });
   };
 
   // v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层：发送↔停止 / 重新生成 / 流式 / Markdown）
@@ -329,11 +340,12 @@ export default function DialogsPage() {
   }, [known, pendingDialogId]);
 
   // 组装桥接请求体（参数与旧 SSE 编排一致：章节 / 伙伴 / 能力 / 本地资料 / 知识范围 / 模型）
-  const buildBody = (msg: string) => {
-    const ref = parseChapterRef(current?.chapter_ref);
+  const buildBody = (msg: string, cur?: Dialog | null) => {
+    const c = cur || current;
+    const ref = parseChapterRef(c?.chapter_ref);
     return {
-      project_id: current?.project_id,
-      chapter_id: ref ? `${ref.vol}-${ref.ch}` : current?.id,
+      project_id: c?.project_id,
+      chapter_id: ref ? `${ref.vol}-${ref.ch}` : c?.id,
       model: selModel === '自动调度' ? undefined : selModel,
       partner: selPartner,
       abilities,
@@ -344,19 +356,29 @@ export default function DialogsPage() {
   };
 
   // v1.63：发送 → useChat（AI SDK v5）。意图识别仍在对话中并行进行
-  const send = () => {
+  // 新建对话页：未选中对话时也能直接发送——首条消息自动创建对话（默认主智能体·青鸾自动分配）
+  const send = async () => {
     if (!input.trim() || streaming) return;
     const msg = input.trim();
     setIntent(null); setIntentResult(null); setError(null);
-    
-    // 通用对话模式：没有选中对话时，也允许发送（自动走/general-chat）
-    if (current?.project_id) {
-      api.recognizeIntent({ user_input: msg, project_id: current.project_id }).then((r: any) => {
+    let cur = current;
+    if (!cur) {
+      try {
+        const d = await api.openDialog({ project_id: projectId || undefined, title: msg.slice(0, 18) });
+        persist([d, ...known.filter((k) => k.id !== d.id)]);
+        setCurrent(d); setSelPartner('auto'); setMessages([]);
+        cur = d;
+      } catch (e: any) { setError(e.message || '创建对话失败'); return; }
+    }
+    if (!cur) return; // TS 收窄：创建失败已提前返回
+
+    if (cur.project_id) {
+      api.recognizeIntent({ user_input: msg, project_id: cur.project_id }).then((r: any) => {
         setIntent(r);
       }).catch(() => { /* 识别失败不阻塞对话 */ });
     }
-    
-    handleSubmit(undefined as any, { body: buildBody(msg) });
+
+    handleSubmit(undefined as any, { body: buildBody(msg, cur) });
   };
 
   // v1.63：重新生成 → 截断消息流后 append（按当前伙伴 / 模型重跑目标用户消息，其后消息移除）
@@ -615,13 +637,15 @@ export default function DialogsPage() {
 
               <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
                 {messages.length === 0 && (
-                  <div style={{ display: 'grid', gap: 10, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '18px 0' }}>
-                    <Sparkle size={22} color="#a5b4fc" />
-                    <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>直接输入创作指令即可——AI 自动回复并识别意图<br/>（写章节 / 查设定 / 生成大纲 / 发布…），需要确认的动作会在此展示</p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 }}>
-                      {SUGGESTIONS.map((sg) => (
+                  <div style={{ display: 'grid', gap: 14, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '26px 0' }}>
+                    <h3 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#1f2937', letterSpacing: 0.5 }}>今天想写点什么？</h3>
+                    <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>
+                      直接输入创作指令，AI 自动理解并帮你完成——写章节 / 查设定 / 生成大纲 / 审校 / 发布…
+                    </p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 6, maxWidth: 600 }}>
+                      {WELCOME_QUICK.map((sg) => (
                         <button key={sg} onClick={() => quickAsk(sg)}
-                          style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4, boxShadow: '0 1px 2px rgba(0,0,0,.03)' }}>
+                          style={{ padding: '8px 15px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5, boxShadow: '0 1px 2px rgba(0,0,0,.04)' }}>
                           <Sparkles size={12} color="#6366f1" /> {sg}
                         </button>
                       ))}
@@ -893,47 +917,48 @@ export default function DialogsPage() {
               )}
             </div>
           ) : (
-            /* 通用对话模式：没有选中项目时，也显示聊天窗口 */
+            /* 新建对话页：未选中对话时的默认页（参考豆包：居中欢迎语 + 快捷入口 + 底部输入框，首条消息自动创建对话） */
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
                 <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', background: '#6366f1' }}>
                   青
                 </span>
-                <h2 style={{ fontSize: 17, margin: 0 }}>通用对话 · 直接输入你的需求</h2>
+                <h2 style={{ fontSize: 17, margin: 0 }}>新建对话 · 直接输入开聊</h2>
                 <span style={{ fontSize: 11, color: '#6b7280' }}>○ 空闲</span>
               </div>
 
-              <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
-                {messages.length === 0 && (
-                  <div style={{ display: 'grid', gap: 10, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '18px 0' }}>
-                    <Sparkle size={22} color="#a5b4fc" />
+              <div style={{ minHeight: 260, maxHeight: 420, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
+                {messages.length === 0 ? (
+                  <div style={{ display: 'grid', gap: 14, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '30px 0' }}>
+                    <h3 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: '#1f2937', letterSpacing: 0.5 }}>有什么我能帮你的吗？</h3>
                     <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>
-                      你好！我是你的网文创作助手。<br/>
-                      直接输入任何需求，我会自动理解并帮你完成：
+                      直接输入创作指令，AI 自动理解并帮你完成——写章节 / 查设定 / 生成大纲 / 审校 / 发布…<br/>
+                      首条消息将自动创建为一段新对话（默认主智能体·青鸾自动分配）
                     </p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 }}>
-                      {['帮我生成几个玄幻小说书名', '帮我设计一个修仙金手指', '卡文了，给我点灵感'].map((sg) => (
-                        <button key={sg} onClick={() => { quickAsk(sg); }}
-                          style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5 }}>
-                          {sg}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 6, maxWidth: 640 }}>
+                      {WELCOME_QUICK.map((sg) => (
+                        <button key={sg} onClick={() => quickAsk(sg)}
+                          style={{ padding: '8px 15px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5, boxShadow: '0 1px 2px rgba(0,0,0,.04)' }}>
+                          <Sparkles size={12} color="#6366f1" /> {sg}
                         </button>
                       ))}
                     </div>
                   </div>
-                )}
-                {messages.map((m, i) => (
-                  <div key={i} style={{ textAlign: m.role === 'user' ? 'right' : 'left' }}>
-                    <div style={{ display: 'inline-block', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 13, lineHeight: 1.6, background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#1f2937', border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
-                      <ReactMarkdown components={mdComponents}>{m.content}</ReactMarkdown>
+                ) : (
+                  messages.map((m, i) => (
+                    <div key={i} style={{ textAlign: m.role === 'user' ? 'right' : 'left' }}>
+                      <div style={{ display: 'inline-block', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 13, lineHeight: 1.6, background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#1f2937', border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
+                        <ReactMarkdown components={mdComponents}>{m.content}</ReactMarkdown>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
 
               {/* 输入框 */}
               <div style={{ display: 'flex', gap: 8 }}>
                 <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
-                  placeholder="输入你的创作需求，AI自动理解并完成…"
+                  placeholder="向 青鸾（自动分配） 发消息或创建任务… ｜ 使用技能 @ 添加资料"
                   style={{ flex: 1, padding: '10px 14px', borderRadius: 10, border: '1px solid #ddd', fontSize: 13 }} />
                 <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()}
                   style={{ padding: '10px 18px', borderRadius: 10, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>

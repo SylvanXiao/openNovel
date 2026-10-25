@@ -119,6 +119,12 @@ export default function AbilitiesPage() {
   const installedIds = new Set([...installed.skill, ...installed.plugin, ...installed.mcp].map((a) => a.id));
   const byType = (t: 'skill' | 'plugin' | 'mcp') => market.filter((a) => a.type === t);
 
+  // WorkBuddy 插件登录状态（OAuth）：登录后自动作为模型备选
+  const [wbStatus, setWbStatus] = useState<{ logged_in?: boolean; login_url?: string; hint?: string } | null>(null);
+  useEffect(() => {
+    api.request('/abilities/workbuddy/status').then((r: any) => setWbStatus(r)).catch(() => { /* 后端未就绪忽略 */ });
+  }, []);
+
   const tabs = [
     { key: 'skill', label: '技能', icon: <Puzzle size={15} />, count: installed.skill.length },
     { key: 'plugin', label: '插件', icon: <Wrench size={15} />, count: installed.plugin.length },
@@ -219,21 +225,43 @@ export default function AbilitiesPage() {
       <p style={{ fontSize: 11, color: 'var(--muted-foreground)', margin: '0 0 10px', opacity: .8 }}>
         {a.source}{a.runtime ? ` · ${a.runtime}` : ''}
       </p>
+      {a.id === 'pl-workbuddy' && (
+        <div style={{ fontSize: 12, margin: '0 0 10px', padding: '8px 10px', borderRadius: 8, border: wbStatus?.logged_in ? '1px solid color-mix(in srgb, #10b981 40%, transparent)' : '1px solid color-mix(in srgb, #f59e0b 40%, transparent)', background: wbStatus?.logged_in ? 'color-mix(in srgb, #10b981 8%, transparent)' : 'color-mix(in srgb, #f59e0b 8%, transparent)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontWeight: 700, color: wbStatus?.logged_in ? '#059669' : '#b45309' }}>
+              {wbStatus?.logged_in ? '✓ 已登录' : '○ 未登录'}
+            </span>
+            {!wbStatus?.logged_in && (
+              <a href={wbStatus?.login_url || 'https://copilot.tencent.com'} target="_blank" rel="noreferrer"
+                style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: '#fff', background: '#f59e0b', padding: '4px 10px', borderRadius: 6, textDecoration: 'none' }}>
+                去授权 →
+              </a>
+            )}
+          </div>
+          <p style={{ margin: '6px 0 0', color: 'var(--muted-foreground)', fontSize: 11, lineHeight: 1.5 }}>
+            {wbStatus?.logged_in ? '免费模型 deepseek-v4.1-flash 已可用（模型路由备选）' : (wbStatus?.hint || '在浏览器登录腾讯 Copilot 后，将 access_token 填入密钥环 @keyring:workbuddy 即启用')}
+          </p>
+        </div>
+      )}
       {a.permissions && (
         <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginBottom: 10, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           <Shield size={12} style={{ marginTop: 1 }} />
           <span>读·{a.permissions.read?.slice(0, 14)}</span>｜<span>写·{a.permissions.write?.slice(0, 14)}</span>｜<span>外·{a.permissions.external?.slice(0, 8)}</span>
         </div>
       )}
-      {installedIds.has(a.id) ? (
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button onClick={() => toggleEnable(a)} className="flex-1 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)', cursor: 'pointer' }}>
-            {a.enabled ? <><Pause size={13} style={{ verticalAlign: -2 }} /> 停用</> : <><Play size={13} style={{ verticalAlign: -2 }} /> 启用</>}
-          </button>
-          <button onClick={() => uninstall(a.id)} className="px-3 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, #ef4444 8%, transparent)', color: '#ef4444', border: '1px solid color-mix(in srgb, #ef4444 40%, transparent)', cursor: 'pointer' }}>
-            <Trash2 size={13} style={{ verticalAlign: -2 }} /> 卸载
-          </button>
-        </div>
+      {installedIds.has(a.id) || a.id === 'pl-workbuddy' ? (
+        a.id === 'pl-workbuddy' ? (
+          <p style={{ fontSize: 11, color: 'var(--muted-foreground)', margin: 0 }}>模型接入能力 · 随 OAuth 登录自动启用，无需卸载</p>
+        ) : (
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button onClick={() => toggleEnable(a)} className="flex-1 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)', cursor: 'pointer' }}>
+              {a.enabled ? <><Pause size={13} style={{ verticalAlign: -2 }} /> 停用</> : <><Play size={13} style={{ verticalAlign: -2 }} /> 启用</>}
+            </button>
+            <button onClick={() => uninstall(a.id)} className="px-3 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, #ef4444 8%, transparent)', color: '#ef4444', border: '1px solid color-mix(in srgb, #ef4444 40%, transparent)', cursor: 'pointer' }}>
+              <Trash2 size={13} style={{ verticalAlign: -2 }} /> 卸载
+            </button>
+          </div>
+        )
       ) : (
         <button onClick={() => install(a.id)} className="w-full py-2 rounded-lg text-[13px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
           <Plus size={13} style={{ verticalAlign: -2 }} /> 安装并启用
@@ -326,19 +354,29 @@ export default function AbilitiesPage() {
               </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 10, marginBottom: 24 }}>
-              {Object.entries(partners).map(([name, p]) => (
-                <div key={name} className="rounded-xl border p-3.5 flex items-center gap-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+              {Object.entries(partners).map(([name, p]) => {
+                const isMain = (p as any)?.is_main === true || name === '青鸾';
+                return (
+                <div key={name} className="rounded-xl border p-3.5 flex items-center gap-3" style={{ borderColor: isMain ? 'color-mix(in srgb, var(--primary) 45%, transparent)' : 'var(--border)', backgroundColor: 'var(--card)' }}>
                   <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold shrink-0" style={{ backgroundColor: avatarColor(name) }}>{name.slice(0, 1)}</span>
                   <div className="min-w-0 flex-1">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <b style={{ fontSize: 14 }}>{name}</b>
                       <span className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>{p.role}</span>
+                      {isMain && (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded" title="平台主智能体：唯一且不可修改，负责调配各伙伴响应；对话默认绑定" style={{ background: 'color-mix(in srgb, #f59e0b 14%, transparent)', color: '#b45309', fontWeight: 600 }}>
+                          ★ 主智能体
+                        </span>
+                      )}
                     </div>
                     <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ROLE_DESC[p.role] || `职责：${p.role}`}</p>
                   </div>
                   <div className="text-right shrink-0" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
                       <span>模型</span>
+                      {isMain ? (
+                        <span style={{ fontSize: 11, color: '#b45309', fontWeight: 600, border: '1px solid color-mix(in srgb, #f59e0b 40%, transparent)', background: 'color-mix(in srgb, #f59e0b 8%, transparent)', padding: '2px 8px', borderRadius: 6 }}>固定 · 自动调配</span>
+                      ) : (
                       <select
                         value={p.model === '自动调度' ? '自动调配' : (p.model || '自动调配')}
                         onChange={(e) => savePartnerModel(name, e.target.value)}
@@ -349,16 +387,20 @@ export default function AbilitiesPage() {
                         <option value="自动调配">⚙ 自动调配</option>
                         {avail.map((m) => <option key={m} value={m}>{m}</option>)}
                       </select>
+                      )}
                     </div>
                     <div className="mt-1" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span style={{ color: '#22c55e' }}>●</span> 就绪 · {p.tier}档
+                      {!isMain && (
                       <button onClick={() => removePartner(name)} title="删除伙伴" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--muted-foreground)' }}>
                         <Trash2 size={13} />
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               {!loading && Object.keys(partners).length === 0 && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>伙伴库为空，点击「新增伙伴」创建</p>}
             </div>
 

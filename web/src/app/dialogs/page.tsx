@@ -167,7 +167,11 @@ export default function DialogsPage() {
     { id: 'plugin:定时发布编排', label: '定时发布', group: '插件', on: false },
   ];
   const [installedAbilities, setInstalledAbilities] = useState<Array<{ id: string; label: string; group: '技能' | 'MCP' | '插件'; on: boolean }>>([]);
-  const [selPartner, setSelPartner] = useState('青鸾');
+  const [selPartner, setSelPartner] = useState('auto');
+  // 智能体显示适配：自动分配 → 主智能体·青鸾（名称 / 头像字符 / 主题色统一）
+  const partnerDisplay = selPartner === 'auto' ? '青鸾·自动分配' : selPartner;
+  const partnerGlyph = selPartner === 'auto' ? '青' : selPartner[0];
+  const partnerTone = partnerColor(selPartner === 'auto' ? '青鸾' : selPartner);
   const [abilities, setAbilities] = useState<string[]>(ABILITIES.filter((a) => a.on).map((a) => a.id));
   const [showAbilities, setShowAbilities] = useState(false);
 
@@ -274,12 +278,11 @@ export default function DialogsPage() {
         project_id: projectId,
         chapter_ref: form.chapter_ref || undefined,
         title: form.title || undefined,
-        partner: form.partner || undefined,
       });
       persist([d, ...known.filter((k) => k.id !== d.id)]);
       setCurrent(d);
-      // 新建对话：绑定所选智能体（默认青鸾·主笔）
-      setSelPartner(form.partner || '青鸾');
+      // 新建对话：不绑定具体智能体，默认「自动分配」（由主智能体·青鸾按消息意图调配）
+      setSelPartner('auto');
       setMessages([]);
       setShowNew(false);
       setForm({ chapter_ref: '', title: '', partner: '' });
@@ -519,14 +522,10 @@ export default function DialogsPage() {
         <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))' }}>
           <input placeholder="标题（可选）" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
           <input placeholder="章节引用（如 卷1-第3章，用于写入章节）" value={form.chapter_ref} onChange={(e) => setForm({ ...form, chapter_ref: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <select value={form.partner} onChange={(e) => setForm({ ...form, partner: e.target.value })}
-            style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13, background: '#fff' }}>
-            <option value="">默认·青鸾（主笔）</option>
-            {partnerList.map((p) => (
-              <option key={p.name} value={p.name}>{p.name}（{p.role}）</option>
-            ))}
-          </select>
-          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建</button>
+          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建并开始对话</button>
+          <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 12, color: '#6b7280' }}>
+            智能体无需选择：由主智能体「青鸾」根据消息自动分配；也可在聊天输入框上方随时指定伙伴
+          </p>
         </div>
       )}
 
@@ -536,7 +535,7 @@ export default function DialogsPage() {
       <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 8 }}>
           {known.map((d) => (
-            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); if (d.partner) setSelPartner(d.partner); refreshStatus(d); }}
+            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); refreshStatus(d); }}
               style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fff', cursor: 'pointer' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title || d.id}</strong>
@@ -587,8 +586,8 @@ export default function DialogsPage() {
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
                 <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff',
-                  background: partnerColor(selPartner) }} title="当前对话伙伴">
-                  {selPartner[0]}
+                  background: partnerTone }} title={selPartner === 'auto' ? '主智能体·青鸾（自动分配）' : `当前对话伙伴：${selPartner}`}>
+                  {partnerGlyph}
                 </span>
                 <h2 style={{ fontSize: 17, margin: 0 }}>{current.title || current.id}</h2>
                 <span style={{ fontSize: 11, background: '#eef2ff', color: '#3730a3', padding: '2px 8px', borderRadius: 999 }}>{current.project_id}</span>
@@ -625,12 +624,12 @@ export default function DialogsPage() {
                       ) : (
                         // v1.64：AI 消息 = 伙伴头像 + 名称 + Markdown（流式逐 token）+ 复制全文 + 流式光标
                         <div style={{ display: 'flex', gap: 8, maxWidth: '100%', alignItems: 'flex-start' }}>
-                          <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerColor(selPartner) }}>
-                            {selPartner[0]}
+                          <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerTone }}>
+                            {partnerGlyph}
                           </span>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: partnerColor(selPartner) }}>{selPartner}</span>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: partnerTone }}>{partnerDisplay}</span>
                               <button onClick={() => copyMsg(i, m.content)} title="复制这条回复"
                                 style={{ border: 'none', background: 'transparent', color: copiedId === i ? '#059669' : '#9ca3af', cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3, padding: 0 }}>
                                 {copiedId === i ? <Check size={11} /> : <Copy size={11} />} {copiedId === i ? '已复制' : '复制'}
@@ -654,8 +653,8 @@ export default function DialogsPage() {
                 })}
                 {streaming && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                    <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerColor(selPartner) }}>
-                      {selPartner[0]}
+                    <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerTone }}>
+                      {partnerGlyph}
                     </span>
                     <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
                       {[0, 1, 2].map((d) => <span key={d} className="stream-dot" style={{ width: 6, height: 6, borderRadius: '50%', background: '#c7d2fe', display: 'inline-block' }} />)}
@@ -724,15 +723,21 @@ export default function DialogsPage() {
                 <div ref={msgEndRef} />
               </div>
 
-              {/* 对话框工具条：伙伴 / 能力（技能·插件·MCP）/ 模型 */}
+              {/* 对话框工具条：智能体（默认主智能体自动分配）/ 能力（技能·插件·MCP）/ 模型 */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
-                  title="当前对话伙伴（默认青鸾·主笔）"
-                  style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
-                  {partnerList.map((p) => (
-                    <option key={p.name} value={p.name}>{p.name} · {p.role}</option>
-                  ))}
-                </select>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
+                    title="智能体：⚙ 自动分配 = 由主智能体·青鸾按消息意图自动调配；也可手动指定伙伴"
+                    style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
+                    <option value="auto">⚙ 自动分配（青鸾·主智能体）</option>
+                    {partnerList.filter((p) => p.name !== '青鸾').map((p) => (
+                      <option key={p.name} value={p.name}>{p.name} · {p.role}</option>
+                    ))}
+                  </select>
+                  <span style={{ fontSize: 11.5, color: selPartner === 'auto' ? '#059669' : '#6366f1', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                    {selPartner === 'auto' ? '主智能体调配' : partnerList.find((p) => p.name === selPartner)?.role || '指定伙伴'}
+                  </span>
+                </div>
                 <div style={{ position: 'relative' }}>
                   <button onClick={() => setShowAbilities(!showAbilities)} disabled={streaming}
                     style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -768,12 +773,12 @@ export default function DialogsPage() {
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
-                <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>伙伴 · {partnerList.find((p) => p.name === selPartner)?.role}｜模型 · {selModel}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>{selPartner === 'auto' ? '智能体 · 主智能体自动分配' : `伙伴 · ${partnerList.find((p) => p.name === selPartner)?.role}`}｜模型 · {selModel}</span>
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
-                  placeholder={streaming ? '正在思考…（点击右侧按钮停止）' : `向 ${selPartner} 发消息或创建任务… ｜ 使用技能 @ 添加资料`} disabled={streaming}
+                  placeholder={streaming ? '正在思考…（点击右侧按钮停止）' : `向 ${selPartner === 'auto' ? '青鸾（自动分配）' : selPartner} 发消息或创建任务… ｜ 使用技能 @ 添加资料`} disabled={streaming}
                   style={{ flex: 1, padding: '11px 14px', borderRadius: 22, border: '1px solid #ddd', fontSize: 13, outline: 'none' }} />
                 <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
                   style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#dc2626' : '#6366f1', color: '#fff', cursor: (!streaming && !input.trim()) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

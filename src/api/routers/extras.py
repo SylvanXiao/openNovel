@@ -588,8 +588,18 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
                                partner: Optional[str] = None) -> str:
     """构建章节对话提示（流式/非流式接口共用）。
     v1.42.5：context 为用户附加资料（本地电脑上传），独立于消息注入；scope 标注知识范围（当前项目 / 全平台）。
-    v1.56：partner 为对话召唤的伙伴（平台级伙伴库），注入伙伴人设并以该伙伴身份回答。"""
-    persona = _partner_persona(partner)
+    v1.56：partner 为对话召唤的伙伴（平台级伙伴库），注入伙伴人设并以该伙伴身份回答。
+    v1.66：partner='auto'（自动分配）时由主智能体按消息意图路由到最匹配的伙伴作答。"""
+    if partner in ("auto", "自动分配", "__auto__"):
+        # 主智能体自动分配：按消息意图路由（命中则注入该伙伴人设，兜底主智能体）
+        try:
+            from src.api.routers.tasks import _partners
+            routed = _auto_route_partner(message, _partners())
+        except Exception:  # noqa: BLE001
+            routed = None
+        persona = _partner_persona(routed) if routed else _partner_persona(None)
+    else:
+        persona = _partner_persona(partner)
     prompt = f"""## 章节内容
 {body_content[:3000]}
 
@@ -635,9 +645,13 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
 
 def _partner_persona(name: Optional[str]) -> str:
     """v1.56：按伙伴名从平台级伙伴库取人设，返回注入文本（无该伙伴 / 未指定返回空串）。
-    有 persona 字段用 persona；缺省按 role 生成一句话人设。"""
+    有 persona 字段用 persona；缺省按 role 生成一句话人设。
+    v1.66：'auto' / '自动分配' 表示由主智能体（青鸾）自动分配——若消息能命中某伙伴角色则
+    由该伙伴作答（路由在 _build_chapter_chat_prompt 完成），兜底以主智能体身份作答。"""
     if not name:
         return ""
+    if name in ("auto", "自动分配", "__auto__"):
+        return "你是平台主智能体「青鸾」（主笔），负责调配各伙伴并按用户消息意图自动分配给最合适的伙伴作答；如无明确匹配，由你直接以主笔视角专业作答。"
     try:
         from src.api.routers.tasks import _partners
         p = _partners().get(name)
@@ -650,6 +664,33 @@ def _partner_persona(name: Optional[str]) -> str:
     if persona:
         return f"你是平台伙伴「{name}」（角色：{role}）。人设：{persona}\n请完全以「{name}」的身份和专业视角回答，不要以通用助手口吻作答。"
     return f"你是平台伙伴「{name}」，担任「{role}」。请以「{name}」的身份和专业视角回答本章相关提问，不要以通用助手口吻作答。"
+
+
+# 主智能体自动分配：按消息意图关键词路由到角色匹配的伙伴（未命中兜底主智能体）
+_AUTO_ROUTE_KEYWORDS = {
+    "设定": ["设定", "世界观", "人物卡", "角色", "大纲", "背景", "势力", "地理", "力量体系", "体系", "时间线"],
+    "审校": ["审校", "检查", "连贯", "逻辑", "一致性", "bug", "修改建议", "错别字", "校对"],
+    "文风": ["文风", "风格", "仿写", "语感", "语气", "笔触", "文字风格"],
+    "伏笔": ["伏笔", "悬念", "回收", "埋设", "铺垫", "反转"],
+    "查重": ["查重", "雷同", "版权", "重复", "抄袭", "相似"],
+    "灵感": ["灵感", "点子", "金句", "桥段", "创意", "脑洞", "素材"],
+}
+
+
+def _auto_route_partner(message: str, partners: dict) -> str:
+    """主智能体自动分配：按消息关键词路由到角色匹配的伙伴（按伙伴库当前角色），未命中回退主智能体。"""
+    from src.api.routers.tasks import MAIN_AGENT_NAME
+    if not message:
+        return MAIN_AGENT_NAME
+    text = message.lower()
+    # 按角色关键词命中顺序路由（设定 > 审校 > 文风 > 伏笔 > 查重 > 灵感 > 主笔兜底）
+    for role, kws in _AUTO_ROUTE_KEYWORDS.items():
+        if any(kw in text for kw in kws):
+            for pname, pinfo in partners.items():
+                if (pinfo.get("role") or "") == role:
+                    return pname
+            break
+    return MAIN_AGENT_NAME
 
 
 def _parse_chat_annotations(content: str) -> list:

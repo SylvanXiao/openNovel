@@ -370,10 +370,7 @@ class ProjectManager:
             return False
 
         with self._lock:
-            # 如果删除的是当前项目，清空当前项目引用
             if self.current_project and self.current_project.project_id == project_id:
                 self.current_project = None
-
-            # 删除整个项目目录
             shutil.rmtree(project_dir)
         return True

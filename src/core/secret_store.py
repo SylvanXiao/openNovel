@@ -1,30 +1,3 @@
-"""密钥环存储模块。
-
-目标：API Key 不再以明文形式落在项目目录（配置文件 / .env）里，
-而是交给操作系统密钥环保管：
-
-- Windows  -> 凭据管理器（WinVaultKeyring，DPAPI 用户级加密）
-- macOS    -> Keychain
-- Linux    -> SecretService（GNOME Keyring / KWallet）
-
-配置文件里只保留一个引用（形如 ``@keyring:tencent``），
-真实密钥由 OS 在同用户下自动解密，后台服务与定时任务无需交互即可读取。
-
-设计原则：
-1. 密钥环不可用时**静默降级**（回退环境变量 / 明文），绝不阻断启动；
-2. 明文仍然是合法输入（兼容老配置），但会打告警日志；
-3. 可用 ``OPENNOVEL_KEYRING=0`` 完全关闭。
-
-用法::
-
-    from src.core.secret_store import resolve_secret, store_secret
-
-    store_secret("tencent", "sk-xxx")        # 写入密钥环
-    key = resolve_secret("@keyring:tencent") # 读取
-"""
-
-from __future__ import annotations
-
 import logging
 import os
 import re

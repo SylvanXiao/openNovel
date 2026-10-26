@@ -273,5 +273,3 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
     else:
         result = fallback_func()
     return result, False  # (结果, 是否AI生成)
-
-

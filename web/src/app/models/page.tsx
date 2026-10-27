@@ -427,7 +427,7 @@ export default function ModelsPage() {
                       <input
                         value={isEditingKey ? selKey : (showKey ? selKey : (savedKeyMask || ''))}
                         onChange={(e) => setSelKey(e.target.value)}
-                        onFocus={() => { if (!isEditingKey && savedKeyMask) { setIsEditingKey(true); setShowKey(true); } }}
+                        onFocus={() => { if (!isEditingKey) { setIsEditingKey(true); setShowKey(true); } }}
                         type="text"
                         title={(!isEditingKey && !showKey && selKey) ? `完整 Key: ${selKey}` : ''}
                         placeholder="sk-… 或 ${环境变量名}"

@@ -204,7 +204,7 @@ async def call_nvidia_ai(prompt: str, max_tokens: int = 800, temperature: float 
         "temperature": temperature,
     }
     
-    timeout = aiohttp.ClientTimeout(total=60)
+    timeout = aiohttp.ClientTimeout(total=180)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         post_kwargs = {"json": payload, "headers": headers}
         if NVIDIA_PROXY:

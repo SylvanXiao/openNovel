@@ -798,7 +798,7 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
         def sse(data: dict) -> str:
             return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
-        if not os.path.exists(project_dir):
+        if not os.path.exists(project_dir) and (volume or chapter_num):
             yield sse({"type": "error", "error": "Project not found"})
             return
         
@@ -830,7 +830,7 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
                 ai_result, is_ai = await call_ai_with_fallback(
                     prompt,
                     fallback_func=fallback_reply,
-                    max_tokens=1000,
+                    max_tokens=4096,
                 )
                 
                 # 流式输出（模拟，直接一次性返回）

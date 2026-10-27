@@ -952,7 +952,7 @@ async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require
     try:
         # 构建对话上下文
         context_info = ""
-        if request.project_id:
+        if request.project_id and request.project_id != "standalone":
             project_manager.load_project(request.project_id)
             if project_manager.current_project:
                 context_info = f"""
@@ -1046,7 +1046,7 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
         # 获取项目信息
         project_info = ""
         chapter_count = 0
-        if request.project_id:
+        if request.project_id and request.project_id != "standalone":
             project_manager.load_project(request.project_id)
             if project_manager.current_project:
                 # 统计章节数
@@ -1145,7 +1145,7 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
             result = await router.call(
                 prompt=_prompt,
                 task_type="intent_parse",
-                max_tokens=500,
+                max_tokens=4096,
                 preferred_model=_preferred_model()
             )
             if result.success:
@@ -1464,7 +1464,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
     action = intent.get("action", "chat")
     params = intent.get("params", {}) or {}
     reply = intent.get("reply", "")
-    pid = request.project_id
+    pid = None if request.project_id in (None, "", "standalone") else request.project_id
     confirmed = request.confirmed
     u_policy = _user_policy(user)
     skill_used = _SKILL_BY_ACTION.get(action)

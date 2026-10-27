@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useRef, type ReactElement } from 'react';
 import { api } from '@/lib/api';
-import Link from 'next/link';
-import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, FileDown, History, X, HardDrive, Library, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock, Copy, Check, Sparkle } from 'lucide-react';
-// v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层）；编排层在服务端 /api/chat 桥接 Python
+import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, History, X, HardDrive, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock, Copy, Check, Feather, MoreHorizontal } from 'lucide-react';
 import { useChat } from '@ai-sdk/react';
 import ReactMarkdown from 'react-markdown';
 import { getAuthToken } from '@/lib/api';
@@ -64,9 +62,27 @@ function parseChapterRef(ref?: string | null): { vol: number; ch: number } | nul
   return { vol: Number(m[1]), ch: Number(m[2]) };
 }
 
+// 相对时间显示（豆包式：今天 HH:MM / 昨天 / MM-DD）
+function relTime(iso: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const yest = new Date(now); yest.setDate(now.getDate() - 1);
+    const isYest = d.toDateString() === yest.toDateString();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    if (sameDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (isYest) return '昨天';
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  } catch { return ''; }
+}
+
 export default function DialogsPage() {
-  // 支持 ?project= 参数（平台侧栏「新对话」全局入口选项目后跳转）；?dialog= 用于创建后自动选中进入聊天
-  const [projectId, setProjectId] = useState('34c603d4');
+  // v1.66：对话一级化（豆包式）——默认落在「新建对话」欢迎态；归属项目从侧栏选择记忆读取，未选即独立对话
+  const [projectId, setProjectId] = useState<string>(() => {
+    try { return localStorage.getItem('opennovel-selected-project') || ''; } catch { return ''; }
+  });
   const [pendingDialogId, setPendingDialogId] = useState<string | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -80,27 +96,22 @@ export default function DialogsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ chapter_ref: '', title: '', partner: '' });
-
   const [intent, setIntent] = useState<any>(null);
   const [intentResult, setIntentResult] = useState<any>(null);
   const [intentBusy, setIntentBusy] = useState(false);
-  // v1.64：复制反馈（AI 消息全文复制后短暂显示 ✓）
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const copyMsg = (i: number, t: string) => {
     copyRaw(t);
     setCopiedId(i);
     setTimeout(() => setCopiedId((c) => (c === i ? null : c)), 1600);
   };
-  // v1.64：建议问题（空会话时快捷提问，直接发起一轮对话；参考豆包：新建对话页居中欢迎语 + 快捷入口）
+  // 快捷提问（空会话欢迎态直接发起一轮对话；首条消息自动创建对话）
   const WELCOME_QUICK = ['写一章 2000 字左右的正文（接续当前章节）', '帮我设计主角人设与金手指', '查一下设定库里的人物关系', '生成下一章的大纲与冲突点', '检查上一章有没有敏感词和违禁内容', '卡文了，给我点剧情灵感', '帮我生成几个玄幻小说书名', '润色并优化上一条生成内容'];
   const quickAsk = async (sg: string) => {
     if (streaming) return;
     setIntent(null); setIntentResult(null); setError(null);
     let cur = current;
     if (!cur) {
-      // 新建对话页：未选中对话时快捷提问 → 自动创建对话（默认主智能体·青鸾自动分配）
       try {
         const d = await api.openDialog({ project_id: projectId || undefined, title: sg.slice(0, 18) });
         persist([d, ...known.filter((k) => k.id !== d.id)]);
@@ -108,13 +119,12 @@ export default function DialogsPage() {
         cur = d;
       } catch (e: any) { setError(e.message || '创建对话失败'); return; }
     }
-    if (!cur) return; // TS 收窄：创建失败已提前返回
+    if (!cur) return;
     api.recognizeIntent({ user_input: sg, project_id: cur.project_id }).then((r: any) => setIntent(r)).catch(() => { /* 识别失败不阻塞对话 */ });
     append({ role: 'user', content: sg }, { body: buildBody(sg, cur) });
   };
 
-  // v1.63：全量迁移 Vercel AI SDK v5 useChat（交互层：发送↔停止 / 重新生成 / 流式 / Markdown）
-  // 编排层保留在服务端 /api/chat（桥接 Python chapter-chat/stream：上下文注入 → 伙伴 → 技能 → 模型调度）
+  // 交互层：Vercel AI SDK v5 useChat；编排层在服务端 /api/chat（上下文注入 → 伙伴 → 技能 → 模型调度）
   const { messages, input, handleInputChange, handleSubmit, append, setMessages, stop, isLoading, error: chatError } = useChat({
     api: '/api/chat',
     streamProtocol: 'text',
@@ -126,9 +136,7 @@ export default function DialogsPage() {
   const [policyLevel, setPolicyLevel] = useState<'auto' | 'balanced' | 'confirm'>('balanced');
   const [pendingConfirm, setPendingConfirm] = useState<any>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  // v1.42.5：本地电脑资料作为独立 context 注入（不再拼进消息文本）
   const [attach, setAttach] = useState<{ name: string; text: string } | null>(null);
-  // v1.42.5：定时任务执行结果推送到对话流
   const [feed, setFeed] = useState<Array<Record<string, any>>>([]);
   const [selFeed, setSelFeed] = useState<Record<string, any> | null>(null);
   const menuItem: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: 'none', background: 'transparent', color: '#374151', cursor: 'pointer', fontSize: 12.5, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 };
@@ -144,12 +152,10 @@ export default function DialogsPage() {
     rd.readAsText(f);
     e.target.value = '';
   };
-  // lastReply 派生自消息流（最后一条 AI 正文，排除「注入设定」行）
   const lastReply = [...messages].reverse().find((m) => m.role === 'assistant' && !m.content.startsWith('📎'))?.content || '';
   const msgEndRef = useRef<HTMLDivElement | null>(null);
 
-  // 对话框内可操作：伙伴 / 能力（技能·插件·MCP）/ 模型（参考 AI 编码工具与豆包工作）
-  // v1.56：伙伴来自平台级伙伴库（/partners，含本地新增伙伴），运行时注入人设；色盘固定映射 + 兜底循环
+  // 伙伴库（平台级 /partners，运行时注入人设）
   const DEFAULT_PARTNERS = [
     { name: '青鸾', role: '主笔' },
     { name: '墨渊', role: '设定' },
@@ -166,8 +172,7 @@ export default function DialogsPage() {
   const PARTNER_FALLBACK = ['#6366f1', '#0d9488', '#b45309', '#db2777', '#4f46e5', '#0891b2', '#7c3aed', '#ea580c', '#16a34a', '#9333ea'];
   const [partnerList, setPartnerList] = useState<Array<{ name: string; role: string }>>(DEFAULT_PARTNERS);
   const partnerColor = (name: string) => PARTNER_COLORS[name] || PARTNER_FALLBACK[Math.max(0, partnerList.findIndex((p) => p.name === name)) % PARTNER_FALLBACK.length] || '#6366f1';
-  // 能力面板默认启用项（场景 A：对话页 · 章节会话 · 创作编排组）
-  // 创作编排组：写作/规划/管理/只读检索类能力默认开启；发布类（外部副作用）默认关闭，按需开启
+  // 能力面板默认启用项（创作编排组：写作/规划/管理/只读检索默认开启；发布类默认关闭）
   const ABILITIES = [
     { id: 'skill:叙事引擎技能', label: '叙事引擎', group: '技能', on: true },
     { id: 'skill:书籍规划与润色技能', label: '书籍规划', group: '技能', on: true },
@@ -183,14 +188,13 @@ export default function DialogsPage() {
   ];
   const [installedAbilities, setInstalledAbilities] = useState<Array<{ id: string; label: string; group: '技能' | 'MCP' | '插件'; on: boolean }>>([]);
   const [selPartner, setSelPartner] = useState('auto');
-  // 智能体显示适配：自动分配 → 主智能体·青鸾（名称 / 头像字符 / 主题色统一）
-  const partnerDisplay = selPartner === 'auto' ? '青鸾·自动分配' : selPartner;
+  const partnerDisplay = selPartner === 'auto' ? '青鸾 · 自动分配' : selPartner;
   const partnerGlyph = selPartner === 'auto' ? '青' : selPartner[0];
   const partnerTone = partnerColor(selPartner === 'auto' ? '青鸾' : selPartner);
   const [abilities, setAbilities] = useState<string[]>(ABILITIES.filter((a) => a.on).map((a) => a.id));
   const [showAbilities, setShowAbilities] = useState(false);
 
-  // v1.42.9：能力市场安装并启用的能力动态并入对话面板（与内置场景组一起展示、可开关、随消息注入）
+  // 能力市场安装并启用的能力动态并入对话面板
   useEffect(() => {
     api
       .request('/abilities')
@@ -207,10 +211,10 @@ export default function DialogsPage() {
         }
         setInstalledAbilities(rows);
       })
-      .catch(() => { /* 已安装能力加载失败不阻塞（仅显示内置场景组） */ });
+      .catch(() => { /* 已安装能力加载失败不阻塞 */ });
   }, []);
 
-  // v1.56：伙伴下拉动态化——从平台级伙伴库加载（含本地新增伙伴），运行时注入该伙伴人设
+  // 伙伴下拉动态化——平台级伙伴库
   useEffect(() => {
     api
       .request('/partners')
@@ -221,7 +225,7 @@ export default function DialogsPage() {
         }
         if (rows.length) setPartnerList(rows);
       })
-      .catch(() => { /* 伙伴库加载失败不阻塞（保留默认 7 位） */ });
+      .catch(() => { /* 伙伴库加载失败不阻塞 */ });
   }, []);
 
   // 版本历史 / 回滚
@@ -231,12 +235,12 @@ export default function DialogsPage() {
   const [viewContent, setViewContent] = useState<string | null>(null);
   const [vMsg, setVMsg] = useState<string | null>(null);
 
-  // 模型切换（输入框内，参考豆包）
+  // 模型切换
   const [modelList, setModelList] = useState<string[]>([]);
   const [selModel, setSelModel] = useState('自动调度');
 
+  // 对话历史：后端（跨设备）与本地 localStorage 合并去重
   useEffect(() => {
-    // v1.65：从后端拉取全部对话历史（跨设备），与本地 localStorage 合并去重
     try { setKnown(JSON.parse(localStorage.getItem(LS_KEY) || '[]')); } catch { /* ignore */ }
     api
       .request('/dialogs')
@@ -245,7 +249,8 @@ export default function DialogsPage() {
           id: d.id, project_id: d.project_id, title: d.title,
           partner: d.partner, chapter_ref: d.chapter_ref,
           last_short: d.last_short, model: d.model, updated_at: d.updated_at,
-        }));        if (remote.length) {
+        }));
+        if (remote.length) {
           setKnown((prev) => {
             const seen = new Set(remote.map((x) => x.id));
             const merged = [...remote, ...(prev || []).filter((x) => !seen.has(x.id))];
@@ -254,7 +259,7 @@ export default function DialogsPage() {
           });
         }
       })
-      .catch(() => { /* 后端对话历史拉取失败不阻塞（保留本地） */ });
+      .catch(() => { /* 后端对话历史拉取失败不阻塞 */ });
   }, []);
 
   useEffect(() => {
@@ -287,23 +292,12 @@ export default function DialogsPage() {
     localStorage.setItem(LS_KEY, JSON.stringify(list));
   };
 
-  const create = async () => {
-    try {
-      const d = await api.openDialog({
-        project_id: projectId,
-        chapter_ref: form.chapter_ref || undefined,
-        title: form.title || undefined,
-      });
-      persist([d, ...known.filter((k) => k.id !== d.id)]);
-      setCurrent(d);
-      // 新建对话：不绑定具体智能体，默认「自动分配」（由主智能体·青鸾按消息意图调配）
-      setSelPartner('auto');
-      setMessages([]);
-      setShowNew(false);
-      setForm({ chapter_ref: '', title: '', partner: '' });
-    } catch (e: any) {
-      setError(e.message || '新建会话失败');
-    }
+  // 「新建对话」：直接进入欢迎态（首条消息自动创建对话）；若指定主题可先创建空会话
+  const startNew = () => {
+    setCurrent(null);
+    setMessages([]);
+    setSelPartner('auto');
+    setIntent(null); setIntentResult(null); setPendingConfirm(null); setSelFeed(null);
   };
 
   const refreshStatus = async (d: Dialog) => {
@@ -339,7 +333,7 @@ export default function DialogsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [known, pendingDialogId]);
 
-  // 组装桥接请求体（参数与旧 SSE 编排一致：章节 / 伙伴 / 能力 / 本地资料 / 知识范围 / 模型）
+  // 组装桥接请求体（章节 / 伙伴 / 能力 / 本地资料 / 知识范围 / 模型）
   const buildBody = (msg: string, cur?: Dialog | null) => {
     const c = cur || current;
     const ref = parseChapterRef(c?.chapter_ref);
@@ -349,14 +343,13 @@ export default function DialogsPage() {
       model: selModel === '自动调度' ? undefined : selModel,
       partner: selPartner,
       abilities,
-      context: attach?.text || undefined,   // v1.42.5：本地资料独立 context 注入
-      scope: ctxScope,                       // v1.42.5：知识范围（当前项目 / 全平台）
+      context: attach?.text || undefined,
+      scope: ctxScope,
       token: getAuthToken() || '',
     };
   };
 
-  // v1.63：发送 → useChat（AI SDK v5）。意图识别仍在对话中并行进行
-  // 新建对话页：未选中对话时也能直接发送——首条消息自动创建对话（默认主智能体·青鸾自动分配）
+  // 发送：未选中对话时首条消息自动创建对话（默认主智能体·青鸾自动分配）
   const send = async () => {
     if (!input.trim() || streaming) return;
     const msg = input.trim();
@@ -370,7 +363,7 @@ export default function DialogsPage() {
         cur = d;
       } catch (e: any) { setError(e.message || '创建对话失败'); return; }
     }
-    if (!cur) return; // TS 收窄：创建失败已提前返回
+    if (!cur) return;
 
     if (cur.project_id) {
       api.recognizeIntent({ user_input: msg, project_id: cur.project_id }).then((r: any) => {
@@ -381,7 +374,7 @@ export default function DialogsPage() {
     handleSubmit(undefined as any, { body: buildBody(msg, cur) });
   };
 
-  // v1.63：重新生成 → 截断消息流后 append（按当前伙伴 / 模型重跑目标用户消息，其后消息移除）
+  // 重新生成：截断消息流后 append（按当前伙伴 / 模型重跑目标用户消息）
   const regenAt = (idx: number) => {
     if (!current || streaming) return;
     let userMsg: string | null = null;
@@ -399,7 +392,7 @@ export default function DialogsPage() {
     append({ role: 'user', content: userMsg }, { body: buildBody(userMsg) });
   };
 
-  // v1.63：useChat 请求错误 → 并入现有 error 条
+  // useChat 请求错误 → 并入 error 条
   useEffect(() => {
     if (chatError) setError((chatError as any)?.message || '对话请求失败');
   }, [chatError]);
@@ -407,7 +400,7 @@ export default function DialogsPage() {
   const writeChapter = async () => {
     if (!current || !lastReply) return;
     const ref = parseChapterRef(current.chapter_ref);
-    if (!ref) { setError('该会话未绑定章节引用，无法写入（请新建会话时填 卷N-第N章）'); return; }
+    if (!ref) { setError('该会话未绑定章节引用，无法写入（请在更多中选择「绑定章节」）'); return; }
     if (!confirm(`将 AI 生成的正文整章覆写到 卷${ref.vol} 第${ref.ch} 章？原内容会先做版本备份。`)) return;
     try {
       const r = await api.rewriteChapter(current.project_id, ref.vol, ref.ch, lastReply, 'dialogs 生成链路');
@@ -421,7 +414,7 @@ export default function DialogsPage() {
 
   const openVersions = async (d: Dialog) => {
     const ref = parseChapterRef(d.chapter_ref);
-    if (!ref) { setError('该会话未绑定章节引用（请新建会话时填 卷N-第N章）'); return; }
+    if (!ref) { setError('该会话未绑定章节引用（无法查看版本）'); return; }
     setVerDialog(d);
     setVMsg(null); setViewContent(null); setVLoading(true); setShowVersions(true);
     try {
@@ -470,7 +463,6 @@ export default function DialogsPage() {
     setError(null);
     try {
       const r = await api.executeIntent({ project_id: projectId, intent, confirmed: withConfirm });
-      // v1.62：后端按用户档位返回需确认预览 → 挂起确认卡片（同意后带 confirmed 重调）
       if (r?.requires_confirmation && !withConfirm) {
         setPendingConfirm(r);
         return;
@@ -478,7 +470,6 @@ export default function DialogsPage() {
       setPendingConfirm(null);
       setIntentResult(r);
       setError(null);
-      // v1.47：意图执行结果并入对话流——只读动作自动执行后在对话中直接可见（参考 AI 编码工具）
       if (r?.success) {
         const modeTag = r.policy === 'auto' ? '（已自动执行）' : r.policy === 'confirm' ? '（已确认执行）' : '';
         setMessages((m) => [...m, { role: 'assistant', content: `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}` }] as any);
@@ -493,14 +484,14 @@ export default function DialogsPage() {
     }
   };
 
-  // v1.62：确认卡片「同意执行」→ 带 confirmed 二次调用（后端放行）
+  // 确认卡片「同意执行」→ 带 confirmed 二次调用
   const approvePending = async () => {
     if (!pendingConfirm) return;
     setPendingConfirm(null);
     await confirmExecute(true);
   };
 
-  // v1.62：对话自动调用三档——加载用户档位（默认 B）；切换时持久化到后端 + localStorage
+  // 对话自动调用三档——加载用户档位（默认 B）
   useEffect(() => {
     api.getAgentPolicy().then((r: any) => {
       if (r?.policy) setPolicyLevel(r.policy);
@@ -518,7 +509,7 @@ export default function DialogsPage() {
     try { await api.saveAgentPolicy(next); } catch { /* 离线时仅本地生效 */ }
   };
 
-  // v1.42.5：A 档（完全自动）下只读动作自动执行；B / C 档由后端按档位决定确认与否
+  // A 档（完全自动）下只读动作自动执行
   useEffect(() => {
     if (intent && policyLevel === 'auto' && !intent.need_frontend_action && !intentBusy && !intentResult) {
       confirmExecute();
@@ -526,7 +517,7 @@ export default function DialogsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent, policyLevel]);
 
-  // v1.42.5：定时任务执行结果推送到对话流（左侧「定时任务产出」区块）
+  // 定时任务执行结果推送到对话流
   const loadFeed = async () => {
     try {
       const items = await api.dialogFeed(projectId);
@@ -535,492 +526,529 @@ export default function DialogsPage() {
   };
   useEffect(() => { loadFeed(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId]);
 
+  // 会话列表分组：独立对话 / 项目内对话
+  const standalone = known.filter((d) => !d.project_id || d.project_id === 'standalone');
+  const projectDialogs = known.filter((d) => d.project_id && d.project_id !== 'standalone');
+
   return (
-    <main style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div className="flex flex-col h-screen" style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
       <style>{`@keyframes onBlink{0%,100%{opacity:1}50%{opacity:0}}.stream-cursor{animation:onBlink 1s step-end infinite}@keyframes onDot{0%,80%,100%{opacity:.25;transform:scale(.85)}40%{opacity:1;transform:scale(1)}}.stream-dot{animation:onDot 1.2s ease-in-out infinite}.stream-dot:nth-child(2){animation-delay:.2s}.stream-dot:nth-child(3){animation-delay:.4s}`}</style>
-      <header style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-        <MessageSquare size={26} color="#6366f1" />
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>对话控制 · 章节会话</h1>
-          <p style={{ margin: '2px 0 0', color: '#666', fontSize: 13 }}>直接在对话中输入创作指令 → AI 流式回复并自动识别意图 · 伙伴 / 技能 / 插件 / MCP / 模型在对话框内操作</p>
-        </div>
-        <Link href={`/versions?project=${encodeURIComponent(projectId)}`} style={{ marginLeft: 'auto', fontSize: 13, color: '#6366f1', display: 'flex', alignItems: 'center', gap: 4, marginRight: 12 }}>
-          <History size={13} /> 项目版本
-        </Link>
-        <Link href="/workspace" style={{ fontSize: 13, color: '#6366f1' }}>← 返回工作台</Link>
-      </header>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center' }}>
-        <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（会话归属）"
-          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-        <button onClick={() => setShowNew(!showNew)} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          <Plus size={14} /> 新对话
-        </button>
-      </div>
-
-      {showNew && (
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16, background: '#fafafa', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))' }}>
-          <input placeholder="标题（可选）" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <input placeholder="章节引用（如 卷1-第3章，用于写入章节）" value={form.chapter_ref} onChange={(e) => setForm({ ...form, chapter_ref: e.target.value })} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
-          <button onClick={create} style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>创建并开始对话</button>
-          <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 12, color: '#6b7280' }}>
-            智能体无需选择：由主智能体「青鸾」根据消息自动分配；也可在聊天输入框上方随时指定伙伴
-          </p>
-        </div>
-      )}
-
-      {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
-      {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
-
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
-        <div style={{ display: 'grid', gap: 8 }}>
-          {known.map((d) => (
-            <div key={d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); refreshStatus(d); }}
-              style={{ border: current?.id === d.id ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fff', cursor: 'pointer' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title || d.id}</strong>
-                {d.streaming && <span style={{ fontSize: 11, color: '#2563eb', background: '#eff6ff', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>流式中</span>}
-              </div>
-              <p style={{ fontSize: 11, color: '#999', margin: '4px 0 6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {d.project_id}{d.chapter_ref ? ` · ${d.chapter_ref}` : ''} · {new Date(d.updated_at).toLocaleString('zh-CN')}
-              </p>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button onClick={(e) => { e.stopPropagation(); openVersions(d); }}
-                  title="该会话章节的版本历史与回滚"
-                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #e5e7eb', background: '#f9fafb', color: '#4b5563', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <History size={11} /> 版本历史
-                </button>
-                <button onClick={(e) => { e.stopPropagation(); if (confirm(`确认移除会话「${d.title || d.id}」的记录？仅移除本地会话列表，不影响章节内容。`)) removeLocal(d.id); }}
-                  title="移除本地会话记录"
-                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #fecaca', background: '#fff', color: '#dc2626', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <Trash2 size={11} /> 移除记录
-                </button>
-              </div>
-            </div>
-          ))}
-          {known.length === 0 && <p style={{ color: '#999', fontSize: 12 }}>暂无会话记录（新建后自动保存于此浏览器）</p>}
-
-          {/* v1.42.5：定时任务执行结果推送到对话流 */}
-          <div style={{ marginTop: 8 }}>
-            <p style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 700, color: '#7c3aed', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Clock size={13} /> 定时任务产出
-              <button onClick={loadFeed} title="刷新" style={{ border: 'none', background: 'transparent', color: '#9ca3af', cursor: 'pointer', fontSize: 11 }}>刷新</button>
-            </p>
-            {feed.length === 0 && <p style={{ color: '#bbb', fontSize: 11, margin: 0 }}>暂无（定时任务执行后自动出现在这里）</p>}
-            {feed.slice(0, 6).map((f) => (
-              <div key={f.id} onClick={() => setSelFeed(selFeed?.id === f.id ? null : f)}
-                style={{ border: selFeed?.id === f.id ? '1px solid #7c3aed' : '1px solid #e9d5ff', borderRadius: 10, padding: 8, background: '#faf5ff', cursor: 'pointer', marginBottom: 6 }}>
-                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#4c1d95', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {f.title || '定时任务'} {f.chapter_ref && <span style={{ color: '#92400e', fontSize: 11 }}>· {f.chapter_ref}</span>}
-                </p>
-                <p style={{ margin: '2px 0 0', fontSize: 11, color: '#9ca3af' }}>
-                  {f.action} · {f.phase || '—'} · {new Date(f.at).toLocaleString('zh-CN')}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: '#fff', minHeight: 300 }}>
+      {/* ── 顶部极简栏：当前对话标题 + 智能体徽标（导航交给左侧菜单栏） ── */}
+      <header className="flex items-center gap-3 px-5 h-14 shrink-0 border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+        <span className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold" style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
+          <Feather size={16} />
+        </span>
+        <div className="min-w-0 flex-1">
           {current ? (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-                <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff',
-                  background: partnerTone }} title={selPartner === 'auto' ? '主智能体·青鸾（自动分配）' : `当前对话伙伴：${selPartner}`}>
-                  {partnerGlyph}
-                </span>
-                <h2 style={{ fontSize: 17, margin: 0 }}>{current.title || current.id}</h2>
-                <span style={{ fontSize: 11, background: '#eef2ff', color: '#3730a3', padding: '2px 8px', borderRadius: 999 }}>{current.project_id}</span>
-                {current.chapter_ref && <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 999 }}>{current.chapter_ref}</span>}
-                <span style={{ fontSize: 11, color: streaming ? '#2563eb' : '#6b7280' }}>{streaming ? '● 生成中' : '○ 空闲'}</span>
-              </div>
+              <h1 className="text-sm font-semibold truncate" style={{ fontFamily: 'var(--font-serif)' }}>{current.title || '新对话'}</h1>
+              <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                {partnerDisplay}
+                {current.chapter_ref ? ` · ${current.chapter_ref}` : ''}
+                {current.project_id && current.project_id !== 'standalone' ? ` · 项目 ${current.project_id}` : ' · 独立对话'}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-sm font-semibold" style={{ fontFamily: 'var(--font-serif)' }}>对话</h1>
+              <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>输入创作指令或任务，主智能体·青鸾自动分配</p>
+            </>
+          )}
+        </div>
+        <button onClick={startNew} title="新建对话"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+          style={{ border: '1px solid var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--card)' }}>
+          <Plus size={14} /> 新建对话
+        </button>
+      </header>
 
-              <div style={{ minHeight: 140, maxHeight: 340, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
-                {messages.length === 0 && (
-                  <div style={{ display: 'grid', gap: 14, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '26px 0' }}>
-                    <h3 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#1f2937', letterSpacing: 0.5 }}>今天想写点什么？</h3>
-                    <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>
-                      直接输入创作指令，AI 自动理解并帮你完成——写章节 / 查设定 / 生成大纲 / 审校 / 发布…
-                    </p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 6, maxWidth: 600 }}>
-                      {WELCOME_QUICK.map((sg) => (
-                        <button key={sg} onClick={() => quickAsk(sg)}
-                          style={{ padding: '8px 15px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5, boxShadow: '0 1px 2px rgba(0,0,0,.04)' }}>
-                          <Sparkles size={12} color="#6366f1" /> {sg}
-                        </button>
-                      ))}
-                    </div>
+      <div className="flex flex-1 overflow-hidden">
+        {/* ── 左侧会话历史栏（豆包式窄栏） ── */}
+        <aside className="w-72 shrink-0 border-r flex flex-col" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+          <div className="px-3 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
+            <button onClick={startNew}
+              className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition-colors"
+              style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground)' }}>
+              <Plus size={15} /> 开始新对话
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
+            {known.length === 0 && (
+              <p className="px-3 py-6 text-center text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                暂无对话记录<br />输入第一条消息将自动创建对话
+              </p>
+            )}
+
+            {standalone.length > 0 && (
+              <>
+                <p className="px-3 pt-2 pb-1 text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>独立对话</p>
+                {standalone.map((d) => <SessionItem key={d.id} d={d} active={current?.id === d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); setSelFeed(null); refreshStatus(d); }} onRemove={removeLocal} onVersions={openVersions} partnerTone={partnerColor(d.partner || '青鸾')} />)}
+              </>
+            )}
+            {projectDialogs.length > 0 && (
+              <>
+                <p className="px-3 pt-2 pb-1 text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>项目对话</p>
+                {projectDialogs.map((d) => <SessionItem key={d.id} d={d} active={current?.id === d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); setSelFeed(null); refreshStatus(d); }} onRemove={removeLocal} onVersions={openVersions} partnerTone={partnerColor(d.partner || '青鸾')} />)}
+              </>
+            )}
+          </div>
+
+          {/* 定时任务产出（会话流内嵌） */}
+          <div className="shrink-0 border-t px-3 py-3" style={{ borderColor: 'var(--border)' }}>
+            <p className="m-0 mb-2 text-[11px] font-semibold flex items-center gap-1.5" style={{ color: 'var(--muted-foreground)' }}>
+              <Clock size={12} /> 定时任务产出
+              <button onClick={loadFeed} title="刷新" className="ml-auto border-none bg-transparent cursor-pointer text-[11px]" style={{ color: 'var(--muted-foreground)' }}>刷新</button>
+            </p>
+            {feed.length === 0 ? (
+              <p className="text-[11px] m-0" style={{ color: 'var(--muted-foreground)' }}>暂无（定时任务执行后自动出现在这里）</p>
+            ) : (
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {feed.slice(0, 8).map((f) => (
+                  <div key={f.id} onClick={() => setSelFeed(selFeed?.id === f.id ? null : f)}
+                    className="rounded-lg px-2.5 py-2 cursor-pointer"
+                    style={{ border: selFeed?.id === f.id ? '1px solid var(--primary)' : '1px solid var(--border)', backgroundColor: selFeed?.id === f.id ? 'color-mix(in srgb, var(--primary) 8%, transparent)' : 'transparent' }}>
+                    <p className="m-0 text-xs font-medium truncate" style={{ color: 'var(--foreground)' }}>{f.title || '定时任务'}{f.chapter_ref ? <span className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}> · {f.chapter_ref}</span> : null}</p>
+                    <p className="m-0 text-[10px] truncate" style={{ color: 'var(--muted-foreground)' }}>{f.action} · {f.phase || '—'} · {relTime(f.at)}</p>
                   </div>
-                )}
-                {messages.map((m, i) => {
-                  // 每条 AI 生成内容下方提供「重新生成」（仅排除纯设定注入短行与失败占位；注入+回复的混合消息同样可重新生成；生成中仅隐藏正在流式的最后一条）
-                  const isPureInject = m.content.startsWith('📎') && m.content.length < 120;
-                  const showRegen = m.role === 'assistant' && !isPureInject && !m.content.startsWith('（生成失败') && !(streaming && i === messages.length - 1);
-                  const isLastStreaming = streaming && i === messages.length - 1;
-                  return (
-                    <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '92%', display: 'grid', gap: 4, justifyItems: m.role === 'user' ? 'end' : 'start' }}>
-                      {m.role === 'user' ? (
-                        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', background: '#6366f1', color: '#fff', padding: '9px 13px', borderRadius: '12px 12px 4px 12px' }}>
-                          {m.content}
-                        </p>
-                      ) : (
-                        // v1.64：AI 消息 = 伙伴头像 + 名称 + Markdown（流式逐 token）+ 复制全文 + 流式光标
-                        <div style={{ display: 'flex', gap: 8, maxWidth: '100%', alignItems: 'flex-start' }}>
-                          <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerTone }}>
-                            {partnerGlyph}
-                          </span>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: partnerTone }}>{partnerDisplay}</span>
-                              <button onClick={() => copyMsg(i, m.content)} title="复制这条回复"
-                                style={{ border: 'none', background: 'transparent', color: copiedId === i ? '#059669' : '#9ca3af', cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3, padding: 0 }}>
-                                {copiedId === i ? <Check size={11} /> : <Copy size={11} />} {copiedId === i ? '已复制' : '复制'}
-                              </button>
-                            </div>
-                            <div style={{ background: '#fff', color: '#2d2d2d', padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, lineHeight: 1.7, maxWidth: '100%', overflowWrap: 'break-word' }}>
-                              <ReactMarkdown components={mdComponents as any}>{m.content}</ReactMarkdown>
-                              {isLastStreaming && <span className="stream-cursor" style={{ color: '#6366f1' }}>▍</span>}
-                            </div>
-                          </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* ── 右侧聊天区 ── */}
+        <main className="flex-1 flex flex-col min-w-0">
+          {error && (
+            <div className="mx-auto mt-3 px-4 py-2 rounded-lg text-xs" style={{ backgroundColor: 'color-mix(in srgb, #dc2626 10%, transparent)', color: '#dc2626', maxWidth: 720, width: '92%' }}>
+              {error}
+              <button onClick={() => setError(null)} className="ml-2 border-none bg-transparent cursor-pointer" style={{ color: '#dc2626' }}>✕</button>
+            </div>
+          )}
+          {loading && <p className="text-center text-xs py-1" style={{ color: 'var(--muted-foreground)' }}>加载中…</p>}
+
+          {/* 消息区 / 欢迎态 */}
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-3xl mx-auto px-5 py-6 space-y-5" style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+              {!current && messages.length === 0 && (
+                <div className="flex-1 flex flex-col items-center justify-center text-center gap-3" style={{ paddingTop: 40 }}>
+                  <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
+                    <MessageSquare size={26} />
+                  </div>
+                  <h2 className="text-2xl font-bold" style={{ fontFamily: 'var(--font-serif)' }}>今天想写点什么？</h2>
+                  <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--muted-foreground)' }}>
+                    直接输入创作指令或工作任务，AI 自动理解并完成——写章节 / 查设定 / 生成大纲 / 审校 / 定时发布…<br />
+                    首条消息将自动创建为一段新对话（主智能体·青鸾自动分配）
+                  </p>
+                  <div className="flex flex-wrap gap-2 justify-center mt-1 max-w-2xl">
+                    {WELCOME_QUICK.map((sg) => (
+                      <button key={sg} onClick={() => quickAsk(sg)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] transition-colors hover:bg-[var(--muted)]"
+                        style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: 'var(--foreground)' }}>
+                        <Sparkles size={12} style={{ color: 'var(--primary)' }} /> {sg}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {current && messages.length === 0 && (
+                <div className="flex-1 flex flex-col items-center justify-center text-center gap-2">
+                  <span className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold" style={{ backgroundColor: partnerTone, color: '#fff' }}>{partnerGlyph}</span>
+                  <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>开始和 {partnerDisplay} 对话吧</p>
+                  <div className="flex flex-wrap gap-2 justify-center mt-1 max-w-2xl">
+                    {WELCOME_QUICK.slice(0, 4).map((sg) => (
+                      <button key={sg} onClick={() => quickAsk(sg)}
+                        className="px-3.5 py-1.5 rounded-full text-[12.5px] transition-colors hover:bg-[var(--muted)]"
+                        style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: 'var(--foreground)' }}>
+                        {sg}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {messages.map((m, i) => {
+                const isPureInject = m.content.startsWith('📎') && m.content.length < 120;
+                const showRegen = m.role === 'assistant' && !isPureInject && !m.content.startsWith('（生成失败') && !(streaming && i === messages.length - 1);
+                const isLastStreaming = streaming && i === messages.length - 1;
+                return (
+                  <div key={i} className="flex gap-3" style={{ justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
+                    {m.role === 'assistant' && (
+                      <span className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold shrink-0" style={{ backgroundColor: partnerTone, color: '#fff' }}>
+                        {partnerGlyph}
+                      </span>
+                    )}
+                    <div className="flex-1 min-w-0 max-w-[85%]">
+                      {m.role === 'assistant' && (
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-xs font-semibold" style={{ color: partnerTone }}>{partnerDisplay}</span>
+                          <button onClick={() => copyMsg(i, m.content)} title="复制这条回复"
+                            className="border-none bg-transparent cursor-pointer text-[11px] flex items-center gap-1 p-0"
+                            style={{ color: copiedId === i ? '#059669' : 'var(--muted-foreground)' }}>
+                            {copiedId === i ? <Check size={11} /> : <Copy size={11} />} {copiedId === i ? '已复制' : '复制'}
+                          </button>
                         </div>
                       )}
+                      <div className="rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap"
+                        style={{
+                          backgroundColor: m.role === 'user' ? 'var(--primary)' : 'var(--card)',
+                          color: m.role === 'user' ? 'var(--primary-foreground)' : 'var(--foreground)',
+                          border: m.role === 'user' ? 'none' : '1px solid var(--border)',
+                        }}>
+                        {m.role === 'user' ? (
+                          m.content
+                        ) : (
+                          <>
+                            <ReactMarkdown components={mdComponents as any}>{m.content}</ReactMarkdown>
+                            {isLastStreaming && <span className="stream-cursor" style={{ color: 'var(--primary)' }}>▍</span>}
+                          </>
+                        )}
+                      </div>
                       {showRegen && (
-                        <button onClick={() => regenAt(i)} title="按当前伙伴 / 模型重新生成这条回复（其后的消息会移除）"
-                          style={{ padding: '4px 12px', borderRadius: 6, border: '1px solid #d1d5db', background: '#f9fafb', color: '#4b5563', cursor: 'pointer', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, width: 'fit-content', boxShadow: '0 1px 2px rgba(0,0,0,.04)' }}>
+                        <button onClick={() => regenAt(i)} title="按当前伙伴 / 模型重新生成这条回复"
+                          className="mt-1 px-3 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 cursor-pointer"
+                          style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: 'var(--foreground)' }}>
                           <RotateCcw size={11} /> 重新生成
                         </button>
                       )}
                     </div>
-                  );
-                })}
-                {streaming && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                    <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0, background: partnerTone }}>
-                      {partnerGlyph}
-                    </span>
-                    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      {[0, 1, 2].map((d) => <span key={d} className="stream-dot" style={{ width: 6, height: 6, borderRadius: '50%', background: '#c7d2fe', display: 'inline-block' }} />)}
-                      <span style={{ fontSize: 12, color: '#94a3b8', marginLeft: 4 }}>正在思考…</span>
-                    </div>
                   </div>
-                )}
-                {intent && (
-                  <div style={{ marginTop: 2, fontSize: 13, background: '#faf5ff', border: '1px solid #e9d5ff', padding: 12, borderRadius: 10, display: 'grid', gap: 6, alignSelf: 'flex-start', width: '92%' }}>
-                    <p style={{ margin: 0 }}><b>意图：</b>{intent.intent}（置信度 {Math.round((intent.confidence || 0) * 100)}%）</p>
-                    <p style={{ margin: 0 }}><b>动作：</b>{intent.action} {intent.need_frontend_action ? '· 需前端确认后执行' : '· 可自动执行'}</p>
-                    {intent.params && Object.keys(intent.params).length > 0 && (
-                      <p style={{ margin: 0 }}><b>参数：</b>{JSON.stringify(intent.params)}</p>
-                    )}
-                    <p style={{ margin: 0, color: '#555' }}>{intent.reply}</p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-                      <button onClick={() => confirmExecute(false)} disabled={intentBusy}
-                        style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: intent.need_frontend_action ? '#7c3aed' : '#059669', color: '#fff', cursor: intentBusy ? 'wait' : 'pointer', fontWeight: 600, fontSize: 13 }}>
-                        {intentBusy ? '执行中…' : intent.need_frontend_action ? '执行（按当前档位）' : '执行'}
-                      </button>
-                      <span style={{ fontSize: 12, color: '#6b7280' }}>
-                        {policyLevel === 'auto' && !intent.need_frontend_action ? 'A 档：只读动作已自动执行；' : policyLevel === 'confirm' ? 'C 档：全部动作需确认；' : ''}写入 / 外部副作用按档位确认
-                      </span>
-                    </div>
-                    {pendingConfirm && (
-                      <div style={{ marginTop: 8, background: '#fff', border: '1px solid #f59e0b', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
-                        <p style={{ margin: 0 }}><b style={{ color: '#b45309' }}>⚠ 需确认后执行</b>
-                          {pendingConfirm.capability && <span style={{ color: '#0f766e', fontSize: 12, marginLeft: 8 }}>能力：{pendingConfirm.capability}</span>}
-                        </p>
-                        <p style={{ margin: 0 }}>{pendingConfirm.result_text}</p>
-                        {pendingConfirm.preview && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>{pendingConfirm.preview}</p>}
-                        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                          <button onClick={approvePending} disabled={intentBusy} style={{ padding: '6px 14px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
-                            {intentBusy ? '执行中…' : '同意执行'}
-                          </button>
-                          <button onClick={() => setPendingConfirm(null)} style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#fff', color: '#6b7280', cursor: 'pointer', fontSize: 12.5 }}>
-                            取消
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    {intentResult && (
-                      <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10, display: 'grid', gap: 5 }}>
-                        <p style={{ margin: 0 }}><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
-                          {intentResult.skill_used && <span style={{ color: '#7c3aed', fontSize: 12, marginLeft: 8 }}>技能：{intentResult.skill_used}</span>}
-                          {intentResult.capability && <span style={{ color: '#0f766e', fontSize: 12, marginLeft: 8 }}>能力：{intentResult.capability}</span>}
-                        </p>
-                        {intentResult.policy && (
-                          <p style={{ margin: 0, fontSize: 12 }}>
-                            <b style={{ color: intentResult.policy === 'auto' ? '#059669' : intentResult.policy === 'confirm' ? '#b45309' : '#dc2626' }}>
-                              {intentResult.policy === 'auto' ? '● 自动执行（只读能力，无需确认）' : intentResult.policy === 'confirm' ? '● 需确认（外部副作用 / 写入）' : '● 已拒绝（高风险）'}
-                            </b>
-                          </p>
-                        )}
-                        <p style={{ margin: 0 }}>{intentResult.result_text}</p>
-                        {intentResult.preview && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>{intentResult.preview}</p>}
-                        {intentResult.chapter_ref && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>章节：{intentResult.chapter_ref}</p>}
-                        {intentResult.task_id && <p style={{ margin: 0, color: '#6b7280', fontSize: 12 }}>任务：{intentResult.task_id}</p>}
-                        {intentResult.detail && (
-                          <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 12, lineHeight: 1.6, color: '#374151', maxHeight: 180, overflow: 'auto', fontFamily: 'inherit', background: '#fafafa', padding: 8, borderRadius: 8 }}>{intentResult.detail}</pre>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div ref={msgEndRef} />
-              </div>
+                );
+              })}
 
-              {/* 对话框工具条：智能体（默认主智能体自动分配）/ 能力（技能·插件·MCP）/ 模型 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
-                    title="智能体：⚙ 自动分配 = 由主智能体·青鸾按消息意图自动调配；也可手动指定伙伴"
-                    style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
-                    <option value="auto">⚙ 自动分配（青鸾·主智能体）</option>
-                    {partnerList.filter((p) => p.name !== '青鸾').map((p) => (
-                      <option key={p.name} value={p.name}>{p.name} · {p.role}</option>
-                    ))}
-                  </select>
-                  <span style={{ fontSize: 11.5, color: selPartner === 'auto' ? '#059669' : '#6366f1', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    {selPartner === 'auto' ? '主智能体调配' : partnerList.find((p) => p.name === selPartner)?.role || '指定伙伴'}
-                  </span>
+              {streaming && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
+                <div className="flex gap-3">
+                  <span className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold shrink-0" style={{ backgroundColor: partnerTone, color: '#fff' }}>{partnerGlyph}</span>
+                  <div className="rounded-xl px-4 py-3 flex items-center gap-2" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
+                    {[0, 1, 2].map((d) => <span key={d} className="stream-dot" style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: 'var(--primary)', display: 'inline-block' }} />)}
+                    <span className="text-xs ml-1" style={{ color: 'var(--muted-foreground)' }}>正在思考…</span>
+                  </div>
                 </div>
-                <div style={{ position: 'relative' }}>
-                  <button onClick={() => setShowAbilities(!showAbilities)} disabled={streaming}
-                    style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #ddd', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Sparkles size={13} /> 能力 {abilities.length > 0 ? `(${abilities.length})` : ''}
-                  </button>
-                  {showAbilities && (
-                    <div style={{ position: 'absolute', top: 38, left: 0, zIndex: 30, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, width: 300, boxShadow: '0 12px 32px rgba(0,0,0,.12)' }}>
-                      <p style={{ margin: '0 0 6px', fontSize: 12, color: '#6b7280' }}>对话将自动调用启用的能力（技能 / 插件 / MCP）；外部副作用动作仍需逐次确认</p>
-                      {(['技能', 'MCP', '插件'] as const).map((g) => (
-                        <div key={g} style={{ marginBottom: 8 }}>
-                          <p style={{ margin: '0 0 4px', fontSize: 11, fontWeight: 700, color: '#9ca3af' }}>{g}</p>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {[...ABILITIES, ...installedAbilities].filter((a) => a.group === g).map((a) => {
-                              const on = abilities.includes(a.id);
-                              return (
-                                <button key={a.id} onClick={() => setAbilities((prev) => on ? prev.filter((x) => x !== a.id) : [...prev, a.id])}
-                                  style={{ padding: '4px 10px', borderRadius: 999, border: on ? '1px solid #6366f1' : '1px solid #d1d5db', background: on ? '#eef2ff' : '#fff', color: on ? '#3730a3' : '#6b7280', cursor: 'pointer', fontSize: 12 }}>
-                                  {a.label}{on ? ' ✓' : ''}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
+              )}
+
+              {/* 意图识别 / 执行卡片 */}
+              {intent && (
+                <div className="rounded-xl p-3.5 grid gap-2 text-[13px] self-start w-full max-w-[85%]"
+                  style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)' }}>
+                  <p className="m-0"><b>意图：</b>{intent.intent}（置信度 {Math.round((intent.confidence || 0) * 100)}%）</p>
+                  <p className="m-0"><b>动作：</b>{intent.action} {intent.need_frontend_action ? '· 需前端确认后执行' : '· 可自动执行'}</p>
+                  {intent.params && Object.keys(intent.params).length > 0 && (
+                    <p className="m-0"><b>参数：</b>{JSON.stringify(intent.params)}</p>
+                  )}
+                  <p className="m-0" style={{ color: 'var(--muted-foreground)' }}>{intent.reply}</p>
+                  <div className="flex items-center gap-2.5 mt-1">
+                    <button onClick={() => confirmExecute(false)} disabled={intentBusy}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border-none cursor-pointer text-white disabled:opacity-60"
+                      style={{ backgroundColor: intent.need_frontend_action ? 'var(--primary)' : '#059669' }}>
+                      {intentBusy ? '执行中…' : intent.need_frontend_action ? '执行（按当前档位）' : '执行'}
+                    </button>
+                    <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                      {policyLevel === 'auto' && !intent.need_frontend_action ? 'A 档：只读动作已自动执行；' : policyLevel === 'confirm' ? 'C 档：全部动作需确认；' : ''}写入 / 外部副作用按档位确认
+                    </span>
+                  </div>
+                  {pendingConfirm && (
+                    <div className="mt-2 rounded-lg p-2.5 grid gap-1.5" style={{ backgroundColor: 'var(--card)', border: '1px solid #f59e0b' }}>
+                      <p className="m-0 text-xs"><b style={{ color: '#b45309' }}>⚠ 需确认后执行</b>
+                        {pendingConfirm.capability && <span className="ml-2 text-xs" style={{ color: '#0f766e' }}>能力：{pendingConfirm.capability}</span>}
+                      </p>
+                      <p className="m-0 text-xs">{pendingConfirm.result_text}</p>
+                      {pendingConfirm.preview && <p className="m-0 text-xs" style={{ color: 'var(--muted-foreground)' }}>{pendingConfirm.preview}</p>}
+                      <div className="flex gap-2 mt-1">
+                        <button onClick={approvePending} disabled={intentBusy} className="px-3 py-1 rounded-lg text-xs font-semibold border-none cursor-pointer text-white" style={{ backgroundColor: '#059669' }}>
+                          {intentBusy ? '执行中…' : '同意执行'}
+                        </button>
+                        <button onClick={() => setPendingConfirm(null)} className="px-3 py-1 rounded-lg text-xs cursor-pointer" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: 'var(--foreground)' }}>取消</button>
+                      </div>
+                    </div>
+                  )}
+                  {intentResult && (
+                    <div className="mt-2 rounded-lg p-2.5 grid gap-1.5" style={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)' }}>
+                      <p className="m-0 text-xs"><b style={{ color: intentResult.success ? '#059669' : '#dc2626' }}>{intentResult.success ? '✓ 执行成功' : '✗ 执行失败'}</b>
+                        {intentResult.skill_used && <span className="ml-2" style={{ color: 'var(--primary)' }}>技能：{intentResult.skill_used}</span>}
+                        {intentResult.capability && <span className="ml-2" style={{ color: '#0f766e' }}>能力：{intentResult.capability}</span>}
+                      </p>
+                      {intentResult.policy && (
+                        <p className="m-0 text-xs">
+                          <b style={{ color: intentResult.policy === 'auto' ? '#059669' : intentResult.policy === 'confirm' ? '#b45309' : '#dc2626' }}>
+                            {intentResult.policy === 'auto' ? '● 自动执行（只读能力，无需确认）' : intentResult.policy === 'confirm' ? '● 需确认（外部副作用 / 写入）' : '● 已拒绝（高风险）'}
+                          </b>
+                        </p>
+                      )}
+                      <p className="m-0 text-xs">{intentResult.result_text}</p>
+                      {intentResult.preview && <p className="m-0 text-xs" style={{ color: 'var(--muted-foreground)' }}>{intentResult.preview}</p>}
+                      {intentResult.chapter_ref && <p className="m-0 text-xs" style={{ color: 'var(--muted-foreground)' }}>章节：{intentResult.chapter_ref}</p>}
+                      {intentResult.task_id && <p className="m-0 text-xs" style={{ color: 'var(--muted-foreground)' }}>任务：{intentResult.task_id}</p>}
+                      {intentResult.detail && (
+                        <pre className="text-xs leading-relaxed m-0 rounded-lg p-2 overflow-auto max-h-44" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', color: 'var(--foreground)', backgroundColor: 'var(--muted)' }}>{intentResult.detail}</pre>
+                      )}
                     </div>
                   )}
                 </div>
-                <select value={selModel} onChange={(e) => setSelModel(e.target.value)} disabled={streaming}
-                  title="模型切换：自动调度或指定模型"
-                  style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12.5, background: '#fff', color: '#333', outline: 'none' }}>
-                  <option value="自动调度">⚙ 自动调度</option>
-                  {modelList.map((m) => (
-                    <option key={m} value={m}>{m}</option>
+              )}
+
+              {/* 定时任务产出详情 */}
+              {selFeed && !current && (
+                <div className="rounded-xl p-4 grid gap-2 self-start w-full max-w-[85%]" style={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)' }}>
+                  <div className="flex items-center gap-2">
+                    <Clock size={14} style={{ color: 'var(--primary)' }} />
+                    <b className="text-sm">{selFeed.title || '定时任务产出'}</b>
+                    {selFeed.chapter_ref && <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'color-mix(in srgb, #b45309 12%, transparent)', color: '#b45309' }}>{selFeed.chapter_ref}</span>}
+                  </div>
+                  <p className="m-0 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    动作：{selFeed.action}｜阶段：{selFeed.phase || '—'}｜{selFeed.project_id ? `项目 ${selFeed.project_id}` : '平台级'}｜{new Date(selFeed.at).toLocaleString('zh-CN')}
+                  </p>
+                  {selFeed.note && <p className="m-0 text-xs" style={{ color: 'var(--foreground)' }}>{selFeed.note}</p>}
+                  {selFeed.preview && <p className="m-0 text-xs leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--foreground)' }}>{selFeed.preview}</p>}
+                  <button onClick={() => setSelFeed(null)} className="self-start px-3 py-1 rounded-lg text-xs cursor-pointer" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>收起</button>
+                </div>
+              )}
+              <div ref={msgEndRef} />
+            </div>
+          </div>
+
+          {/* ── 底部输入区（常驻；欢迎态也可直接输入） ── */}
+          <div className="shrink-0 px-5 pb-4 pt-2 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+            {/* 对话框工具条：智能体（默认主智能体自动分配）/ 能力 / 模型 */}
+            <div className="flex items-center gap-2 flex-wrap mb-2">
+              <div className="relative flex items-center gap-1.5">
+                <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
+                  title="智能体：⚙ 自动分配 = 由主智能体·青鸾按消息意图自动调配；也可手动指定伙伴"
+                  className="px-2 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                  <option value="auto">⚙ 自动分配（青鸾·主智能体）</option>
+                  {partnerList.filter((p) => p.name !== '青鸾').map((p) => (
+                    <option key={p.name} value={p.name}>{p.name} · {p.role}</option>
                   ))}
                 </select>
-                <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>{selPartner === 'auto' ? '智能体 · 主智能体自动分配' : `伙伴 · ${partnerList.find((p) => p.name === selPartner)?.role}`}｜模型 · {selModel}</span>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
-                  placeholder={streaming ? '正在思考…（点击右侧按钮停止）' : `向 ${selPartner === 'auto' ? '青鸾（自动分配）' : selPartner} 发消息或创建任务… ｜ 使用技能 @ 添加资料`} disabled={streaming}
-                  style={{ flex: 1, padding: '11px 14px', borderRadius: 22, border: '1px solid #ddd', fontSize: 13, outline: 'none' }} />
-                <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
-                  style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: streaming ? '#dc2626' : '#6366f1', color: '#fff', cursor: (!streaming && !input.trim()) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  {streaming ? <Square size={16} /> : <Send size={18} />}
-                </button>
-              </div>
-              {attach && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '4px 10px', borderRadius: 999, alignSelf: 'flex-start' }}>
-                  <Paperclip size={12} /> 已附加本地资料：{attach.name}（{attach.text.length} 字，随下一条消息注入）
-                  <button onClick={() => setAttach(null)} title="移除资料" style={{ border: 'none', background: 'transparent', color: '#1e40af', cursor: 'pointer', fontSize: 12, padding: 0 }}>✕</button>
-                </div>
-              )}
-
-              {/* 输入区功能栏（参考豆包工作：+ / 本地电脑 / 平台 / 按需确认 / … / 自动调度） */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, padding: '5px 8px', border: '1px solid #eef0f4', borderRadius: 12, background: '#f8fafc', flexWrap: 'wrap' }}>
-                <div style={{ position: 'relative' }}>
-                  <button onClick={() => setPlusMenu(!plusMenu)} title="更多操作"
-                    style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#4b5563', cursor: 'pointer', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}>
-                    <Plus size={15} /> 更多
-                  </button>
-                  {plusMenu && (
-                    <div style={{ position: 'absolute', bottom: 30, left: 0, zIndex: 40, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 6, width: 180, boxShadow: '0 10px 28px rgba(0,0,0,.12)', display: 'grid', gap: 2 }}>
-                      <button onClick={() => { setPlusMenu(false); setShowNew(true); }} style={menuItem}>新建会话</button>
-                      {lastReply && <button onClick={() => { setPlusMenu(false); writeChapter(); }} style={menuItem}>写入章节</button>}
-                      <button onClick={() => { setPlusMenu(false); if (current) openVersions(current); }} style={menuItem}>版本历史</button>
-                    </div>
-                  )}
-                </div>
-                <input ref={fileRef} type="file" accept=".md,.txt,.docx" style={{ display: 'none' }} onChange={onFilePick} />
-                <button onClick={() => fileRef.current?.click()} title="添加本地资料作为上下文"
-                  style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <HardDrive size={13} /> 本地电脑
-                </button>
-                <button onClick={() => setCtxScope(ctxScope === 'project' ? 'all' : 'project')} title="上下文来源：OpenNovel 平台知识"
-                  style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#fff', color: '#3730a3', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Library size={13} /> OpenNovel · {ctxScope === 'project' ? '当前项目' : '全平台'}
-                </button>
-                <button onClick={cyclePolicy} title="对话自动调用档位：A 完全自动 / B 敏感才确认（默认）/ C 全部确认"
-                  style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #e5e7eb', background: policyLevel === 'balanced' ? '#eef2ff' : policyLevel === 'confirm' ? '#fef3c7' : '#ecfdf5',
-                    color: policyLevel === 'balanced' ? '#3730a3' : policyLevel === 'confirm' ? '#92400e' : '#065f46', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <ShieldCheck size={13} /> 自动调用：{policyLevel === 'auto' ? 'A 完全自动' : policyLevel === 'balanced' ? 'B 敏感确认' : 'C 全部确认'}
-                </button>
-                <div style={{ position: 'relative' }}>
-                  <button onClick={() => setMoreMenu(!moreMenu)} title="更多选项"
-                    style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#4b5563', cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', gap: 2 }}>
-                    <Ellipsis size={14} />
-                  </button>
-                  {moreMenu && (
-                    <div style={{ position: 'absolute', bottom: 30, left: 0, zIndex: 40, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 6, width: 200, boxShadow: '0 10px 28px rgba(0,0,0,.12)', display: 'grid', gap: 2 }}>
-                      <button onClick={() => { setMoreMenu(false); setShowAbilities(!showAbilities); }} style={menuItem}>能力面板（技能 / 插件 / MCP）</button>
-                    </div>
-                  )}
-                </div>
-                <button onClick={() => setSelModel(selModel === '自动调度' ? (modelList[0] || '自动调度') : '自动调度')} title="模型调度：点击切换自动调度 / 指定模型"
-                  style={{ padding: '5px 8px', borderRadius: 8, border: 'none', background: 'transparent', color: '#6b7280', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                  <Cpu size={13} /> 自动 · {selModel}
-                </button>
-              </div>
-
-              <div style={{ display: 'grid', gap: 8, fontSize: 13, marginBottom: 16 }}>
-                <p style={{ margin: 0 }}><b>模型：</b>{current.model || '自动调度'} {current.stop_requested ? '（已请求停止）' : ''}</p>
-                <p style={{ margin: 0, color: '#999', fontSize: 12 }}>更新时间：{new Date(current.updated_at).toLocaleString('zh-CN')}</p>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {lastReply && (
-                  <button onClick={writeChapter}
-                    style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #059669', background: '#ecfdf5', color: '#065f46', cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <FileDown size={12} /> 写入章节
-                  </button>
-                )}
-              </div>
-            </>
-          ) : selFeed ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Clock size={15} color="#7c3aed" />
-                <h2 style={{ fontSize: 16, margin: 0 }}>{selFeed.title || '定时任务产出'}</h2>
-                {selFeed.chapter_ref && <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 999 }}>{selFeed.chapter_ref}</span>}
-              </div>
-              <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>
-                动作：{selFeed.action}｜阶段：{selFeed.phase || '—'}｜{selFeed.project_id ? `项目 ${selFeed.project_id}` : '平台级'}｜{new Date(selFeed.at).toLocaleString('zh-CN')}
-              </p>
-              {selFeed.note && <p style={{ margin: 0, fontSize: 13, color: '#374151', background: '#fff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 10 }}>{selFeed.note}</p>}
-              {selFeed.preview && (
-                <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12 }}>
-                  <p style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 700, color: '#6b7280' }}>产出预览</p>
-                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#2d2d2d' }}>{selFeed.preview}</p>
-                </div>
-              )}
-              {selFeed.chapter_ref && (
-                <a href={`/workspace?project=${encodeURIComponent(selFeed.project_id || '')}`} style={{ fontSize: 13, color: '#6366f1', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <FileDown size={13} /> 打开项目查看章节
-                </a>
-              )}
-            </div>
-          ) : (
-            /* 新建对话页：未选中对话时的默认页（参考豆包：居中欢迎语 + 快捷入口 + 底部输入框，首条消息自动创建对话） */
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff', background: '#6366f1' }}>
-                  青
+                <span className="text-[11px] font-semibold whitespace-nowrap" style={{ color: selPartner === 'auto' ? '#059669' : 'var(--primary)' }}>
+                  {selPartner === 'auto' ? '主智能体调配' : partnerList.find((p) => p.name === selPartner)?.role || '指定伙伴'}
                 </span>
-                <h2 style={{ fontSize: 17, margin: 0 }}>新建对话 · 直接输入开聊</h2>
-                <span style={{ fontSize: 11, color: '#6b7280' }}>○ 空闲</span>
               </div>
-
-              <div style={{ minHeight: 260, maxHeight: 420, overflowY: 'auto', background: '#f9fafb', borderRadius: 10, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
-                {messages.length === 0 ? (
-                  <div style={{ display: 'grid', gap: 14, alignSelf: 'center', justifyItems: 'center', textAlign: 'center', padding: '30px 0' }}>
-                    <h3 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: '#1f2937', letterSpacing: 0.5 }}>有什么我能帮你的吗？</h3>
-                    <p style={{ color: '#6b7280', fontSize: 12.5, margin: 0, lineHeight: 1.7 }}>
-                      直接输入创作指令，AI 自动理解并帮你完成——写章节 / 查设定 / 生成大纲 / 审校 / 发布…<br/>
-                      首条消息将自动创建为一段新对话（默认主智能体·青鸾自动分配）
-                    </p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 6, maxWidth: 640 }}>
-                      {WELCOME_QUICK.map((sg) => (
-                        <button key={sg} onClick={() => quickAsk(sg)}
-                          style={{ padding: '8px 15px', borderRadius: 999, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5, boxShadow: '0 1px 2px rgba(0,0,0,.04)' }}>
-                          <Sparkles size={12} color="#6366f1" /> {sg}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  messages.map((m, i) => (
-                    <div key={i} style={{ textAlign: m.role === 'user' ? 'right' : 'left' }}>
-                      <div style={{ display: 'inline-block', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 13, lineHeight: 1.6, background: m.role === 'user' ? '#6366f1' : '#fff', color: m.role === 'user' ? '#fff' : '#1f2937', border: m.role === 'user' ? 'none' : '1px solid #e5e7eb' }}>
-                        <ReactMarkdown components={mdComponents}>{m.content}</ReactMarkdown>
+              <div className="relative">
+                <button onClick={() => setShowAbilities(!showAbilities)} disabled={streaming}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--primary)' }}>
+                  <Sparkles size={12} /> 能力 {abilities.length > 0 ? `(${abilities.length})` : ''}
+                </button>
+                {showAbilities && (
+                  <div className="absolute bottom-full left-0 mb-1 z-30 rounded-xl p-3 w-80 shadow-xl border" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+                    <p className="m-0 mb-1.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>对话将自动调用启用的能力（技能 / 插件 / MCP）；外部副作用动作仍需逐次确认</p>
+                    {(['技能', 'MCP', '插件'] as const).map((g) => (
+                      <div key={g} className="mb-1.5">
+                        <p className="m-0 mb-1 text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>{g}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[...ABILITIES, ...installedAbilities].filter((a) => a.group === g).map((a) => {
+                            const on = abilities.includes(a.id);
+                            return (
+                              <button key={a.id} onClick={() => setAbilities((prev) => on ? prev.filter((x) => x !== a.id) : [...prev, a.id])}
+                                className="px-2 py-1 rounded-full text-[11px] cursor-pointer"
+                                style={{ border: on ? '1px solid var(--primary)' : '1px solid var(--border)', backgroundColor: on ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'var(--input)', color: on ? 'var(--primary)' : 'var(--foreground)' }}>
+                                {a.label}{on ? ' ✓' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 )}
               </div>
-
-              {/* 输入框 */}
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
-                  placeholder="向 青鸾（自动分配） 发消息或创建任务… ｜ 使用技能 @ 添加资料"
-                  style={{ flex: 1, padding: '10px 14px', borderRadius: 10, border: '1px solid #ddd', fontSize: 13 }} />
-                <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()}
-                  style={{ padding: '10px 18px', borderRadius: 10, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
-                  {streaming ? '停止' : '发送'}
+              <select value={selModel} onChange={(e) => setSelModel(e.target.value)} disabled={streaming}
+                title="模型切换：自动调度或指定模型"
+                className="px-2 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
+                style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                <option value="自动调度">⚙ 自动调度</option>
+                {modelList.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+              {current && lastReply && (
+                <button onClick={writeChapter}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                  style={{ border: '1px solid #059669', backgroundColor: 'color-mix(in srgb, #059669 10%, transparent)', color: '#065f46' }}>
+                  写入章节
                 </button>
-              </div>
+              )}
             </div>
-          )}
-        </div>
+
+            {/* 输入框 + 发送 */}
+            <div className="flex items-end gap-2">
+              <div className="flex-1 rounded-2xl px-4 py-2.5" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)' }}>
+                <input value={input} onChange={handleInputChange} onKeyDown={(e) => e.key === 'Enter' && !streaming && send()}
+                  placeholder={streaming ? '正在思考…（点击右侧按钮停止）' : `向 ${selPartner === 'auto' ? '青鸾（自动分配）' : selPartner} 发消息或创建任务…`}
+                  className="w-full bg-transparent outline-none text-sm"
+                  style={{ color: 'var(--foreground)', caretColor: 'var(--primary)' }} />
+                {/* 输入区功能栏（参考豆包工作：更多 / 本地电脑 / 平台 / 按需确认 / ⋯ / 自动调度） */}
+                <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                  <div className="relative">
+                    <button onClick={() => setPlusMenu(!plusMenu)} title="更多操作"
+                      className="px-1.5 py-1 rounded-md cursor-pointer border-none bg-transparent text-[13px] font-bold flex items-center gap-1"
+                      style={{ color: 'var(--muted-foreground)' }}>
+                      <Plus size={13} /> 更多
+                    </button>
+                    {plusMenu && (
+                      <div className="absolute bottom-7 left-0 z-40 rounded-lg p-1 w-44 shadow-xl border grid gap-0.5" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+                        <button onClick={() => { setPlusMenu(false); if (current) openVersions(current); }} style={menuItem}>版本历史</button>
+                        <button onClick={() => { setPlusMenu(false); setShowAbilities(!showAbilities); }} style={menuItem}>能力面板（技能 / 插件 / MCP）</button>
+                      </div>
+                    )}
+                  </div>
+                  <input ref={fileRef} type="file" accept=".md,.txt,.docx" style={{ display: 'none' }} onChange={onFilePick} />
+                  <button onClick={() => fileRef.current?.click()} title="添加本地资料作为上下文"
+                    className="px-1.5 py-1 rounded-md cursor-pointer border-none bg-transparent text-xs flex items-center gap-1"
+                    style={{ color: 'var(--muted-foreground)' }}>
+                    <HardDrive size={12} /> 本地电脑
+                  </button>
+                  <button onClick={() => setCtxScope(ctxScope === 'project' ? 'all' : 'project')} title="上下文来源：OpenNovel 平台知识"
+                    className="px-1.5 py-1 rounded-md cursor-pointer text-xs flex items-center gap-1"
+                    style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--primary)' }}>
+                    平台 · {ctxScope === 'project' ? '当前项目' : '全平台'}
+                  </button>
+                  <button onClick={cyclePolicy} title="对话自动调用档位：A 完全自动 / B 敏感才确认（默认）/ C 全部确认"
+                    className="px-1.5 py-1 rounded-md cursor-pointer text-xs flex items-center gap-1"
+                    style={{ border: '1px solid var(--border)', backgroundColor: policyLevel === 'balanced' ? 'color-mix(in srgb, var(--primary) 8%, transparent)' : policyLevel === 'confirm' ? '#fef3c7' : '#ecfdf5', color: policyLevel === 'balanced' ? 'var(--primary)' : policyLevel === 'confirm' ? '#92400e' : '#065f46' }}>
+                    <ShieldCheck size={12} /> {policyLevel === 'auto' ? 'A 完全自动' : policyLevel === 'balanced' ? 'B 敏感确认' : 'C 全部确认'}
+                  </button>
+                  <div className="relative">
+                    <button onClick={() => setMoreMenu(!moreMenu)} title="更多选项"
+                      className="px-1.5 py-1 rounded-md cursor-pointer border-none bg-transparent"
+                      style={{ color: 'var(--muted-foreground)' }}>
+                      <Ellipsis size={13} />
+                    </button>
+                    {moreMenu && (
+                      <div className="absolute bottom-7 left-0 z-40 rounded-lg p-1 w-52 shadow-xl border grid gap-0.5" style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+                        <button onClick={() => { setMoreMenu(false); cyclePolicy(); }} style={menuItem}>自动调用档位：{policyLevel === 'auto' ? 'A 完全自动' : policyLevel === 'balanced' ? 'B 敏感确认' : 'C 全部确认'}</button>
+                        <button onClick={() => { setMoreMenu(false); setSelModel(selModel === '自动调度' ? (modelList[0] || '自动调度') : '自动调度'); }} style={menuItem}>模型调度：{selModel}</button>
+                      </div>
+                    )}
+                  </div>
+                  <button onClick={() => setSelModel(selModel === '自动调度' ? (modelList[0] || '自动调度') : '自动调度')} title="模型调度：点击切换自动调度 / 指定模型"
+                    className="px-1.5 py-1 rounded-md cursor-pointer border-none bg-transparent text-xs flex items-center gap-1 ml-auto"
+                    style={{ color: 'var(--muted-foreground)' }}>
+                    <Cpu size={12} /> 自动 · {selModel}
+                  </button>
+                </div>
+              </div>
+              <button onClick={streaming ? () => stop() : send} disabled={!streaming && !input.trim()} title={streaming ? '停止生成' : '发送'}
+                className="w-11 h-11 rounded-full border-none flex items-center justify-center shrink-0"
+                style={{ backgroundColor: streaming ? '#dc2626' : 'var(--primary)', color: '#fff', cursor: (!streaming && !input.trim()) ? 'not-allowed' : 'pointer', opacity: (!streaming && !input.trim()) ? 0.6 : 1 }}>
+                {streaming ? <Square size={16} /> : <Send size={17} />}
+              </button>
+            </div>
+            {attach && (
+              <div className="mt-2 inline-flex items-center gap-2 text-[11px] px-2.5 py-1 rounded-full"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)', color: 'var(--primary)' }}>
+                <Paperclip size={11} /> 已附加本地资料：{attach.name}（{attach.text.length} 字，随下一条消息注入）
+                <button onClick={() => setAttach(null)} title="移除资料" className="border-none bg-transparent cursor-pointer p-0" style={{ color: 'var(--primary)' }}>✕</button>
+              </div>
+            )}
+          </div>
+        </main>
       </div>
 
+      {/* ── 版本历史 · 弹窗 ── */}
       {showVersions && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(15,23,42,.45)' }}
           onClick={() => setShowVersions(false)}>
-          <div style={{ background: '#fff', borderRadius: 14, maxWidth: 680, width: '94%', maxHeight: '82vh', overflow: 'auto', padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,.2)' }}
+          <div className="rounded-2xl max-w-2xl w-[94%] max-h-[82vh] overflow-auto p-5 shadow-2xl" style={{ backgroundColor: 'var(--card)' }}
             onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <History size={16} color="#6366f1" /> 版本历史 · 卷{parseChapterRef(verDialog?.chapter_ref)?.vol} 第{parseChapterRef(verDialog?.chapter_ref)?.ch}章 · {verDialog?.title || verDialog?.id}
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="m-0 text-base flex items-center gap-2">
+                <History size={16} style={{ color: 'var(--primary)' }} /> 版本历史 · 卷{parseChapterRef(verDialog?.chapter_ref)?.vol} 第{parseChapterRef(verDialog?.chapter_ref)?.ch}章 · {verDialog?.title || verDialog?.id}
               </h3>
-              <button onClick={() => setShowVersions(false)} style={{ border: 'none', background: '#f3f4f6', borderRadius: 8, padding: '6px 10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+              <button onClick={() => setShowVersions(false)} className="border-none rounded-lg px-2.5 py-1.5 cursor-pointer flex items-center gap-1 text-xs" style={{ backgroundColor: 'var(--muted)', color: 'var(--foreground)' }}>
                 <X size={13} /> 关闭
               </button>
             </div>
-            {vMsg && <p style={{ color: '#065f46', background: '#ecfdf5', padding: 8, borderRadius: 8, fontSize: 13, margin: '0 0 10px' }}>{vMsg}</p>}
+            {vMsg && <p className="text-xs rounded-lg p-2 mb-2" style={{ color: '#065f46', backgroundColor: 'color-mix(in srgb, #059669 10%, transparent)' }}>{vMsg}</p>}
             {vLoading ? (
-              <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>
+              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>加载中…</p>
             ) : versions.length === 0 ? (
-              <p style={{ color: '#999', fontSize: 13 }}>暂无版本记录——每次「写入章节」或「恢复」都会自动生成一份版本备份。</p>
+              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>暂无版本记录——每次「写入章节」或「恢复」都会自动生成一份版本备份。</p>
             ) : (
               versions.map((v: any) => (
-                <div key={v.version_id} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, background: '#fafafa' }}>
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ fontSize: 13, fontFamily: 'monospace' }}>{v.version_id}</strong>
-                    {v.title && <span style={{ marginLeft: 8, fontSize: 12, color: '#555' }}>{v.title}</span>}
-                    <div style={{ fontSize: 12, color: '#999', marginTop: 2 }}>
+                <div key={v.version_id} className="rounded-xl p-2.5 mb-2 flex justify-between items-center gap-2.5"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)' }}>
+                  <div className="min-w-0">
+                    <strong className="text-xs font-mono">{v.version_id}</strong>
+                    {v.title && <span className="ml-2 text-xs" style={{ color: 'var(--foreground)' }}>{v.title}</span>}
+                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
                       {typeof v.word_count === 'number' ? `${v.word_count} 字` : ''}
                       {v.updated_at ? ` · ${new Date(v.updated_at).toLocaleString('zh-CN')}` : ''}
                       {String(v.version_id).includes('_backup') ? ' · 恢复前自动备份' : ''}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button onClick={() => viewVersion(v.version_id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 12 }}>
-                      查看
-                    </button>
-                    <button onClick={() => restoreVer(v.version_id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
-                      恢复
-                    </button>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button onClick={() => viewVersion(v.version_id)} className="px-2.5 py-1.5 rounded-lg text-xs cursor-pointer" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: 'var(--foreground)' }}>查看</button>
+                    <button onClick={() => restoreVer(v.version_id)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ border: '1px solid #fca5a5', backgroundColor: 'var(--card)', color: '#dc2626' }}>恢复</button>
                   </div>
                 </div>
               ))
             )}
             {viewContent && (
-              <div style={{ marginTop: 12, background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, maxHeight: 300, overflow: 'auto' }}>
-                <p style={{ margin: '0 0 6px', fontSize: 12, color: '#6b7280', fontWeight: 600 }}>版本内容预览（前 2000 字）</p>
-                <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, margin: 0, lineHeight: 1.7, fontFamily: 'inherit' }}>{viewContent.slice(0, 2000)}</pre>
+              <div className="mt-3 rounded-xl p-3 max-h-72 overflow-auto" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
+                <p className="m-0 mb-1.5 text-xs font-semibold" style={{ color: 'var(--muted-foreground)' }}>版本内容预览（前 2000 字）</p>
+                <pre className="text-xs leading-relaxed m-0 whitespace-pre-wrap" style={{ fontFamily: 'inherit', color: 'var(--foreground)' }}>{viewContent.slice(0, 2000)}</pre>
               </div>
             )}
           </div>
         </div>
       )}
+    </div>
+  );
+}
 
-    </main>
+// ── 会话列表项（豆包式紧凑行） ──
+function SessionItem({ d, active, onClick, onRemove, onVersions, partnerTone }: {
+  d: Dialog; active: boolean; onClick: () => void;
+  onRemove: (id: string) => void; onVersions: (d: Dialog) => void; partnerTone: string;
+}) {
+  const [hover, setHover] = useState(false);
+  const [menu, setMenu] = useState(false);
+  return (
+    <div
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => { setHover(false); setMenu(false); }}
+      className="relative flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors"
+      style={{ backgroundColor: active ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent' }}
+    >
+      <span className="w-6 h-6 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0" style={{ backgroundColor: partnerTone, color: '#fff' }}>
+        {(d.partner || '青')[0]}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-[12.5px] font-medium truncate" style={{ color: active ? 'var(--primary)' : 'var(--foreground)' }}>
+          {d.title || '新对话'}
+        </p>
+        <p className="m-0 text-[10.5px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+          {d.chapter_ref ? d.chapter_ref : (d.project_id && d.project_id !== 'standalone' ? `项目 ${d.project_id}` : '独立对话')} · {relTime(d.updated_at)}
+        </p>
+      </div>
+      {(hover || menu) && (
+        <div className="relative shrink-0">
+          <button onClick={(e) => { e.stopPropagation(); setMenu((v) => !v); }}
+            className="border-none bg-transparent rounded-md p-1 cursor-pointer"
+            style={{ color: 'var(--muted-foreground)' }}>
+            <MoreHorizontal size={14} />
+          </button>
+          {menu && (
+            <div className="absolute right-0 top-6 z-40 rounded-lg p-1 w-40 shadow-xl border grid gap-0.5"
+              style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}>
+              <button onClick={(e) => { e.stopPropagation(); onVersions(d); setMenu(false); }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer hover:bg-[var(--muted)]"
+                style={{ color: 'var(--foreground)', textAlign: 'left', background: 'transparent', border: 'none' }}>
+                <History size={12} /> 版本历史
+              </button>
+              <button onClick={(e) => { e.stopPropagation(); if (confirm(`确认移除会话「${d.title || d.id}」的记录？仅移除本地会话列表，不影响章节内容。`)) onRemove(d.id); setMenu(false); }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer hover:bg-[var(--muted)]"
+                style={{ color: '#dc2626', textAlign: 'left', background: 'transparent', border: 'none' }}>
+                <Trash2 size={12} /> 移除记录
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

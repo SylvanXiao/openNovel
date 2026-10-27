@@ -46,6 +46,8 @@ CAPABILITY_REGISTRY: Dict[str, Dict[str, Any]] = {
                    "side_effect": "external_write", "target": "本平台书架（对外可见）"},
     "定时发布编排": {"kind": "plugin", "name": "定时发布编排", "desc": "插件：按连载计划自动安排发布节奏",
                     "side_effect": "external_write", "target": "本平台书架 / 定时任务"},
+    "定时任务技能": {"kind": "skill", "name": "定时任务技能", "desc": "定时任务创建 / 查询 / 暂停恢复 / 修改 / 删除",
+                    "side_effect": "internal_write", "target": "平台定时任务（可暂停删除）"},
 }
 
 # 确认边界策略：side_effect → 执行策略（历史固定策略，保持兼容）
@@ -135,6 +137,9 @@ def lookup_capability(action: str) -> Dict[str, Any]:
         "regenerate_titles": "章节管理技能", "generate_idea": "灵感策划",
         "query_setting": "设定库查询", "idea_search": "灵感宝库",
         "chapter_stats": "章节统计", "publish": "平台发布助手",
+        "schedule_create": "定时任务技能", "schedule_list": "定时任务技能",
+        "schedule_toggle": "定时任务技能", "schedule_update": "定时任务技能",
+        "schedule_delete": "定时任务技能",
     }
     name = action_alias.get(action)
     if name:

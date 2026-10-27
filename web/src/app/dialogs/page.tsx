@@ -120,14 +120,22 @@ export default function DialogsPage() {
       } catch (e: any) { setError(e.message || '创建对话失败'); return; }
     }
     if (!cur) return;
+    api.saveDialogMessage(cur.id, { role: 'user', content: sg }).catch(() => { /* 保存失败不阻塞 */ });
     api.recognizeIntent({ user_input: sg, project_id: cur.project_id }).then((r: any) => setIntent(r)).catch(() => { /* 识别失败不阻塞对话 */ });
     append({ role: 'user', content: sg }, { body: buildBody(sg, cur) });
   };
 
   // 交互层：Vercel AI SDK v5 useChat；编排层在服务端 /api/chat（上下文注入 → 伙伴 → 技能 → 模型调度）
+  const currentIdRef = useRef<string | null>(null);
+  currentIdRef.current = current?.id || null;
   const { messages, input, handleInputChange, handleSubmit, append, setMessages, stop, isLoading, error: chatError } = useChat({
     api: '/api/chat',
     streamProtocol: 'text',
+    onFinish: (msg) => {
+      // P0 消息自动保存：流式完成（含降级 / 失败时已产出内容）后落盘 AI 回复
+      const did = currentIdRef.current;
+      if (did && msg?.content) api.saveDialogMessage(did, { role: 'assistant', content: msg.content }).catch(() => { /* 保存失败不阻塞 */ });
+    },
   });
   const streaming = isLoading;
   const [plusMenu, setPlusMenu] = useState(false);
@@ -139,6 +147,12 @@ export default function DialogsPage() {
   const [attach, setAttach] = useState<{ name: string; text: string } | null>(null);
   const [feed, setFeed] = useState<Array<Record<string, any>>>([]);
   const [selFeed, setSelFeed] = useState<Record<string, any> | null>(null);
+  // P0：对话内管理定时任务（创建 / 暂停恢复 / 立即执行 / 删除）
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedList, setSchedList] = useState<Array<Record<string, any>>>([]);
+  const [schedForm, setSchedForm] = useState({ title: '', freq: '每日', action: '执行任务', phase: '章节' });
+  const [schedBusy, setSchedBusy] = useState(false);
+  const [schedMsg, setSchedMsg] = useState<string | null>(null);
   const menuItem: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: 'none', background: 'transparent', color: '#374151', cursor: 'pointer', fontSize: 12.5, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 };
   const onFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -314,6 +328,20 @@ export default function DialogsPage() {
     }
   };
 
+  // P0 消息历史回显：打开对话时从后端加载该对话已保存的消息（刷新 / 重开不丢）
+  const loadHistory = async (d: Dialog) => {
+    if (!d?.id) return;
+    try {
+      const r = await api.getDialogMessages(d.id);
+      const hist = (r?.messages || []).map((m: any, idx: number) => ({
+        id: `${d.id}-h${idx}`,
+        role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
+        content: m.content || '',
+      }));
+      setMessages(hist);
+    } catch { /* 历史读取失败不阻塞，保持空会话 */ }
+  };
+
   const removeLocal = (id: string) => {
     persist(known.filter((k) => k.id !== id));
     if (current?.id === id) { setCurrent(null); setMessages([]); }
@@ -328,6 +356,7 @@ export default function DialogsPage() {
       setMessages([]);
       setSelPartner(hit.partner || 'auto');
       refreshStatus(hit);
+      loadHistory(hit);
       setPendingDialogId(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,6 +393,8 @@ export default function DialogsPage() {
       } catch (e: any) { setError(e.message || '创建对话失败'); return; }
     }
     if (!cur) return;
+
+    api.saveDialogMessage(cur.id, { role: 'user', content: msg }).catch(() => { /* 保存失败不阻塞 */ });
 
     if (cur.project_id) {
       api.recognizeIntent({ user_input: msg, project_id: cur.project_id }).then((r: any) => {
@@ -472,9 +503,13 @@ export default function DialogsPage() {
       setError(null);
       if (r?.success) {
         const modeTag = r.policy === 'auto' ? '（已自动执行）' : r.policy === 'confirm' ? '（已确认执行）' : '';
-        setMessages((m) => [...m, { role: 'assistant', content: `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}` }] as any);
+        const asContent = `✅ 意图「${intent.intent}」${modeTag}\n${r.result_text || '执行完成'}`;
+        setMessages((m) => [...m, { role: 'assistant', content: asContent }] as any);
+        if (current?.id) api.saveDialogMessage(current.id, { role: 'assistant', content: asContent }).catch(() => {});
       } else {
-        setMessages((m) => [...m, { role: 'assistant', content: `⚠️ 意图「${intent.intent}」未完成：${r.result_text || '请查看上方详情或重试'}` }] as any);
+        const asContent = `⚠️ 意图「${intent.intent}」未完成：${r.result_text || '请查看上方详情或重试'}`;
+        setMessages((m) => [...m, { role: 'assistant', content: asContent }] as any);
+        if (current?.id) api.saveDialogMessage(current.id, { role: 'assistant', content: asContent }).catch(() => {});
       }
     } catch (e: any) {
       setError('意图执行失败：' + (e.message || e));
@@ -525,6 +560,57 @@ export default function DialogsPage() {
     } catch { /* 拉取失败不阻塞对话 */ }
   };
   useEffect(() => { loadFeed(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId]);
+
+  // P0：对话内定时任务管理（创建 / 暂停恢复 / 立即执行 / 删除；也可直接在对话里自然语言创建）
+  const loadSchedules = async () => {
+    try {
+      setSchedList(await api.listSchedules(projectId));
+      setSchedMsg(null);
+    } catch { setSchedMsg('定时任务列表读取失败'); }
+  };
+  const toggleSched = async (s: Record<string, any>) => {
+    setSchedBusy(true);
+    try {
+      await api.updateSchedule(s.id, { enabled: !s.enabled });
+      await loadSchedules();
+    } catch (e: any) { setSchedMsg(e.message || '操作失败'); }
+    finally { setSchedBusy(false); }
+  };
+  const runSched = async (s: Record<string, any>) => {
+    setSchedBusy(true);
+    try {
+      await api.runScheduleNow(s.id);
+      setSchedMsg(`已触发「${s.title}」，执行结果稍后出现在「定时任务产出」`);
+      await loadSchedules();
+    } catch (e: any) { setSchedMsg(e.message || '触发失败'); }
+    finally { setSchedBusy(false); }
+  };
+  const delSched = async (s: Record<string, any>) => {
+    if (!confirm(`删除定时任务「${s.title}」？`)) return;
+    setSchedBusy(true);
+    try {
+      await api.deleteSchedule(s.id);
+      await loadSchedules();
+    } catch (e: any) { setSchedMsg(e.message || '删除失败'); }
+    finally { setSchedBusy(false); }
+  };
+  const createSched = async () => {
+    if (!schedForm.title.trim()) { setSchedMsg('请填写任务标题'); return; }
+    setSchedBusy(true); setSchedMsg(null);
+    try {
+      await api.createSchedule({
+        project_id: projectId || undefined,
+        title: schedForm.title.trim(),
+        freq: schedForm.freq as any,
+        action: schedForm.action,
+        phase: schedForm.phase,
+      });
+      setSchedForm({ title: '', freq: '每日', action: '执行任务', phase: '章节' });
+      await loadSchedules();
+      setSchedMsg('已创建。也可以直接在对话里说「每天早上 9 点写一章」等自然语言创建 / 管理');
+    } catch (e: any) { setSchedMsg(e.message || '创建失败'); }
+    finally { setSchedBusy(false); }
+  };
 
   // 会话列表分组：独立对话 / 项目内对话
   const standalone = known.filter((d) => !d.project_id || d.project_id === 'standalone');
@@ -583,13 +669,13 @@ export default function DialogsPage() {
             {standalone.length > 0 && (
               <>
                 <p className="px-3 pt-2 pb-1 text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>独立对话</p>
-                {standalone.map((d) => <SessionItem key={d.id} d={d} active={current?.id === d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); setSelFeed(null); refreshStatus(d); }} onRemove={removeLocal} onVersions={openVersions} partnerTone={partnerColor(d.partner || '青鸾')} />)}
+                {standalone.map((d) => <SessionItem key={d.id} d={d} active={current?.id === d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); setSelFeed(null); refreshStatus(d); loadHistory(d); }} onRemove={removeLocal} onVersions={openVersions} partnerTone={partnerColor(d.partner || '青鸾')} />)}
               </>
             )}
             {projectDialogs.length > 0 && (
               <>
                 <p className="px-3 pt-2 pb-1 text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>项目对话</p>
-                {projectDialogs.map((d) => <SessionItem key={d.id} d={d} active={current?.id === d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); setSelFeed(null); refreshStatus(d); }} onRemove={removeLocal} onVersions={openVersions} partnerTone={partnerColor(d.partner || '青鸾')} />)}
+                {projectDialogs.map((d) => <SessionItem key={d.id} d={d} active={current?.id === d.id} onClick={() => { setCurrent(d); setMessages([]); setSelPartner(d.partner || 'auto'); setSelFeed(null); refreshStatus(d); loadHistory(d); }} onRemove={removeLocal} onVersions={openVersions} partnerTone={partnerColor(d.partner || '青鸾')} />)}
               </>
             )}
           </div>
@@ -854,6 +940,12 @@ export default function DialogsPage() {
                   </div>
                 )}
               </div>
+              <button onClick={() => { setSchedOpen(!schedOpen); if (!schedOpen) loadSchedules(); }} disabled={streaming}
+                title="定时任务：对话内创建 / 暂停恢复 / 立即执行 / 删除（也可直接在对话里自然语言创建）"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: '#b45309' }}>
+                <Clock size={12} /> 定时任务
+              </button>
               <select value={selModel} onChange={(e) => setSelModel(e.target.value)} disabled={streaming}
                 title="模型切换：自动调度或指定模型"
                 className="px-2 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
@@ -990,6 +1082,83 @@ export default function DialogsPage() {
               <div className="mt-3 rounded-xl p-3 max-h-72 overflow-auto" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
                 <p className="m-0 mb-1.5 text-xs font-semibold" style={{ color: 'var(--muted-foreground)' }}>版本内容预览（前 2000 字）</p>
                 <pre className="text-xs leading-relaxed m-0 whitespace-pre-wrap" style={{ fontFamily: 'inherit', color: 'var(--foreground)' }}>{viewContent.slice(0, 2000)}</pre>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* P0：对话内定时任务管理弹窗（创建 / 暂停恢复 / 立即执行 / 删除；也可对话自然语言管理） */}
+      {schedOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,.4)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setSchedOpen(false); }}>
+          <div className="rounded-2xl p-5 w-[520px] max-w-full max-h-[80vh] overflow-auto shadow-2xl"
+            style={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)' }}>
+            <div className="flex items-center justify-between mb-3">
+              <p className="m-0 text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--foreground)' }}>
+                <Clock size={14} style={{ color: '#b45309' }} /> 定时任务
+              </p>
+              <button onClick={() => setSchedOpen(false)} className="border-none bg-transparent cursor-pointer text-xs"
+                style={{ color: 'var(--muted-foreground)' }}>关闭 ✕</button>
+            </div>
+            <p className="m-0 mb-3 text-[11.5px]" style={{ color: 'var(--muted-foreground)' }}>
+              也可以直接在对话里自然语言创建 / 管理：如「每天早上 9 点检查违禁词」「停掉 xx 定时任务」
+            </p>
+            {/* 创建表单 */}
+            <div className="rounded-xl p-3 mb-3 grid gap-2" style={{ border: '1px dashed var(--border)', backgroundColor: 'var(--background)' }}>
+              <p className="m-0 text-xs font-semibold" style={{ color: 'var(--foreground)' }}>新建定时任务</p>
+              <input value={schedForm.title} onChange={(e) => setSchedForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="任务名称（如：每日检查违禁词）" className="px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }} />
+              <div className="flex gap-2 flex-wrap">
+                <select value={schedForm.freq} onChange={(e) => setSchedForm((f) => ({ ...f, freq: e.target.value }))}
+                  className="px-2 py-1.5 rounded-lg text-xs outline-none" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                  <option value="每日">每日</option><option value="每周">每周</option><option value="仅执行一次">仅执行一次</option><option value="自定义周期">自定义周期</option>
+                </select>
+                <select value={schedForm.action} onChange={(e) => setSchedForm((f) => ({ ...f, action: e.target.value }))}
+                  className="px-2 py-1.5 rounded-lg text-xs outline-none" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                  <option value="执行任务">执行任务</option><option value="发布检查">发布检查</option><option value="生成灵感">生成灵感</option>
+                </select>
+                <select value={schedForm.phase} onChange={(e) => setSchedForm((f) => ({ ...f, phase: e.target.value }))}
+                  className="px-2 py-1.5 rounded-lg text-xs outline-none" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                  <option value="章节">章节</option><option value="大纲">大纲</option><option value="设定">设定</option><option value="人物">人物</option><option value="审校">审校</option>
+                </select>
+                <button onClick={createSched} disabled={schedBusy}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border-none cursor-pointer text-white disabled:opacity-60"
+                  style={{ backgroundColor: '#b45309' }}>{schedBusy ? '处理中…' : '创建'}</button>
+              </div>
+            </div>
+            {schedMsg && <p className="m-0 mb-2 text-[11.5px]" style={{ color: '#0f766e' }}>{schedMsg}</p>}
+            {/* 列表 */}
+            {schedList.length === 0 ? (
+              <p className="m-0 text-xs" style={{ color: 'var(--muted-foreground)' }}>暂无定时任务</p>
+            ) : (
+              <div className="grid gap-1.5">
+                {schedList.map((s: any) => (
+                  <div key={s.id} className="rounded-xl p-2.5 flex items-center gap-2"
+                    style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)' }}>
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 text-xs font-medium truncate" style={{ color: 'var(--foreground)' }}>{s.title}</p>
+                      <p className="m-0 text-[10.5px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                        {s.freq} · {s.action} · {s.phase} · {s.enabled ? '运行中' : '已暂停'}
+                        {s.next_run ? ` · 下次 ${new Date(s.next_run).toLocaleString('zh-CN')}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button onClick={() => toggleSched(s)} disabled={schedBusy}
+                        className="px-2 py-1 rounded-md text-[11px] cursor-pointer"
+                        style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: s.enabled ? '#b45309' : '#059669' }}>
+                        {s.enabled ? '暂停' : '恢复'}
+                      </button>
+                      <button onClick={() => runSched(s)} disabled={schedBusy} title="立即执行"
+                        className="px-2 py-1 rounded-md text-[11px] cursor-pointer"
+                        style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)', color: 'var(--foreground)' }}>执行</button>
+                      <button onClick={() => delSched(s)} disabled={schedBusy}
+                        className="px-2 py-1 rounded-md text-[11px] cursor-pointer"
+                        style={{ border: '1px solid #fca5a5', backgroundColor: 'var(--card)', color: '#dc2626' }}>删除</button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

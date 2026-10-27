@@ -94,6 +94,37 @@ async def dialog_status(dialog_id: str, user: dict = Depends(require_auth)):
     return data
 
 
+class DialogMessageItem(BaseModel):
+    """单条对话消息（自动保存 / 可回看）。"""
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., max_length=40000)
+    ts: Optional[str] = None
+
+
+NS_MSGS = "dialog_messages"
+
+
+@router.post("/dialogs/{dialog_id}/messages")
+async def save_dialog_message(dialog_id: str, msg: DialogMessageItem,
+                              user: dict = Depends(require_auth)):
+    """保存一条对话消息（按 dialog 归档，platform_kv namespace=dialog_messages）。
+    对话页发送后自动保存用户消息与 AI 回复，刷新 / 重开后经 GET 接口回显。"""
+    msgs = platform_store.get(NS_MSGS, dialog_id, []) or []
+    item = {"role": msg.role, "content": msg.content, "ts": msg.ts or datetime.now().isoformat()}
+    msgs.append(item)
+    if len(msgs) > 1000:
+        msgs = msgs[-1000:]
+    platform_store.put(NS_MSGS, dialog_id, msgs)
+    return {"success": True, "count": len(msgs)}
+
+
+@router.get("/dialogs/{dialog_id}/messages")
+async def get_dialog_messages(dialog_id: str, user: dict = Depends(require_auth)):
+    """读取对话消息历史（刷新 / 重开后回显）。"""
+    msgs = platform_store.get(NS_MSGS, dialog_id, []) or []
+    return {"success": True, "messages": msgs, "total": len(msgs)}
+
+
 @router.post("/dialogs")
 async def open_dialog(project_id: Optional[str] = Body(None),
                       chapter_ref: Optional[str] = Body(None),

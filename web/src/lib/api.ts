@@ -1723,6 +1723,19 @@ class ApiClient {
     return this.request(`/dialogs/${dialogId}/status`);
   }
 
+  // ============== 对话消息持久化（P0：自动保存 / 可回看） ==============
+
+  async saveDialogMessage(dialogId: string, data: { role: 'user' | 'assistant'; content: string; ts?: string }): Promise<any> {
+    return this.request(`/dialogs/${dialogId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getDialogMessages(dialogId: string): Promise<any> {
+    return this.request(`/dialogs/${dialogId}/messages`);
+  }
+
   // ============== 定时任务（PRD 21.4 / v1.11） ==============
 
   async listSchedules(projectId?: string): Promise<any[]> {

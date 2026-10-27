@@ -1107,6 +1107,11 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
 - 如果用户想知道字数/进度/连载节奏（"写了多少字"、"进度如何"等），action为"chapter_stats"（插件/MCP：章节统计）
 - 如果用户想发布章节/上架到平台（"发布这章"、"上架"等），action为"publish"（插件/MCP：平台发布助手）
 - 如果用户想要创作灵感（"给点灵感"、"想个点子"等），action为"generate_idea"（技能：灵感策划）
+- 如果用户想创建/设置定时任务（"每天9点检查违禁词"、"每天早上写一章"、"定时发布"、"提醒我"等），action为"schedule_create"（技能：定时任务；params记录schedule_title/schedule_freq/schedule_cron/schedule_action/schedule_phase）
+- 如果用户想查看定时任务（"有哪些定时任务"、"我的定时任务"、"定时任务列表"），action为"schedule_list"
+- 如果用户想暂停或恢复定时任务（"停掉定时任务"、"暂停"、"恢复"、"启用"），action为"schedule_toggle"（params.schedule_title 或 schedule_id 用于定位）
+- 如果用户想修改定时任务（"把X改成8点"、"改成每周"），action为"schedule_update"
+- 如果用户想删除定时任务（"删掉定时任务"、"移除"），action为"schedule_delete"
 - 如果用户说"下一步"、"继续"、"进入下一阶段"等，表示纯流程转换，action为"navigate"
 - 如果是普通对话、提问、闲聊，action为"chat"
 
@@ -1120,7 +1125,14 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
     "check_type": "检查类型",
     "query": "查询内容",
     "new_title": "新标题",
-    "review_all": true/false
+    "review_all": true/false,
+    "schedule_title": "定时任务名称",
+    "schedule_freq": "每日/每周/仅执行一次/自定义周期",
+    "schedule_time": "执行时间（如9点）",
+    "schedule_cron": "cron表达式（自定义周期时，分 时 日 月 周）",
+    "schedule_action": "到期动作（执行任务/发布检查/生成灵感）",
+    "schedule_phase": "产出阶段（章节/大纲/设定/人物/审校）",
+    "schedule_id": "定时任务ID（修改/暂停/删除时定位）"
   }},
   "reply": "给用户的简短回复（确认理解并告知将执行的操作）",
   "confidence": 0.95
@@ -1236,6 +1248,11 @@ _SKILL_BY_ACTION = {
     "rename_title": "章节管理技能（标题重命名）",
     "regenerate_titles": "章节管理技能（标题批量重生成）",
     "check": "叙事引擎技能 · 一致性检查",
+    "schedule_create": "定时任务技能（创建）",
+    "schedule_list": "定时任务技能（查询）",
+    "schedule_toggle": "定时任务技能（暂停 / 恢复）",
+    "schedule_update": "定时任务技能（修改）",
+    "schedule_delete": "定时任务技能（删除）",
 }
 
 
@@ -1626,6 +1643,84 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 "result_text": f"已创建任务「{task['title']}」（{tid}），指派伙伴墨渊" + (f"；{outputs[0]}" if outputs else ""),
                 "task_id": tid,
             }
+
+        # 定时任务管理（对话自然语言，P0：创建 / 查询 / 暂停恢复 / 修改 / 删除）
+        if action.startswith("schedule_"):
+            from src.api.routers import schedules as _sched
+            from src.core import platform_store as _ps
+            _SCHED_NS = "schedules"
+            g = _confirm_guard(action, params, u_policy, confirmed, "定时任务技能", "internal_write",
+                               "定时任务创建 / 管理（平台内部，可暂停删除）", "平台定时任务（可随时暂停 / 删除）")
+            if g:
+                return g
+            if action == "schedule_create":
+                title = str(params.get("schedule_title") or params.get("title") or params.get("instruction") or "定时任务").strip() or "定时任务"
+                freq_map = {"每日": "每日", "每天": "每日", "每周": "每周", "仅执行一次": "仅执行一次",
+                            "一次性": "仅执行一次", "自定义周期": "自定义周期", "自定义": "自定义周期"}
+                freq = freq_map.get(str(params.get("schedule_freq") or "每日").strip(), "每日")
+                cron = params.get("schedule_cron")
+                action_label = str(params.get("schedule_action") or "执行任务").strip() or "执行任务"
+                phase = str(params.get("schedule_phase") or "章节").strip() or "章节"
+                try:
+                    sc = _sched.ScheduleCreate(project_id=pid, title=title, freq=freq, cron=cron,
+                                               partner="自动调度", action=action_label, phase=phase, enabled=True)
+                    item = await _sched.create_schedule(sc, user)
+                except Exception as e:  # noqa: BLE001
+                    return {"success": False, "action": action, "result_text": f"创建定时任务失败：{str(e)}", "skill_used": skill_used}
+                return {
+                    "success": True, "action": action, "skill_used": skill_used,
+                    "result_text": f"已创建定时任务「{item.title}」：{item.freq.value} · {item.action} · {item.phase}，下次执行 {str(item.next_run)[:16].replace('T', ' ')}（UTC）",
+                    "schedule": item.model_dump(mode="json"),
+                }
+            if action == "schedule_list":
+                items = list(_ps.list_all(_SCHED_NS).values())
+                if pid:
+                    items = [s for s in items if s.get("project_id") == pid or not s.get("project_id") or s.get("scope") == "platform"]
+                items.sort(key=lambda s: s.get("created_at", ""), reverse=True)
+                if not items:
+                    return {"success": True, "action": action, "skill_used": skill_used,
+                            "result_text": "当前没有任何定时任务。你可以说「每天 9 点检查违禁词」来创建一个。"}
+                lines = [
+                    f"- {s.get('title')}（{s.get('freq')} · {s.get('action')} · {'运行中' if s.get('enabled') else '已暂停'} · 下次 {str(s.get('next_run'))[:16].replace('T', ' ')}）"
+                    for s in items
+                ]
+                return {"success": True, "action": action, "skill_used": skill_used,
+                        "result_text": f"当前共 {len(items)} 个定时任务：",
+                        "detail": "\n".join(lines)}
+            if action in ("schedule_toggle", "schedule_update", "schedule_delete"):
+                sid = str(params.get("schedule_id") or "").strip()
+                target = _ps.get(_SCHED_NS, sid) if sid else None
+                if not target:
+                    ttitle = str(params.get("schedule_title") or params.get("title") or params.get("instruction") or "").strip()
+                    cands = [s for s in _ps.list_all(_SCHED_NS).values() if ttitle and ttitle in str(s.get("title", ""))]
+                    if len(cands) == 1:
+                        target = cands[0]
+                        sid = target["id"]
+                    elif len(cands) > 1:
+                        return {"success": True, "action": action, "skill_used": skill_used,
+                                "result_text": f"找到 {len(cands)} 个名称含「{ttitle}」的定时任务，请更具体指定：",
+                                "detail": "\n".join(f"- {s.get('title')}（{s.get('id')}）" for s in cands)}
+                    else:
+                        return {"success": False, "action": action, "skill_used": skill_used,
+                                "result_text": f"未找到定时任务「{ttitle or '（未指定）'}」，可用「查看我的定时任务」确认名称或 ID"}
+                if action == "schedule_toggle":
+                    new_enabled = not bool(target.get("enabled", True))
+                    await _sched.update_schedule(sid, enabled=new_enabled, user=user)
+                    return {"success": True, "action": action, "skill_used": skill_used,
+                            "result_text": f"已{'恢复' if new_enabled else '暂停'}定时任务「{target.get('title')}」"}
+                if action == "schedule_update":
+                    ntitle = str(params.get("schedule_title") or "").strip() or None
+                    freq_map = {"每日": "每日", "每天": "每日", "每周": "每周", "仅执行一次": "仅执行一次",
+                                "一次性": "仅执行一次", "自定义周期": "自定义周期", "自定义": "自定义周期"}
+                    nfreq_raw = str(params.get("schedule_freq") or "").strip()
+                    nfreq = _sched.ScheduleFreq(freq_map.get(nfreq_raw, "每日")) if nfreq_raw else None
+                    await _sched.update_schedule(sid, title=ntitle, freq=nfreq, user=user)
+                    return {"success": True, "action": action, "skill_used": skill_used,
+                            "result_text": f"已更新定时任务「{target.get('title')}」" + (f" → 频率 {nfreq.value}" if nfreq else "")}
+                if action == "schedule_delete":
+                    await _sched.delete_schedule(sid, user)
+                    return {"success": True, "action": action, "skill_used": skill_used,
+                            "result_text": f"已删除定时任务「{target.get('title')}」"}
 
         # chat / check / 其他：先查能力注册表（插件 / MCP，按用户三档 v1.62）
         from src.core.capability_registry import policy_for_user

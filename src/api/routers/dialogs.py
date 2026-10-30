@@ -141,6 +141,43 @@ async def open_dialog(project_id: Optional[str] = Body(None),
     return d
 
 
+@router.delete("/dialogs/{dialog_id}")
+async def delete_dialog(dialog_id: str, user: dict = Depends(require_auth)):
+    """删除会话及其全部消息（F6 修复：此前后端无删除接口，前端仅删本地 localStorage，
+    导致换设备 / 重新登录后旧会话仍从后端拉回，测试数据也无法彻底清理）。"""
+    data = platform_store.get(NS, dialog_id)
+    if not data:
+        raise HTTPException(404, "会话不存在")
+    platform_store.delete(NS, dialog_id)
+    if platform_store.get(NS_MSGS, dialog_id) is not None:
+        platform_store.delete(NS_MSGS, dialog_id)
+    return {"ok": True, "dialog_id": dialog_id, "message": "会话及其消息已删除"}
+
+
+class DialogUpdate(BaseModel):
+    """F7：会话元信息更新（智能体切换持久化等）。"""
+    partner: Optional[str] = None
+    title: Optional[str] = None
+    model: Optional[str] = None
+
+
+@router.patch("/dialogs/{dialog_id}")
+async def update_dialog(dialog_id: str, payload: DialogUpdate, user: dict = Depends(require_auth)):
+    """更新会话元信息（F7：切换智能体后持久化 partner，重开 / 换设备保持）。"""
+    data = platform_store.get(NS, dialog_id)
+    if not data:
+        raise HTTPException(404, "会话不存在")
+    if payload.partner is not None:
+        data["partner"] = payload.partner
+    if payload.title is not None:
+        data["title"] = payload.title
+    if payload.model is not None:
+        data["model"] = payload.model
+    data["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS, dialog_id, data)
+    return data
+
+
 @router.get("/dialogs")
 async def list_dialogs(project_id: Optional[str] = Query(None),
                        user: dict = Depends(require_auth)):

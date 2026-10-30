@@ -114,7 +114,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
             from fastapi.responses import JSONResponse
             return JSONResponse(status_code=401, content={"detail": "未提供认证信息"})
         
-        token = authorization.replace("Bearer ", "") if authorization.startswith("Bearer ") else authorization
+        # 仅接受标准 Bearer 令牌格式；裸 token / 其他前缀一律视为无效
+        if not authorization.startswith("Bearer "):
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=401, content={"detail": "无效的认证信息"})
+        token = authorization[len("Bearer "):].strip()
+        if not token:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=401, content={"detail": "无效的认证信息"})
         user = get_user_by_token(token)
         
         if not user:

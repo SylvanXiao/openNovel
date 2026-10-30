@@ -128,16 +128,41 @@ export default function DialogsPage() {
   // 交互层：Vercel AI SDK v5 useChat；编排层在服务端 /api/chat（上下文注入 → 伙伴 → 技能 → 模型调度）
   const currentIdRef = useRef<string | null>(null);
   currentIdRef.current = current?.id || null;
+  // F3 修复：已落库的 assistant 消息指纹（did + 内容前缀 + 长度），防止 onFinish 与兜底 effect 双写
+  const savedAssistantRef = useRef<Set<string>>(new Set());
+  const trySaveAssistant = (did: string, content: string) => {
+    if (!did || !content) return;
+    const key = `${did}:${content.length}:${content.slice(0, 24)}`;
+    if (savedAssistantRef.current.has(key)) return;
+    savedAssistantRef.current.add(key);
+    api.saveDialogMessage(did, { role: 'assistant', content }).catch(() => { savedAssistantRef.current.delete(key); /* 保存失败不阻塞，允许下次兜底重试 */ });
+  };
   const { messages, input, handleInputChange, handleSubmit, append, setMessages, stop, isLoading, error: chatError } = useChat({
     api: '/api/chat',
     streamProtocol: 'text',
     onFinish: (msg) => {
       // P0 消息自动保存：流式完成（含降级 / 失败时已产出内容）后落盘 AI 回复
       const did = currentIdRef.current;
-      if (did && msg?.content) api.saveDialogMessage(did, { role: 'assistant', content: msg.content }).catch(() => { /* 保存失败不阻塞 */ });
+      if (!did) return;
+      // v5 onFinish 的 msg.content 在长流式 / 异常结束时可能为空或残缺：优先用渲染 parts 聚合
+      let content = (msg as any)?.content || '';
+      if (!content && Array.isArray((msg as any)?.parts)) {
+        content = (msg as any).parts.filter((p: any) => p?.type === 'text').map((p: any) => p?.text || '').join('');
+      }
+      trySaveAssistant(did, content);
     },
   });
   const streaming = isLoading;
+  // F3 兜底：流结束后（onFinish 可能未触发 / content 为空 / 保存失败）仍以页面实际渲染的
+  // 最后一条 assistant 消息补存，确保长耗时真实回复也可靠落库
+  useEffect(() => {
+    if (streaming) return;
+    const lastMsg = messages[messages.length - 1];
+    if (!lastMsg || lastMsg.role !== 'assistant') return;
+    const did = currentIdRef.current;
+    if (!did) return;
+    trySaveAssistant(did, (lastMsg as any).content || '');
+  }, [messages, streaming]);
   const [plusMenu, setPlusMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [ctxScope, setCtxScope] = useState<'project' | 'all'>('project');
@@ -345,6 +370,8 @@ export default function DialogsPage() {
   const removeLocal = (id: string) => {
     persist(known.filter((k) => k.id !== id));
     if (current?.id === id) { setCurrent(null); setMessages([]); }
+    // F6 修复：同步删除后端会话及其消息（此前后端无删除接口，换设备/重登后旧会话仍会拉回）
+    api.request(`/dialogs/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => { /* 后端删除失败不阻塞本地移除 */ });
   };
 
   // 跨页创建（平台侧栏「开始新对话」）：URL 携带 ?dialog=，加载完成后自动选中该对话并进入聊天
@@ -898,7 +925,21 @@ export default function DialogsPage() {
             {/* 对话框工具条：智能体（默认主智能体自动分配）/ 能力 / 模型 */}
             <div className="flex items-center gap-2 flex-wrap mb-2">
               <div className="relative flex items-center gap-1.5">
-                <select value={selPartner} onChange={(e) => setSelPartner(e.target.value)} disabled={streaming}
+                <select value={selPartner} onChange={(e) => {
+                  const v = e.target.value;
+                  setSelPartner(v);
+                  // F7 修复：切换智能体即持久化——更新当前会话 partner（本地 known + 后端），重开 / 换设备保持
+                  const cid = current?.id;
+                  if (cid) {
+                    setCurrent((prev) => (prev ? { ...prev, partner: v } : prev));
+                    setKnown((prev) => {
+                      const next = prev.map((k) => (k.id === cid ? { ...k, partner: v } : k));
+                      localStorage.setItem(LS_KEY, JSON.stringify(next));
+                      return next;
+                    });
+                    api.request(`/dialogs/${encodeURIComponent(cid)}`, { method: 'PATCH', body: JSON.stringify({ partner: v }) }).catch(() => { /* 后端持久化失败不阻塞本地切换 */ });
+                  }
+                }} disabled={streaming}
                   title="智能体：⚙ 自动分配 = 由主智能体·青鸾按消息意图自动调配；也可手动指定伙伴"
                   className="px-2 py-1.5 rounded-lg text-xs outline-none cursor-pointer"
                   style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>

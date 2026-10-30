@@ -47,6 +47,17 @@ class ScheduleCreate(BaseModel):
     enabled: bool = True
 
 
+class ScheduleUpdate(BaseModel):
+    """F5 修复：update 契约统一为 JSON body（前端 PATCH 已用 body 传参）。
+    原实现用 query 标量接收导致 body 被忽略、返回 200 但不生效。"""
+    enabled: Optional[bool] = None
+    title: Optional[str] = None
+    freq: Optional[ScheduleFreq] = None
+    cron: Optional[str] = None
+    partner: Optional[str] = None
+    action: Optional[str] = None
+
+
 class ScheduleOut(BaseModel):
     id: str
     project_id: Optional[str]
@@ -129,24 +140,23 @@ async def create_schedule(payload: ScheduleCreate, user: dict = Depends(require_
 
 
 @router.patch("/schedules/{schedule_id}", response_model=ScheduleOut)
-async def update_schedule(schedule_id: str, enabled: Optional[bool] = None,
-                          title: Optional[str] = None, freq: Optional[ScheduleFreq] = None,
-                          partner: Optional[str] = None, action: Optional[str] = None,
-                          user: dict = Depends(require_auth)):
+async def update_schedule(schedule_id: str, payload: ScheduleUpdate, user: dict = Depends(require_auth)):
     data = platform_store.get(NS, schedule_id)
     if not data:
         raise HTTPException(404, "定时任务不存在")
-    if enabled is not None:
-        data["enabled"] = enabled
-    if title:
-        data["title"] = title
-    if freq:
-        data["freq"] = freq.value
-        data["next_run"] = _next_run(freq, data.get("cron"))
-    if partner:
-        data["partner"] = partner
-    if action:
-        data["action"] = action
+    if payload.enabled is not None:
+        data["enabled"] = payload.enabled
+    if payload.title:
+        data["title"] = payload.title
+    if payload.freq:
+        data["freq"] = payload.freq.value
+        data["next_run"] = _next_run(payload.freq, payload.cron or data.get("cron"))
+    if payload.cron:
+        data["cron"] = payload.cron
+    if payload.partner:
+        data["partner"] = payload.partner
+    if payload.action:
+        data["action"] = payload.action
     data["updated_at"] = datetime.utcnow().isoformat()
     platform_store.put(NS, schedule_id, data)
     return data

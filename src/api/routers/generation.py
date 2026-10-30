@@ -1151,55 +1151,77 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
         router = ModelRouter(config_path=config_path)
 
         # v1.40 识别稳定性兜底：模型偶发解析失败（回退 chat）时重试一次
+        # F4 修复：两次尝试（每次最长 300s）叠加会导致意图识别分钟级阻塞；
+        # 外层包 45s 总超时，超时立即降级为 chat 意图，不让用户长时间等待。
         last_err: Optional[str] = None
-        for attempt in (0, 1):
-            _prompt = prompt if attempt == 0 else prompt + "\n（上次未能准确识别，请严格按上述 action 列表输出 JSON，不要返回 chat 以外的兜底）"
-            result = await router.call(
-                prompt=_prompt,
-                task_type="intent_parse",
-                max_tokens=4096,
-                preferred_model=_preferred_model()
-            )
-            if result.success:
-                # json 已在文件顶部导入
-                json_match = re.search(r'\{[\s\S]*\}', result.content)
-                if json_match:
-                    try:
-                        intent_data = json.loads(json_match.group())
-                        action = intent_data.get("action", "chat")
-                        # 只有明确非 chat（或高置信度）才接受，避免偶发失败直接吞掉
-                        if action != "chat" or float(intent_data.get("confidence", 0.3) or 0.3) >= 0.6:
-                            params = intent_data.get("params", {})
-                            reply = intent_data.get("reply", "好的，我来处理您的请求。")
-                            confidence = intent_data.get("confidence", 0.5)
 
-                            # 智能参数补充
-                            if action in ["write", "modify", "review", "revise"]:
-                                if "volume" not in params:
-                                    params["volume"] = 1
-                                if "chapter" not in params:
-                                    if action == "review":
-                                        params["review_all"] = True
-                                    else:
-                                        params["chapter"] = 1
+        async def _recognize_attempts():
+            inner_err: Optional[str] = None
+            for attempt in (0, 1):
+                _prompt = prompt if attempt == 0 else prompt + "\n（上次未能准确识别，请严格按上述 action 列表输出 JSON，不要返回 chat 以外的兜底）"
+                result = await router.call(
+                    prompt=_prompt,
+                    task_type="intent_parse",
+                    max_tokens=4096,
+                    preferred_model=_preferred_model()
+                )
+                if result.success:
+                    # json 已在文件顶部导入
+                    json_match = re.search(r'\{[\s\S]*\}', result.content)
+                    if json_match:
+                        try:
+                            intent_data = json.loads(json_match.group())
+                            action = intent_data.get("action", "chat")
+                            # 只有明确非 chat（或高置信度）才接受，避免偶发失败直接吞掉
+                            if action != "chat" or float(intent_data.get("confidence", 0.3) or 0.3) >= 0.6:
+                                params = intent_data.get("params", {})
+                                reply = intent_data.get("reply", "好的，我来处理您的请求。")
+                                confidence = intent_data.get("confidence", 0.5)
 
-                            # v1.40 确认边界：外部副作用 / 高风险动作需前端确认，只读自动执行
-                            from src.core.capability_registry import policy_for
-                            _need = policy_for(action).get("policy") in ("confirm", "block")
+                                # 智能参数补充
+                                if action in ["write", "modify", "review", "revise"]:
+                                    if "volume" not in params:
+                                        params["volume"] = 1
+                                    if "chapter" not in params:
+                                        if action == "review":
+                                            params["review_all"] = True
+                                        else:
+                                            params["chapter"] = 1
 
-                            return {
-                                "success": True,
-                                "intent": action,
-                                "action": action,
-                                "params": params,
-                                "reply": reply,
-                                "confidence": confidence,
-                                "need_frontend_action": _need,
-                            }
-                    except json.JSONDecodeError:
-                        pass
-            else:
-                last_err = result.error if hasattr(result, "error") else None
+                                # v1.40 确认边界：外部副作用 / 高风险动作需前端确认，只读自动执行
+                                from src.core.capability_registry import policy_for
+                                _need = policy_for(action).get("policy") in ("confirm", "block")
+
+                                return {
+                                    "success": True,
+                                    "intent": action,
+                                    "action": action,
+                                    "params": params,
+                                    "reply": reply,
+                                    "confidence": confidence,
+                                    "need_frontend_action": _need,
+                                }
+                        except json.JSONDecodeError:
+                            pass
+                else:
+                    inner_err = result.error if hasattr(result, "error") else None
+            return None, inner_err
+
+        try:
+            hit, last_err = await asyncio.wait_for(_recognize_attempts(), timeout=45)
+            if hit:
+                return hit
+        except asyncio.TimeoutError:
+            # F4：总超时降级——不阻塞对话，按普通对话处理并透出原因
+            return {
+                "success": True,
+                "intent": "chat",
+                "action": "chat",
+                "params": {},
+                "reply": "意图识别响应超时，已按普通对话处理，请稍后再试。",
+                "confidence": 0.3,
+                "model_error": "intent_recognize_timeout(>45s)",
+            }
         
         # 解析失败（重试后仍 chat / 低置信度 / 模型不可用），返回chat意图并透出原因
         if last_err:
@@ -1705,7 +1727,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                                 "result_text": f"未找到定时任务「{ttitle or '（未指定）'}」，可用「查看我的定时任务」确认名称或 ID"}
                 if action == "schedule_toggle":
                     new_enabled = not bool(target.get("enabled", True))
-                    await _sched.update_schedule(sid, enabled=new_enabled, user=user)
+                    await _sched.update_schedule(sid, _sched.ScheduleUpdate(enabled=new_enabled), user)
                     return {"success": True, "action": action, "skill_used": skill_used,
                             "result_text": f"已{'恢复' if new_enabled else '暂停'}定时任务「{target.get('title')}」"}
                 if action == "schedule_update":
@@ -1714,7 +1736,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                                 "一次性": "仅执行一次", "自定义周期": "自定义周期", "自定义": "自定义周期"}
                     nfreq_raw = str(params.get("schedule_freq") or "").strip()
                     nfreq = _sched.ScheduleFreq(freq_map.get(nfreq_raw, "每日")) if nfreq_raw else None
-                    await _sched.update_schedule(sid, title=ntitle, freq=nfreq, user=user)
+                    await _sched.update_schedule(sid, _sched.ScheduleUpdate(title=ntitle, freq=nfreq), user)
                     return {"success": True, "action": action, "skill_used": skill_used,
                             "result_text": f"已更新定时任务「{target.get('title')}」" + (f" → 频率 {nfreq.value}" if nfreq else "")}
                 if action == "schedule_delete":
@@ -1808,7 +1830,11 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 "result_text": f"已自动调用能力「{name}」（{kind} · {side}）：{cap['desc']}",
                 "preview": f"操作：{cap['desc']}｜目标：{cap['target']}｜影响：{side}",
             }
-        # 未注册的纯回执（chat 等）
-        return {"success": True, "action": action, "skill_used": skill_used, "result_text": reply or "已理解，无需额外动作", "level": u_policy}
+        # 已注册能力全部处理完仍未命中：纯回执动作（chat / check 等）正常返回；未知动作显式报错
+        if action in ("chat", "check"):
+            return {"success": True, "action": action, "skill_used": skill_used, "result_text": reply or "已理解，无需额外动作", "level": u_policy}
+        raise HTTPException(status_code=400, detail=f"未知的意图动作「{action}」，请使用已注册能力或先通过意图识别生成动作")
+    except HTTPException:
+        raise
     except Exception as e:
         return {"success": False, "action": action, "result_text": f"执行失败：{str(e)}", "skill_used": skill_used}

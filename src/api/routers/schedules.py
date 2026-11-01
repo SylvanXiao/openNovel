@@ -69,10 +69,22 @@ class ScheduleOut(BaseModel):
     action: str
     phase: str = "章节"               # 执行任务时的产出阶段
     enabled: bool
+    owner_id: Optional[str] = None    # v1.63 多租户：任务归属用户
     last_run: Optional[str] = None
     next_run: Optional[str] = None
     created_at: str
     updated_at: str
+
+
+def _ensure_owner(data: dict, user: dict) -> None:
+    """v1.63 多租户隔离：任务归属校验（对齐 dialogs/publish 先例）。
+    - 有 owner_id 且非当前用户且非 admin → 403
+    - 无 owner_id（迁移前旧数据）→ 非 admin 一律 403"""
+    owner = data.get("owner_id")
+    if owner and user.get("id") != owner and user.get("role") != "admin":
+        raise HTTPException(403, "无权操作他人定时任务")
+    if not owner and user.get("role") != "admin":
+        raise HTTPException(403, "无权操作他人定时任务")
 
 
 def _next_run(freq: ScheduleFreq, cron: Optional[str]) -> str:
@@ -94,8 +106,12 @@ def _next_run(freq: ScheduleFreq, cron: Optional[str]) -> str:
 @router.get("/schedules")
 async def list_schedules(project_id: Optional[str] = None,
                          user: dict = Depends(require_auth)):
-    """定时任务列表：传 project_id 时仅返回该项目相关（项目内上下文感知，不跳平台页）。"""
-    items = list(platform_store.list_all(NS).values())
+    """定时任务列表：传 project_id 时仅返回该项目相关（项目内上下文感知，不跳平台页）。
+    v1.63：仅返回当前用户自己的任务。"""
+    uid = user.get("id")
+    is_admin = user.get("role") == "admin"
+    items = [s for s in platform_store.list_all(NS).values()
+             if is_admin or s.get("owner_id") == uid]
     if project_id:
         items = [s for s in items if s.get("project_id") == project_id or s.get("scope") == "platform"]
     return items
@@ -104,8 +120,14 @@ async def list_schedules(project_id: Optional[str] = None,
 @router.get("/schedules/runs")
 async def list_schedule_runs(schedule_id: Optional[str] = None,
                               user: dict = Depends(require_auth)):
-    """定时任务执行记录（execute_action 落库的 schedule_runs）：传 schedule_id 只看单个；否则全部（倒序）。"""
-    runs = list(platform_store.list_all(NS_RUNS).values())
+    """定时任务执行记录（execute_action 落库的 schedule_runs）：传 schedule_id 只看单个；否则全部（倒序）。
+    v1.63：仅返回当前用户可见任务的执行记录。"""
+    uid = user.get("id")
+    is_admin = user.get("role") == "admin"
+    my_ids = {sid for sid, s in platform_store.list_all(NS).items()
+              if is_admin or s.get("owner_id") == uid}
+    runs = [r for r in platform_store.list_all(NS_RUNS).values()
+            if r.get("schedule_id") in my_ids]
     if schedule_id:
         runs = [r for r in runs if r.get("schedule_id") == schedule_id]
     runs.sort(key=lambda r: r.get("at", ""), reverse=True)
@@ -116,8 +138,14 @@ async def list_schedule_runs(schedule_id: Optional[str] = None,
 async def list_dialog_feed(project_id: Optional[str] = None,
                            user: dict = Depends(require_auth)):
     """v1.42.5：定时任务执行结果推送到对话流——传 project_id 仅返回该项目（含平台级产出）；否则全部（倒序）。
-    每条产出：{id, schedule_id, project_id, title, action, phase, chapter_ref, preview, at}。"""
-    items = list(platform_store.list_all(NS_DIALOG_FEED).values())
+    每条产出：{id, schedule_id, project_id, title, action, phase, chapter_ref, preview, at}。
+    v1.63：仅返回当前用户可见任务的产出。"""
+    uid = user.get("id")
+    is_admin = user.get("role") == "admin"
+    my_ids = {sid for sid, s in platform_store.list_all(NS).items()
+              if is_admin or s.get("owner_id") == uid}
+    items = [it for it in platform_store.list_all(NS_DIALOG_FEED).values()
+             if it.get("schedule_id") in my_ids]
     if project_id:
         items = [it for it in items if it.get("project_id") == project_id or not it.get("project_id")]
     items.sort(key=lambda r: r.get("at", ""), reverse=True)
@@ -133,6 +161,7 @@ async def create_schedule(payload: ScheduleCreate, user: dict = Depends(require_
         scope="platform" if not payload.project_id else "project",
         title=payload.title, freq=payload.freq, cron=payload.cron,
         partner=payload.partner, action=payload.action, phase=payload.phase, enabled=payload.enabled,
+        owner_id=user.get("id"),
         next_run=_next_run(payload.freq, payload.cron), created_at=now, updated_at=now,
     )
     platform_store.put(NS, sid, item.model_dump(mode="json"))
@@ -144,6 +173,7 @@ async def update_schedule(schedule_id: str, payload: ScheduleUpdate, user: dict 
     data = platform_store.get(NS, schedule_id)
     if not data:
         raise HTTPException(404, "定时任务不存在")
+    _ensure_owner(data, user)
     if payload.enabled is not None:
         data["enabled"] = payload.enabled
     if payload.title:
@@ -164,10 +194,11 @@ async def update_schedule(schedule_id: str, payload: ScheduleUpdate, user: dict 
 
 @router.post("/schedules/{schedule_id}/run")
 async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
-    """立即执行（手动触发，不等 cron）。"""
+    """立即执行（手动触发，不等 cron）。v1.63：归属校验。"""
     data = platform_store.get(NS, schedule_id)
     if not data:
         raise HTTPException(404, "定时任务不存在")
+    _ensure_owner(data, user)
     data["last_run"] = datetime.utcnow().isoformat()
     data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
     data["updated_at"] = datetime.utcnow().isoformat()
@@ -178,8 +209,10 @@ async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
 
 @router.delete("/schedules/{schedule_id}")
 async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
-    if not platform_store.get(NS, schedule_id):
+    data = platform_store.get(NS, schedule_id)
+    if not data:
         raise HTTPException(404, "定时任务不存在")
+    _ensure_owner(data, user)
     platform_store.delete(NS, schedule_id)
     return {"ok": True}
 

@@ -1285,9 +1285,17 @@ def _project_chapter_path(project_id: str, volume: int, chapter: int) -> str:
 
 
 def _project_meta(project_id: str) -> dict:
-    """读取项目设定（书名 / 主角 / 女主）。"""
-    meta = {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴"}
+    """读取项目设定（书名 / 主角 / 女主 / 每章目标字数）。"""
+    meta = {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴", "chapter_words": 2500}
     if project_id and os.path.isdir(os.path.join(project_manager.projects_root, project_id)):
+        pj = os.path.join(project_manager.projects_root, project_id, "project.json")
+        if os.path.exists(pj):
+            try:
+                with open(pj, "r", encoding="utf-8") as f:
+                    pdata = json.load(f)
+                meta["chapter_words"] = int(pdata.get("chapter_words") or 2500)
+            except Exception:  # noqa: BLE001
+                pass
         project_manager.load_project(project_id)
         if project_manager.current_project:
             meta["name"] = project_manager.current_project.name
@@ -1558,11 +1566,13 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             setting_block = f"\n\n## 项目设定库与已写前文\n{setting_ctx}" if setting_ctx else ""
             if action == "write":
                 # 新章节（已存在则视为续写覆写）
+                cw = int(meta.get("chapter_words") or 2500)
                 inst = f"\n本章情节要求（用户指令）：{instruction}" if instruction else ""
                 prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {volume} 卷第 {chapter} 章的正文。
 设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。{setting_block}{inst}
-要求：严格遵循设定库（世界观 / 角色 / 大纲的专有名词与规则必须落到行文），保持人物性格 / 主线一致，情节推进自然，保留悬念；约 800 字，只输出正文，不要标题与解释。"""
+要求：严格遵循设定库（世界观 / 角色 / 大纲的专有名词与规则必须落到行文），保持人物性格 / 主线一致，情节推进自然，保留悬念；正文不少于 {cw} 字（目标 {cw} 字，允许 ±20%），全文使用简体中文，严禁夹杂任何外文或日文假名，只输出正文，不要标题与解释。"""
             else:
+                cw = int(meta.get("chapter_words") or 2500)
                 old = ""
                 if os.path.exists(ch_path):
                     with open(ch_path, "r", encoding="utf-8") as f:
@@ -1570,10 +1580,22 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 prompt = f"""你是小说平台主笔「青鸾」。用户要求修订第 {volume} 卷第 {chapter} 章。
 修订指令：{instruction or '优化文笔与节奏'}
 现章节开头：{old or '（章节不存在，将新建）'}{setting_block}
-输出修订后正文（约 800 字），严格遵循设定库，只输出正文。"""
-            content = await _llm(prompt, task_type="chapter_write", max_tokens=5120)
+输出修订后正文（不少于 {cw} 字，目标 {cw} 字，允许 ±20%），全文使用简体中文，严禁夹杂任何外文或日文假名，严格遵循设定库，只输出正文。"""
+            content = await _llm(prompt, task_type="chapter_write", max_tokens=8192)
             if not content:
                 return {"success": False, "action": action, "result_text": "模型未返回内容（请检查模型配置）", "skill_used": skill_used}
+            # 最小字数保障：正文汉字数低于目标 80% 时自动续写补足（最多 1 轮）
+            cw = int(meta.get("chapter_words") or 2500)
+            han = len(re.findall(r"[\u4e00-\u9fff]", content))
+            extra_note = ""
+            if han < int(cw * 0.8):
+                cont_prompt = f"""你是小说平台主笔「青鸾」。续写《{meta['name'] or '未命名'}》第 {volume} 卷第 {chapter} 章，使本章总字数不少于 {cw} 字（当前约 {han} 字，需再补充约 {cw - han} 字）。
+接续上一段正文，情节自然推进，保持人物性格与世界观一致，保留悬念；全文使用简体中文，严禁夹杂任何外文或日文假名；只输出新增正文，不要标题与解释。
+上一段结尾：{content[-200:]}"""
+                extra = await _llm(cont_prompt, task_type="chapter_write", max_tokens=8192)
+                if extra:
+                    content = content.rstrip() + "\n\n" + extra.strip()
+                    extra_note = "，并已自动续写补足字数"
             existed = os.path.exists(ch_path)
             if existed:
                 _backup_version(pid, volume, chapter, open(ch_path, "r", encoding="utf-8").read())
@@ -1582,7 +1604,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 f.write(content.strip())
             return {
                 "success": True, "action": action, "skill_used": skill_used,
-                "result_text": f"{'已重写' if existed else '已创建'}第 {volume} 卷第 {chapter} 章（约 {len(content.strip())} 字）{('，旧版已备份可回滚' if existed else '')}{auto_note}",
+                "result_text": f"{'已重写' if existed else '已创建'}第 {volume} 卷第 {chapter} 章（约 {len(re.findall(r'[\u4e00-\u9fff]', content.strip()))} 字）{extra_note}{('，旧版已备份可回滚' if existed else '')}{auto_note}",
                 "chapter_ref": f"卷{volume}-第{chapter}章",
                 "project_id": pid,
                 "detail": content.strip()[:220],
@@ -1603,6 +1625,7 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             else:
                 auto_note = ""
             meta = _project_meta(pid)
+            cw = int(meta.get("chapter_words") or 2500)
             volume = int(params.get("volume") or 1)
             start = int(params.get("start_chapter") or 1)
             count = min(max(int(params.get("count") or 3), 1), 10)
@@ -1623,11 +1646,20 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 prev_block = f"\n上一章末尾：{prev}" if prev else ""
                 prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {volume} 卷第 {ch} 章的正文。
 设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。{setting_block}{prev_block}{inst_block}
-要求：严格遵循设定库，与上一章情节自然衔接，保持人物性格 / 世界观 / 大纲主线一致，保留章节悬念；约 800 字，只输出正文，不要标题与解释。"""
-                content = (await _llm(prompt, task_type="chapter_write", max_tokens=5120)).strip()
+要求：严格遵循设定库，与上一章情节自然衔接，保持人物性格 / 世界观 / 大纲主线一致，保留章节悬念；正文不少于 {cw} 字（目标 {cw} 字，允许 ±20%），全文使用简体中文，严禁夹杂任何外文或日文假名，只输出正文，不要标题与解释。"""
+                content = (await _llm(prompt, task_type="chapter_write", max_tokens=8192)).strip()
                 if not content:
                     results.append(f"第{ch}章生成失败（模型无返回）")
                     continue
+                # 最小字数保障：正文汉字数低于目标 80% 时自动续写补足（最多 1 轮）
+                han = len(re.findall(r"[\u4e00-\u9fff]", content))
+                if han < int(cw * 0.8):
+                    cont_prompt = f"""你是小说平台主笔「青鸾」。续写《{meta['name'] or '未命名'}》第 {volume} 卷第 {ch} 章，使本章总字数不少于 {cw} 字（当前约 {han} 字，需再补充约 {cw - han} 字）。
+接续上一段正文，情节自然推进，保持人物性格与世界观一致，保留悬念；全文使用简体中文，严禁夹杂任何外文或日文假名；只输出新增正文，不要标题与解释。
+上一段结尾：{content[-200:]}"""
+                    extra = (await _llm(cont_prompt, task_type="chapter_write", max_tokens=8192)).strip()
+                    if extra:
+                        content = content.rstrip() + "\n\n" + extra
                 existed = os.path.exists(ch_path)
                 if existed:
                     _backup_version(pid, volume, ch, open(ch_path, "r", encoding="utf-8").read())

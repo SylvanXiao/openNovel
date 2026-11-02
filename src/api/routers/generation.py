@@ -1486,6 +1486,32 @@ async def _run_local_ability(cap: dict, params: Dict[str, Any], pid: Optional[st
             "detail": content.strip()[:2000], "runtime": "inject"}
 
 
+def _auto_create_project_for_write(instruction: str, params: dict, user: dict) -> Optional[str]:
+    """standalone / 无项目时自动创建项目承载章节（v1.67 P1 修复：独立对话写章节不落盘）。
+
+    从指令提取《书名》（无则用 params.book_name / 默认名），创建项目并归属当前用户，
+    返回新项目 project_id；失败返回 None。
+    """
+    m = re.search(r"《([^》]+)》", instruction or "")
+    name = m.group(1).strip() if m else (params.get("book_name") or "未命名小说")
+    genre = params.get("genre") or "玄幻"
+    style = params.get("style") or ""
+    try:
+        proj = project_manager.create_project(
+            name=name, genre=genre, style=style,
+            mode=params.get("mode") or "inspiration",
+            target_words=int(params.get("target_words") or 1000000),
+            chapter_words=int(params.get("chapter_words") or 2500),
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        add_project_to_user(user["id"], proj.project_id)
+    except Exception:  # noqa: BLE001
+        pass
+    return proj.project_id
+
+
 @router.post("/intent/execute")
 async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(require_auth)):
     """
@@ -1517,7 +1543,13 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             if g:
                 return g
             if not pid:
-                return {"success": False, "action": action, "result_text": "执行写入需指定项目（project_id）", "skill_used": skill_used}
+                auto_pid = _auto_create_project_for_write(params.get("instruction", ""), params, user)
+                if not auto_pid:
+                    return {"success": False, "action": action, "result_text": "执行写入需指定项目（project_id），且自动创建项目失败", "skill_used": skill_used}
+                pid = auto_pid
+                auto_note = f"（已自动创建项目《{_project_meta(pid)['name'] or '未命名小说'}》承载章节）"
+            else:
+                auto_note = ""
             meta = _project_meta(pid)
             ch_path = _project_chapter_path(pid, volume, chapter)
             instruction = params.get("instruction", "")
@@ -1550,8 +1582,9 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 f.write(content.strip())
             return {
                 "success": True, "action": action, "skill_used": skill_used,
-                "result_text": f"{'已重写' if existed else '已创建'}第 {volume} 卷第 {chapter} 章（约 {len(content.strip())} 字）{('，旧版已备份可回滚' if existed else '')}",
+                "result_text": f"{'已重写' if existed else '已创建'}第 {volume} 卷第 {chapter} 章（约 {len(content.strip())} 字）{('，旧版已备份可回滚' if existed else '')}{auto_note}",
                 "chapter_ref": f"卷{volume}-第{chapter}章",
+                "project_id": pid,
                 "detail": content.strip()[:220],
             }
 
@@ -1562,7 +1595,13 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
             if g:
                 return g
             if not pid:
-                return {"success": False, "action": action, "result_text": "执行批量写作需指定项目（project_id）", "skill_used": skill_used}
+                auto_pid = _auto_create_project_for_write(params.get("instruction", ""), params, user)
+                if not auto_pid:
+                    return {"success": False, "action": action, "result_text": "执行批量写作需指定项目（project_id），且自动创建项目失败", "skill_used": skill_used}
+                pid = auto_pid
+                auto_note = f"（已自动创建项目《{_project_meta(pid)['name'] or '未命名小说'}》承载章节）"
+            else:
+                auto_note = ""
             meta = _project_meta(pid)
             volume = int(params.get("volume") or 1)
             start = int(params.get("start_chapter") or 1)
@@ -1599,7 +1638,8 @@ async def execute_intent(request: IntentExecuteRequest, user: dict = Depends(req
                 results.append(f"第{ch}章{'重写' if existed else '新建'}（{len(content)}字）")
             return {
                 "success": written > 0, "action": action, "skill_used": skill_used,
-                "result_text": f"批量写作完成：{written}/{count} 章成功（{'; '.join(results)}）",
+                "result_text": f"批量写作完成：{written}/{count} 章成功（{'; '.join(results)}）{auto_note}",
+                "project_id": pid,
                 "detail": f"卷{volume} 第{start}-{start + count - 1}章 · 成功 {written} 章" if written else "全部失败，请检查模型配置",
             }
 

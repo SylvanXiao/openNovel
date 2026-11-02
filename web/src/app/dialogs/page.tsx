@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, type ReactElement } from 'react';
 import { api } from '@/lib/api';
-import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, History, X, HardDrive, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock, Copy, Check, Feather, MoreHorizontal } from 'lucide-react';
+import { MessageSquare, Plus, Square, RotateCcw, Sparkles, Trash2, Send, History, X, HardDrive, ShieldCheck, Ellipsis, Cpu, Paperclip, Clock, Copy, Check, Feather, MoreHorizontal, BookOpen } from 'lucide-react';
 import { useChat } from '@ai-sdk/react';
 import ReactMarkdown from 'react-markdown';
 import { getAuthToken } from '@/lib/api';
@@ -178,6 +178,11 @@ export default function DialogsPage() {
   const [schedForm, setSchedForm] = useState({ title: '', freq: '每日', action: '执行任务', phase: '章节' });
   const [schedBusy, setSchedBusy] = useState(false);
   const [schedMsg, setSchedMsg] = useState<string | null>(null);
+  // P2 修复：项目创建入口（侧栏「新建项目」→ 弹窗表单 → 创建项目并自动进入创作会话）
+  const [projOpen, setProjOpen] = useState(false);
+  const [projForm, setProjForm] = useState({ name: '', genre: '玄幻', style: '', target_words: 1000000, protagonist: '', heroine: '' });
+  const [projBusy, setProjBusy] = useState(false);
+  const [projMsg, setProjMsg] = useState<string | null>(null);
   const menuItem: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: 'none', background: 'transparent', color: '#374151', cursor: 'pointer', fontSize: 12.5, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 };
   const onFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -599,6 +604,8 @@ export default function DialogsPage() {
     setSchedBusy(true);
     try {
       await api.updateSchedule(s.id, { enabled: !s.enabled });
+      // P3 修复：乐观更新本地列表（暂停/恢复即时切换，不依赖列表重拉）
+      setSchedList((prev) => prev.map((x) => (x.id === s.id ? { ...x, enabled: !s.enabled } : x)));
       await loadSchedules();
     } catch (e: any) { setSchedMsg(e.message || '操作失败'); }
     finally { setSchedBusy(false); }
@@ -617,6 +624,8 @@ export default function DialogsPage() {
     setSchedBusy(true);
     try {
       await api.deleteSchedule(s.id);
+      // P3 修复：乐观移除本地列表（删除后弹窗不再残留已删任务）
+      setSchedList((prev) => prev.filter((x) => x.id !== s.id));
       await loadSchedules();
     } catch (e: any) { setSchedMsg(e.message || '删除失败'); }
     finally { setSchedBusy(false); }
@@ -637,6 +646,34 @@ export default function DialogsPage() {
       setSchedMsg('已创建。也可以直接在对话里说「每天早上 9 点写一章」等自然语言创建 / 管理');
     } catch (e: any) { setSchedMsg(e.message || '创建失败'); }
     finally { setSchedBusy(false); }
+  };
+
+  // P2 修复：创建项目 → 记忆为当前项目 → 自动创建项目会话并进入
+  const createProject = async () => {
+    if (!projForm.name.trim()) { setProjMsg('请填写书名'); return; }
+    setProjBusy(true); setProjMsg(null);
+    try {
+      const r = await api.createProject({
+        name: projForm.name.trim(),
+        genre: projForm.genre,
+        style: projForm.style,
+        target_words: projForm.target_words,
+        protagonist_name: projForm.protagonist || undefined,
+        heroine_name: projForm.heroine || undefined,
+      });
+      const pid = (r as any)?.project?.project_id || (r as any)?.project_id;
+      if (!pid) { setProjMsg('项目创建失败：未返回 project_id'); return; }
+      localStorage.setItem('opennovel-selected-project', pid);
+      setProjectId(pid);
+      const d = await api.openDialog({ project_id: pid, title: `《${projForm.name.trim()}》创作会话` });
+      persist([d, ...known.filter((k) => k.id !== d.id)]);
+      setCurrent(d); setMessages([]); setSelPartner('auto');
+      setProjOpen(false);
+      setProjMsg(null);
+      setProjForm({ name: '', genre: '玄幻', style: '', target_words: 1000000, protagonist: '', heroine: '' });
+      setError(null);
+    } catch (e: any) { setProjMsg(e.message || '创建失败'); }
+    finally { setProjBusy(false); }
   };
 
   // 会话列表分组：独立对话 / 项目内对话
@@ -684,6 +721,11 @@ export default function DialogsPage() {
               className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition-colors"
               style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground)' }}>
               <Plus size={15} /> 开始新对话
+            </button>
+            <button onClick={() => setProjOpen(true)}
+              className="w-full mt-1.5 flex items-center justify-center gap-2 py-1.5 rounded-lg text-xs font-medium transition-colors"
+              style={{ border: '1px solid var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--card)' }}>
+              <BookOpen size={13} /> 新建项目
             </button>
           </div>
           <div className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
@@ -1202,6 +1244,59 @@ export default function DialogsPage() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* P2 修复：项目创建弹窗（侧栏「新建项目」→ 创建项目并自动进入创作会话） */}
+      {projOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,.4)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setProjOpen(false); }}>
+          <div className="rounded-2xl p-5 w-[520px] max-w-full max-h-[80vh] overflow-auto shadow-2xl"
+            style={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)' }}>
+            <div className="flex items-center justify-between mb-3">
+              <p className="m-0 text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--foreground)' }}>
+                <BookOpen size={14} style={{ color: 'var(--primary)' }} /> 新建项目
+              </p>
+              <button onClick={() => setProjOpen(false)} className="border-none bg-transparent cursor-pointer text-xs"
+                style={{ color: 'var(--muted-foreground)' }}>关闭 ✕</button>
+            </div>
+            <p className="m-0 mb-3 text-[11.5px]" style={{ color: 'var(--muted-foreground)' }}>
+              创建书籍项目后自动生成世界观 / 角色档案，章节写入项目库并可绑定章节引用。也可直接在对话里说「写《书名》第一章」自动创建。
+            </p>
+            <div className="rounded-xl p-3 grid gap-2" style={{ border: '1px dashed var(--border)', backgroundColor: 'var(--background)' }}>
+              <input value={projForm.name} onChange={(e) => setProjForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="书名（必填，如：万古丹帝）" className="px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }} />
+              <div className="flex gap-2 flex-wrap">
+                <select value={projForm.genre} onChange={(e) => setProjForm((f) => ({ ...f, genre: e.target.value }))}
+                  className="px-2 py-1.5 rounded-lg text-xs outline-none" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                  <option value="玄幻">玄幻</option><option value="都市">都市</option><option value="仙侠">仙侠</option><option value="科幻">科幻</option><option value="历史">历史</option><option value="悬疑">悬疑</option><option value="游戏">游戏</option><option value="言情">言情</option>
+                </select>
+                <input value={projForm.style} onChange={(e) => setProjForm((f) => ({ ...f, style: e.target.value }))}
+                  placeholder="风格（如：热血爽文）" className="px-2.5 py-1.5 rounded-lg text-xs outline-none flex-1 min-w-[120px]"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }} />
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                <input value={projForm.protagonist} onChange={(e) => setProjForm((f) => ({ ...f, protagonist: e.target.value }))}
+                  placeholder="主角名（可选）" className="px-2.5 py-1.5 rounded-lg text-xs outline-none flex-1 min-w-[100px]"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }} />
+                <input value={projForm.heroine} onChange={(e) => setProjForm((f) => ({ ...f, heroine: e.target.value }))}
+                  placeholder="女主名（可选）" className="px-2.5 py-1.5 rounded-lg text-xs outline-none flex-1 min-w-[100px]"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }} />
+              </div>
+              <div className="flex gap-2 flex-wrap items-center">
+                <label className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>目标字数</label>
+                <select value={projForm.target_words} onChange={(e) => setProjForm((f) => ({ ...f, target_words: Number(e.target.value) }))}
+                  className="px-2 py-1.5 rounded-lg text-xs outline-none" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--input)', color: 'var(--foreground)' }}>
+                  <option value={200000}>20 万字</option><option value={500000}>50 万字</option><option value={1000000}>100 万字</option><option value={3000000}>300 万字</option>
+                </select>
+              </div>
+              <button onClick={createProject} disabled={projBusy}
+                className="px-3 py-2 rounded-lg text-xs font-semibold border-none cursor-pointer text-white disabled:opacity-60"
+                style={{ backgroundColor: 'var(--primary)' }}>{projBusy ? '创建中…' : '创建项目并进入创作会话'}</button>
+            </div>
+            {projMsg && <p className="m-0 mt-2 text-[11.5px]" style={{ color: '#0f766e' }}>{projMsg}</p>}
           </div>
         </div>
       )}

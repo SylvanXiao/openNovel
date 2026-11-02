@@ -1200,7 +1200,7 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
                                     "reply": reply,
                                     "confidence": confidence,
                                     "need_frontend_action": _need,
-                                }
+                                }, None
                         except json.JSONDecodeError:
                             pass
                 else:

@@ -3111,40 +3111,45 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
 
 
     # 审校记录：阻断与成功都留痕（与落盘目标同源）
+    # 例外：演练（save=False）且未阻断时不留档——目标章节可能尚不存在，
+    # 留档会让 /assist-records 列出指向空章节的记录（本轮 dry_run 连跑 4 次即累积 4 条）。
     record_dir = os.path.join(project_dir, "审校记录", f"卷{volume}")
     record_saved = False
-    try:
-        os.makedirs(record_dir, exist_ok=True)
-        record_file = os.path.join(record_dir, f"第{chapter:03d}章.json")
-        records: List[dict] = []
-        if os.path.exists(record_file):
-            try:
-                with open(record_file, "r", encoding="utf-8") as f:
-                    records = json.load(f)
-            except Exception:
-                records = []
-        records.append({
-            "time": datetime.now().isoformat(),
-            "mode": "auto_chapter",
-            "instruction": (request.instruction or "")[:300],
-            "outline": outline[:300],
-            "target_chapter": chapter,
-            "target_file": chapter_file,
-            "attempts": attempts_used,
-            "result": result.content,
-            "clean_result": clean_text,
-            "raw_word_count": len(result.content),
-            "effective_word_count": effective_words,
-            "structural_issues": blocking,
-            "semantic_issues": semantic_issues,
-            "ending_check": ending_check,
-            "title": title,
-        })
-        with open(record_file, "w", encoding="utf-8") as f:
-            json.dump(records, f, ensure_ascii=False, indent=2)
-        record_saved = True
-    except Exception:
-        pass
+    # 演练（save=False）且未阻断时不留档：目标章节可能尚不存在，留档会让
+    # /assist-records 列出指向空章节的记录（本轮 dry_run 连跑 4 次即累积 4 条）。
+    if request.save or blocking:
+        try:
+            os.makedirs(record_dir, exist_ok=True)
+            record_file = os.path.join(record_dir, f"第{chapter:03d}章.json")
+            records: List[dict] = []
+            if os.path.exists(record_file):
+                try:
+                    with open(record_file, "r", encoding="utf-8") as f:
+                        records = json.load(f)
+                except Exception:
+                    records = []
+            records.append({
+                "time": datetime.now().isoformat(),
+                "mode": "auto_chapter",
+                "instruction": (request.instruction or "")[:300],
+                "outline": outline[:300],
+                "target_chapter": chapter,
+                "target_file": chapter_file,
+                "attempts": attempts_used,
+                "result": result.content,
+                "clean_result": clean_text,
+                "raw_word_count": len(result.content),
+                "effective_word_count": effective_words,
+                "structural_issues": blocking,
+                "semantic_issues": semantic_issues,
+                "ending_check": ending_check,
+                "title": title,
+            })
+            with open(record_file, "w", encoding="utf-8") as f:
+                json.dump(records, f, ensure_ascii=False, indent=2)
+            record_saved = True
+        except Exception:
+            pass
 
     if blocking:
         raise HTTPException(status_code=422, detail={

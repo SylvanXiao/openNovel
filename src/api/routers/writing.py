@@ -37,6 +37,7 @@ from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
+from src.utils.chapter_context import build_writing_context
 from src.utils.output_cleaner import (
     clean_model_output, check_structural_issues, count_effective_chars,
 )
@@ -2137,6 +2138,17 @@ async def update_chapter_content(
     except Exception as e:
         logger.warning("标记摘要失效失败：%s", e)
 
+    # 创作日志：手动保存也是一次真实落盘，与自动生成同记一条
+    try:
+        from src.utils.chapter_titles import extract_chapter_title
+        from src.utils.creation_log import append_creation_log
+        append_creation_log(project_dir, volume=volume, chapter=chapter,
+                            title=extract_chapter_title(content) or "",
+                            words=count_effective_chars(strip_chapter_title_line(content)),
+                            mode="manual_save", source="editor")
+    except Exception as e:
+        logger.warning("创作日志写入失败（不影响保存）：%s", e)
+
     return {
         "success": True,
         "volume": volume,
@@ -2147,7 +2159,6 @@ async def update_chapter_content(
         "summary_stale": summary_stale,
         "message": "章节已保存" + ("（该章摘要已标为待重建）" if summary_stale else ""),
     }
-
 
 @router.post("/projects/{project_id}/chapters/{volume}/{chapter}/summary/rebuild")
 async def rebuild_chapter_summary_endpoint(project_id: str, volume: int, chapter: int,
@@ -3018,6 +3029,10 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
         "json_residue", "json_braces", "english_line", "reasoning_line",
         "markdown_residue", "placeholder_end", "empty",
     }
+    # 上下文由调用方注入：笔墨 Agent 的 memory 检索是平台级单例，读不到本项目文件，
+    # 只有 outline 时模型会自造场面（实测第 25 章写出与丹心塔无关的"宗门广场丹比"）。
+    # 请求里显式给了 character_info/world_info 时以请求为准，其余取项目真实数据。
+    ctx = build_writing_context(project_dir, volume, chapter)
     base_payload = {
         "project_name": project_meta.get("name", "未命名"),
         "volume": volume,
@@ -3026,8 +3041,10 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
         "genre": project_meta.get("genre", "玄幻"),
         "protagonist_name": default_names.get("protagonist", "林渊"),
         "heroine_name": default_names.get("heroine", "苏雨柔"),
-        "character_info": request.character_info or "",
-        "world_info": request.world_info or "",
+        "character_info": request.character_info or ctx["character_info"],
+        "world_info": request.world_info or ctx["world_info"],
+        "previous_summary": ctx["previous_summary"],
+        "foreshadows": ctx["foreshadows"],
         "min_words": request.min_words,
         "ending_at": ending_at,
         "skip_missing_check": True,
@@ -3120,6 +3137,7 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
             "effective_word_count": effective_words,
             "structural_issues": blocking,
             "semantic_issues": semantic_issues,
+            "ending_check": ending_check,
             "title": title,
         })
         with open(record_file, "w", encoding="utf-8") as f:
@@ -3162,6 +3180,9 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
             new_sha = hashlib.sha256(written.encode("utf-8")).hexdigest()
             saved_to_chapter = os.path.join("章节", f"卷{volume}", f"第{chapter:03d}章.md")
             _bump_project_words(project_dir, project_id, effective_words)
+            from src.utils.creation_log import append_creation_log
+            append_creation_log(project_dir, volume=volume, chapter=chapter, title=title,
+                                words=effective_words, mode="auto_chapter", source="writing")
         except Exception as e:
             chapter_save_error = str(e)
             saved_to_chapter = None

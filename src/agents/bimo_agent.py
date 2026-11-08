@@ -331,6 +331,23 @@ class BimoAgent(BaseAgent):
         if pending_foreshadows:
             fs_list = [f"- {fs.content}" for fs in pending_foreshadows[:5]]
             context_parts.append(f"### 待回收伏笔提醒\n" + "\n".join(fs_list))
+
+        # 2.6 调用方显式传入的项目上下文（/auto-chapter、定时任务章节阶段走这条）
+        # 上面的记忆检索依赖 Agent 单例的 memory_manager，取不到具体项目文件；
+        # 没有这段时模型只看得到大纲，会自造与全书无关的场面（实测第 25 章写出"宗门广场丹比"）。
+        # 显式字段优先于空检索结果，但不覆盖非空检索内容。
+        prev_ctx = (input_data.get("previous_summary") or "").strip()
+        if prev_ctx:
+            context_parts.append(f"### 前情提要（上一章）\n{prev_ctx}")
+        world_ctx = (input_data.get("world_info") or "").strip()
+        if world_ctx:
+            context_parts.append(f"### 世界观设定\n{world_ctx}")
+        char_ctx = (input_data.get("character_info") or "").strip()
+        if char_ctx:
+            context_parts.append(f"### 人物与关系\n{char_ctx}")
+        fs_ctx = (input_data.get("foreshadows") or "").strip()
+        if fs_ctx:
+            context_parts.append(f"### 待回收伏笔（本项目）\n{fs_ctx}")
         
         context = "\n\n---\n\n".join(context_parts) if context_parts else "无相关上下文"
         

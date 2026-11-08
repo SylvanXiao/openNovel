@@ -12,6 +12,7 @@ from typing import Optional, List, Dict
 from fastapi import APIRouter, HTTPException, Depends
 
 from src.api.deps import project_manager, _validate_project_id, require_auth
+from src.utils.chapter_context import build_previous_summary
 from src.utils.chapter_titles import extract_chapter_title
 from src.utils.output_cleaner import count_effective_chars
 from src.utils.word_stats import strip_chapter_title_line
@@ -215,49 +216,8 @@ async def get_chapter_context(project_id: str,
     
     # 1. 前一章摘要：优先用章节摘要的 key_events（真正的"摘要"），
     #    没有摘要记录时才回退到正文尾部 500 字（原行为，但语义上只是"衔接文本"）
-    previous_summary = ""
-    previous_source = "none"
+    previous_summary, previous_source = build_previous_summary(project_dir, volume, chapter)
     volume_dir = os.path.join(project_dir, "章节", f"卷{volume}")
-    prev_chapter = chapter - 1
-    summary_file = os.path.join(project_dir, "tracking", "chapter_summaries.json")
-    if os.path.exists(summary_file):
-        try:
-            with open(summary_file, "r", encoding="utf-8") as f:
-                _sums = json.load(f).get("summaries", [])
-            for s in _sums:
-                if (int(s.get("chapter", -1)) == prev_chapter
-                        and int(s.get("volume", volume)) == volume):
-                    events = s.get("key_events") or []
-                    hooks = s.get("hooks_planted") or []
-                    if events:
-                        previous_summary = "；".join(str(e) for e in events)
-                        if hooks:
-                            previous_summary += "。埋下的钩子：" + "；".join(str(h) for h in hooks)
-                        previous_source = "summary"
-                    break
-        except Exception as e:
-            # 不静默吞异常：这里失败会表现为"没有摘要、退回正文尾部"，
-            # 排查时分不清是数据缺失还是代码报错（曾因函数内 import json 遮蔽全局名而长期失败）
-            logger.warning("chapter-context 读取章节摘要失败 prev=%s err=%s: %s",
-                           prev_chapter, type(e).__name__, e)
-            previous_summary = ""
-            previous_source = "none"
-
-    if not previous_summary and os.path.exists(volume_dir):
-        for filename in os.listdir(volume_dir):
-            if not filename.endswith('.md'):
-                continue
-            match = re.match(rf'第{prev_chapter:03d}章', filename)
-            if match:
-                filepath = os.path.join(volume_dir, filename)
-                content = _read_file(filepath)
-                # 取最后500字作为衔接
-                if len(content) > 500:
-                    previous_summary = "...\n" + content[-500:]
-                else:
-                    previous_summary = content
-                previous_source = "tail"
-                break
     
     # 2. 本卷已写章节列表（快速回顾）
     written_chapters = []

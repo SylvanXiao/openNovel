@@ -44,6 +44,7 @@ class ScheduleCreate(BaseModel):
     partner: Optional[str] = "自动调度"
     action: str = "执行任务"           # 到期动作：执行任务 / 发布检查 / 生成灵感
     phase: str = "章节"               # 执行任务时的产出阶段：章节 / 大纲 / 设定 / 人物 / 审校
+    dry_run: bool = False             # 章节阶段：true=只生成不落盘（演练，不消耗章节号）
     enabled: bool = True
 
 
@@ -56,6 +57,7 @@ class ScheduleUpdate(BaseModel):
     cron: Optional[str] = None
     partner: Optional[str] = None
     action: Optional[str] = None
+    dry_run: Optional[bool] = None
 
 
 class ScheduleOut(BaseModel):
@@ -68,6 +70,7 @@ class ScheduleOut(BaseModel):
     partner: str
     action: str
     phase: str = "章节"               # 执行任务时的产出阶段
+    dry_run: bool = False             # 章节阶段演练开关（只生成不落盘）
     enabled: bool
     owner_id: Optional[str] = None    # v1.63 多租户：任务归属用户
     last_run: Optional[str] = None
@@ -88,7 +91,7 @@ def _ensure_owner(data: dict, user: dict) -> None:
 
 
 def _next_run(freq: ScheduleFreq, cron: Optional[str]) -> str:
-    base = datetime.utcnow()
+    base = datetime.now()
     if freq == ScheduleFreq.DAILY:
         nxt = base.replace(hour=9, minute=0, second=0, microsecond=0)
         if nxt <= base:
@@ -155,12 +158,13 @@ async def list_dialog_feed(project_id: Optional[str] = None,
 @router.post("/schedules", response_model=ScheduleOut)
 async def create_schedule(payload: ScheduleCreate, user: dict = Depends(require_auth)):
     sid = f"S{uuid.uuid4().hex[:8]}"
-    now = datetime.utcnow().isoformat()
+    now = datetime.now().isoformat()
     item = ScheduleOut(
         id=sid, project_id=payload.project_id,
         scope="platform" if not payload.project_id else "project",
         title=payload.title, freq=payload.freq, cron=payload.cron,
-        partner=payload.partner, action=payload.action, phase=payload.phase, enabled=payload.enabled,
+        partner=payload.partner, action=payload.action, phase=payload.phase,
+        dry_run=payload.dry_run, enabled=payload.enabled,
         owner_id=user.get("id"),
         next_run=_next_run(payload.freq, payload.cron), created_at=now, updated_at=now,
     )
@@ -187,7 +191,9 @@ async def update_schedule(schedule_id: str, payload: ScheduleUpdate, user: dict 
         data["partner"] = payload.partner
     if payload.action:
         data["action"] = payload.action
-    data["updated_at"] = datetime.utcnow().isoformat()
+    if payload.dry_run is not None:
+        data["dry_run"] = payload.dry_run
+    data["updated_at"] = datetime.now().isoformat()
     platform_store.put(NS, schedule_id, data)
     return data
 
@@ -199,9 +205,9 @@ async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
     if not data:
         raise HTTPException(404, "定时任务不存在")
     _ensure_owner(data, user)
-    data["last_run"] = datetime.utcnow().isoformat()
+    data["last_run"] = datetime.now().isoformat()
     data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
-    data["updated_at"] = datetime.utcnow().isoformat()
+    data["updated_at"] = datetime.now().isoformat()
     platform_store.put(NS, schedule_id, data)
     exec_result = await execute_action(schedule_id, data)
     return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）", "result": exec_result}
@@ -250,7 +256,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
     返回执行摘要。
     """
     action = data.get("action", "执行任务")
-    result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.utcnow().isoformat()}
+    result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.now().isoformat()}
     # 执行产出摘要：所有 action 分支共用（供对话流 note / 通知摘要使用），
     # 必须在分支外初始化，否则「发布检查 / 生成灵感」等分支会 UnboundLocalError
     outputs: list = []
@@ -260,7 +266,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         from src.api.routers.generation import _project_chapter_path, _backup_version, _project_meta, _llm
         from src.api.deps import project_manager
         tid = f"T{uuid.uuid4().hex[:4].upper()}"
-        now = datetime.utcnow().isoformat()
+        now = datetime.now().isoformat()
         # 阶段映射：任务 phase → 工作流阶段（调度触发即进入执行流）
         _PHASE_MAP = {"章节": Phase.WRITING, "大纲": Phase.OUTLINE, "设定": Phase.WORLD_BUILDING,
                       "审校": Phase.REVIEW, "人物": Phase.CHARACTER_DESIGN, "复盘": Phase.INIT}
@@ -280,23 +286,38 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                         vol = max(vols)
                         chs = [int(f[1:4]) for f in os.listdir(os.path.join(ch_dir, f"卷{vol}")) if f.endswith(".md")]
                         ch = (max(chs) + 1) if chs else 1
-                meta = _project_meta(pid)
-                prompt = f"""你是小说平台主笔「青鸾」。为《{meta['name'] or '未命名'}》写第 {vol} 卷第 {ch} 章的正文。
-设定：主角 {meta['protagonist']}，女主 {meta['heroine']}。
-要求：约 800 字，情节推进自然，保留悬念；只输出正文，不要标题与解释。"""
-                content = (await _llm(prompt, task_type="chapter_write", max_tokens=4000)).strip()
-                if content:
-                    ch_path = _project_chapter_path(pid, vol, ch)
-                    if os.path.exists(ch_path):
-                        with open(ch_path, "r", encoding="utf-8") as f:
-                            _backup_version(pid, vol, ch, f.read())
-                    os.makedirs(os.path.dirname(ch_path), exist_ok=True)
-                    with open(ch_path, "w", encoding="utf-8") as f:
-                        f.write(content)
-                    outputs.append(f"已真实生成第 {vol} 卷第 {ch} 章（约 {len(content)} 字）并写入章节文件（存在则旧版已备份）")
-                    detail.update({"chapter_ref": f"卷{vol}-第{ch}章", "preview": content[:160]})
+                # 历史实现硬编码「约 800 字 + 只给主角/女主两行设定」，与主写作链路
+                # （min_words 下限 / 设定与摘要注入 / 结构守门重试 / 标题回填 / 摘要与伏笔落库）
+                # 完全脱节；定时写正文若走那条路径，等于每天自动产出一章 800 字残章。
+                # 这里改为复用 auto_chapter（内部有 409 防覆盖 + 写后回读校验）。
+                from src.api.routers.writing import AutoChapterRequest, auto_chapter
+
+                req = AutoChapterRequest(
+                    instruction=(data.get("instruction") or
+                                 "延续上一章钩子推进主线，保持人物口吻与既有设定一致，章末留下未解悬念。"),
+                    save=not bool(data.get("dry_run")),
+                    overwrite=False,
+                    score=False,
+                    summarize=True,
+                    min_words=2500,
+                )
+                res = await auto_chapter(pid, vol, ch, req, {
+                    "id": data.get("owner_id") or "scheduler",
+                    "username": data.get("partner") or "定时任务",
+                    "role": "admin",
+                })
+                if res.get("success") and res.get("saved"):
+                    outputs.append(
+                        f"已生成第 {vol} 卷第 {ch} 章（{res.get('word_count', 0)} 有效字），"
+                        f"落盘 {res.get('saved_to_chapter')}，标题「{res.get('title') or '未命名'}」")
+                    detail.update({"chapter_ref": f"卷{vol}-第{ch}章",
+                                   "preview": (res.get("content") or "")[:160]})
+                elif res.get("success"):
+                    outputs.append(f"已生成第 {vol} 卷第 {ch} 章（dry_run，未落盘，{res.get('word_count', 0)} 字）")
+                    detail.update({"chapter_ref": f"卷{vol}-第{ch}章",
+                                   "preview": (res.get("content") or "")[:160]})
                 else:
-                    outputs.append("模型未返回内容（请检查模型配置），任务仅落库")
+                    outputs.append(f"章节生成未完成：{res.get('chapter_save_error') or '未知原因'}")
             elif phase == "审校" and pid:
                 # 审校必须对着真实章节说话：旧实现只给模型一句"输出审校意见"、不给正文，
                 # 实测产出的问题与本书毫无关系（凭空编出"某组织""凛冬深夜"），还追加进设定库。
@@ -419,7 +440,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         content = await _generate_idea(data)
         import uuid
         tid = f"T{uuid.uuid4().hex[:4].upper()}"
-        now = datetime.utcnow().isoformat()
+        now = datetime.now().isoformat()
         task = {
             "id": tid, "project_id": data.get("project_id"),
             "title": f"[灵感] {data.get('title', '定时灵感')}", "phase": "灵感",
@@ -456,7 +477,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         "chapter_ref": result.get("chapter_ref"),
         "preview": result.get("preview", result.get("idea", "")),
         "note": (result.get("note") or (outputs[0] if outputs else "")),
-        "at": datetime.utcnow().isoformat(),
+        "at": datetime.now().isoformat(),
     }
     platform_store.put(NS_DIALOG_FEED, feed_item["id"], feed_item)
     return result
@@ -483,7 +504,7 @@ def _push_notification(schedule_id: str, data: dict, result: dict, run_key: str)
             "title": f"定时任务执行{'成功' if ok else '完成'}",
             "body": f"「{data.get('title','定时任务')}」{data.get('action','执行任务')}已完成"
                     + (f"：{summary[:180]}" if summary else ""),
-            "time": result.get("at", datetime.utcnow().isoformat()),
+            "time": result.get("at", datetime.now().isoformat()),
             "read": False,
             "target": "/schedules" + (f"?project={data.get('project_id','')}" if data.get("project_id") else ""),
             **dm,
@@ -525,7 +546,7 @@ async def _generate_idea(data: dict) -> str:
 async def _tick() -> None:
     while True:
         try:
-            now = datetime.utcnow()
+            now = datetime.now()
             for sid, data in platform_store.list_all(NS).items():
                 if not data.get("enabled"):
                     continue

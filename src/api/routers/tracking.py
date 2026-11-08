@@ -237,8 +237,26 @@ async def get_tracking_status(project_id: str, user: dict = Depends(require_auth
     except Exception:
         logging.getLogger(__name__).warning("tracking/status: 角色聚合失败，回退旧表", exc_info=True)
 
-    # 创作日志：TrackingManager.add_log() 没有任何调用方，日志表恒为空，
-    # 所以这里改用"版本快照 + 章节有效字数"这类真实产物计数，并标明来源。
+    # 创作日志：优先读 tracking/落盘日志.json（正文落盘时由 creation_log 真实写入）；
+    # 无记录才回退「版本快照计数」，并标注 source，避免把快照充数当成创作日志。
+    try:
+        from src.utils.creation_log import read_creation_log
+
+        project_dir0 = os.path.join(project_manager.projects_root, project_id)
+        cl_entries = read_creation_log(project_dir0)
+        if cl_entries:
+            base["logs"] = {
+                "total_entries": len(cl_entries),
+                "total_words": sum(int(e.get("words") or 0) for e in cl_entries),
+                "phases": sorted({str(e.get("mode")) for e in cl_entries if e.get("mode")}),
+                "last_updated": cl_entries[-1].get("time"),
+                "source": "creation_log",
+                "entries": cl_entries[-20:],
+            }
+            return base
+    except Exception:
+        logging.getLogger(__name__).warning("tracking/status: 创作日志读取失败", exc_info=True)
+
     try:
         from src.utils.output_cleaner import count_effective_chars
         from src.utils.word_stats import strip_chapter_title_line

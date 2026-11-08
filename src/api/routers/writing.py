@@ -2483,7 +2483,8 @@ async def chapter_assist(
         "new_sha": new_sha,
         "attempts": attempts_used,
         "quality_warnings": [
-            i for i in issues if i["type"] in ("double_punct", "duplicate_word")
+            i for i in issues
+            if i["type"] in ("double_punct", "duplicate_word", "missing_predicate", "below_min_words")
         ] + semantic_issues,
         "needs_review": bool(semantic_issues),
         "chapter_save_error": chapter_save_error,
@@ -3080,6 +3081,16 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
         clean_text = clean_model_output(result.content)
         title = ((result.metadata or {}).get("title") or "").strip()
         issues = check_structural_issues(clean_text)
+        # 字数下限只标记不重试：bimo 自检按原始字符数、这里按有效字（番茄口径），
+        # 实测三稿都偏短（1240/1719/1718 字符），重试只会把能落盘的稿子拖成 502。
+        _min = int(request.min_words or 0)
+        _wc = count_effective_chars(clean_text)
+        if _min > 0 and _wc < _min:
+            issues.append({
+                "type": "below_min_words",
+                "detail": f"有效字数 {_wc}，低于下限 {_min}",
+                "context": "",
+            })
         blocking = [i for i in issues if i["type"] in BLOCKING_TYPES]
         if not blocking:
             break
@@ -3141,6 +3152,9 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
                 "raw_word_count": len(result.content),
                 "effective_word_count": effective_words,
                 "structural_issues": blocking,
+                "structural_warnings": [
+                    i for i in issues if i["type"] not in BLOCKING_TYPES
+                ],
                 "semantic_issues": semantic_issues,
                 "ending_check": ending_check,
                 "title": title,
@@ -3169,6 +3183,16 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
             if os.path.exists(chapter_file):
                 with open(chapter_file, "r", encoding="utf-8") as f:
                     old_content = f.read()
+                # overwrite=False 的拦截在上游（第 2969 行 409），能走到这里说明是覆盖：
+                # 覆盖前留存旧版快照，否则重写即丢历史
+                try:
+                    vdir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
+                    os.makedirs(vdir, exist_ok=True)
+                    vpath = os.path.join(vdir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+                    with open(vpath, "w", encoding="utf-8") as f:
+                        f.write(old_content)
+                except Exception as e:
+                    logger.warning("覆盖前版本快照失败：%s", e)
             head = f"# 第{chapter:03d}章 {title}".rstrip() if title else f"# 第{chapter:03d}章"
             combined = f"{head}\n\n{clean_text}\n"
             with open(chapter_file, "w", encoding="utf-8") as f:
@@ -3256,7 +3280,8 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
                     if summary_result.get("saved") else None),
         "truth_error": summary_result.get("error"),
         "quality_warnings": [
-            i for i in issues if i["type"] in ("double_punct", "duplicate_word")
+            i for i in issues
+            if i["type"] in ("double_punct", "duplicate_word", "missing_predicate", "below_min_words")
         ] + semantic_issues,
         "needs_review": (bool(semantic_issues) or bool(score_data.get("issues"))
                          or any(not x["ok"] for x in stale_rebuilt)

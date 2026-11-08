@@ -177,6 +177,9 @@ class ForeshadowingTracker:
                 stats["planted"] += 1
             elif item.status == "payoff":
                 stats["payoff"] += 1
+
+        # pending 此前从未赋值，恒为 0；未回收 = 已埋未收，与 /tracking/status 口径一致
+        stats["pending"] = stats["planted"]
         
         # 计算回收率
         if stats["total"] > 0:

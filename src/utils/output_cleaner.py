@@ -441,5 +441,15 @@ def check_structural_issues(text: str) -> list:
     if "（未完待续）" in s or "（本章完）" in s:
         issues.append({"type": "placeholder_end", "detail": "结尾含占位语", "context": s[-60:]})
 
+    # 8) 谓语被吞：主语与「了一下」之间夹空格（实测 dry_run 多稿出现「林渊 了一下」「苏雨柔 了一下」，
+    #    正常写法「他愣了一下」不会带空格）。只标记，不阻断：模型可能仍按正常句式输出。
+    m = re.search(r"[\u4e00-\u9fa5]{1,6}[ \t]+了一下", s)
+    if m:
+        issues.append({
+            "type": "missing_predicate",
+            "detail": f"疑似谓语缺失：{m.group(0)}",
+            "context": s[max(0, m.start() - 25):m.start() + 25],
+        })
+
     return issues
 

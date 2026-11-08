@@ -204,36 +204,32 @@ async def get_tracking_status(project_id: str, user: dict = Depends(require_auth
     tm = get_tracking_manager(project_id)
     base = tm.get_project_status()
 
-    # 伏笔：以 ForeshadowingTracker 为准（TrackingManager 读的 tracking/伏笔追踪.json 从不存在）
+    # 伏笔：以 ForeshadowingTracker.get_stats() 为唯一实现（TrackingManager 读的 tracking/伏笔追踪.json 从不存在）
     try:
         from src.api.routers.foreshadowing import _get_tracker
-        tracker = _get_tracker(project_id)
-        tracker._load()
-        items = list(getattr(tracker, "items", []) or [])
-        planted = sum(1 for i in items if (getattr(i, "status", "") or "") == "planted")
-        payoff = sum(1 for i in items if (getattr(i, "status", "") or "") == "payoff")
-        total = len(items)
+        stats = _get_tracker(project_id).get_stats()
         base["foreshadows"] = {
-            "total": total,
-            "planted": planted,
-            "resolved": payoff,
-            "pending": planted,
-            "resolution_rate": round(payoff / total * 100, 1) if total else 0,
+            "total": stats["total"],
+            "planted": stats["planted"],
+            # 与 /tracking/summary 的 ForeshadowingTracker.get_stats() 同名同值，避免两套口径
+            "payoff": stats["payoff"],
+            "resolved": stats["payoff"],
+            "pending": stats["pending"],
+            "resolution_rate": stats.get("payoff_rate", 0),
+            "payoff_rate": stats.get("payoff_rate", 0),
         }
     except Exception:
         logging.getLogger(__name__).warning("tracking/status: 伏笔聚合失败，回退旧表", exc_info=True)
 
-    # 角色：以 TruthManager.world_state 为准（角色状态.json 从不存在）
+    # 角色：与 /characters、/tracking/summary 同源同名（职务单列，不计入角色总数）
     try:
-        from src.api.deps import get_truth_manager
-        truth = get_truth_manager(project_id)
-        entries = truth.world_state.characters or {}
-        names = list(entries.keys())
-        roles = [
-            n for n, v in entries.items()
-            if isinstance(v, dict) and (v.get("kind") or "").strip() == "职务"
-        ]
-        base["characters"] = {"total": len(names), "names": names, "roles": roles}
+        data = _truth_characters(project_id)
+        base["characters"] = {
+            "total": len(data["characters"]),
+            "names": [c["name"] for c in data["characters"]],
+            "roles": [r["name"] for r in data["roles"]],
+            "roles_total": len(data["roles"]),
+        }
     except Exception:
         logging.getLogger(__name__).warning("tracking/status: 角色聚合失败，回退旧表", exc_info=True)
 

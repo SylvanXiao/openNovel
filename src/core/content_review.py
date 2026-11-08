@@ -25,6 +25,9 @@ _BLOCKLIST: Dict[str, List[str]] = {
 
 _NORM_RE = re.compile(r"[\s\u3000]+")
 
+# 子串匹配的已知误伤：这些日常短语里含违规词，但不表达违规语义（如"感情色彩"含"情色"）
+_SAFE_PHRASES = ("感情色彩", "情感色彩")
+
 
 def _normalize(text: str) -> str:
     """归一化：全角转半角、去空白、转小写，用于宽松匹配。"""
@@ -38,6 +41,8 @@ def review_text(text: str) -> Tuple[bool, List[str]]:
     if not text:
         return True, []
     t = _normalize(text)
+    for phrase in _SAFE_PHRASES:
+        t = t.replace(_normalize(phrase), "")
     hits: List[str] = []
     for category, words in _BLOCKLIST.items():
         for w in words:

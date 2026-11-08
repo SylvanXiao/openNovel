@@ -242,8 +242,8 @@ class OpenNovelCLI:
         # Step 3: 主角名字确认
         print(f"\n{Colors.YELLOW}━━━ 步骤 3/4: 主角名字 ━━━{Colors.END}\n")
         
-        protagonist = input_with_default("男主角名字", "萧远行")
-        heroine = input_with_default("女主角名字", "苏晚晴")
+        protagonist = input_with_default("男主角名字", "林渊")
+        heroine = input_with_default("女主角名字", "苏雨柔")
         
         save_pref = confirm("是否保存为永久偏好?")
         
@@ -419,15 +419,15 @@ class OpenNovelCLI:
         # 加载名字
         project_dir = os.path.join(self.project_manager.projects_root, project_id)
         names_file = os.path.join(project_dir, "names.json")
-        names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+        names = {"protagonist": "林渊", "heroine": "苏雨柔"}
         if os.path.exists(names_file):
             with open(names_file, "r", encoding="utf-8") as f:
                 names = json.load(f)
         
         # 设计主角
         char_types = [
-            ("protagonist", "男主角", names.get("protagonist", "萧远行")),
-            ("heroine", "女主角", names.get("heroine", "苏晚晴")),
+            ("protagonist", "男主角", names.get("protagonist", "林渊")),
+            ("heroine", "女主角", names.get("heroine", "苏雨柔")),
             ("antagonist", "反派", ""),
             ("supporting", "重要配角", "")
         ]
@@ -537,7 +537,7 @@ class OpenNovelCLI:
         project_dir = os.path.join(self.project_manager.projects_root, project_id)
         
         # 加载配置
-        names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+        names = {"protagonist": "林渊", "heroine": "苏雨柔"}
         names_file = os.path.join(project_dir, "names.json")
         if os.path.exists(names_file):
             with open(names_file, "r", encoding="utf-8") as f:
@@ -573,8 +573,8 @@ class OpenNovelCLI:
                 "character_info": f"男主: {names.get('protagonist')}, 女主: {names.get('heroine')}",
                 "world_info": world_info[:500] if world_info else "",
                 "style": project.style,
-                "protagonist_name": names.get("protagonist", "萧远行"),
-                "heroine_name": names.get("heroine", "苏晚晴")
+                "protagonist_name": names.get("protagonist", "林渊"),
+                "heroine_name": names.get("heroine", "苏雨柔")
             })
             
             if result.success:

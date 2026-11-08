@@ -6,15 +6,17 @@ import sys
 import os
 import json
 import re
+import hashlib
 import asyncio
 import logging
+import time
 from collections import OrderedDict
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
 from fastapi.responses import StreamingResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 from src.core import (
     ProjectManager, ModelManager, WorkflowEngine,
@@ -35,8 +37,17 @@ from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
+from src.utils.output_cleaner import (
+    clean_model_output, check_structural_issues, count_effective_chars,
+)
+from src.utils.relationships import (
+    load_relationships, check_semantic_issues, collect_foreign_names, check_name_drift,
+)
+from src.utils.chapter_titles import extract_chapter_title
+from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["写作"])
+logger = logging.getLogger(__name__)
 
 class WorldBuildingInput(BaseModel):
     """世界观构建输入"""
@@ -173,7 +184,7 @@ async def design_character(project_id: str, request: CharacterDesignInput, user:
     # 加载主角名字
     project_dir = os.path.join(project_manager.projects_root, project_id)
     names_file = os.path.join(project_dir, "names.json")
-    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
     if os.path.exists(names_file):
         with open(names_file, "r", encoding="utf-8") as f:
             default_names = json.load(f)
@@ -392,88 +403,18 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
             # 读取章节内容获取字数和标题
             with open(chapter_path, "r", encoding="utf-8") as f:
                 content = f.read()
-            
-            word_count = len(content)
+
+            # 字数与章节详情同一口径：剥离首行标题行后的有效字数。
+            # 原实现把标题行也算进去，导致列表比详情多 5–8 字（2795 vs 2802、4228 vs 4235）
+            word_count = count_effective_chars(strip_chapter_title_line(content))
             total_words += word_count
             
-            # 提取标题（改进的逻辑 - 更准确地识别真正标题）
-            title = ""
-            title_found = False
-            
-            # 辅助函数：检查标题是否有效（不只是章节号）
-            def is_valid_title(t):
-                if not t or t == "无标题":
-                    return False
-                # 纯章节号无效（支持中文数字，如"第一章"）
-                if re.match(r'^第[0-9一二三四五六七八九十百千零]+章$', t):
-                    return False
-                # 只有卷和章节号也无效
-                if re.match(r'^第[0-9一二三四五六七八九十百千零]+卷\s*第[0-9一二三四五六七八九十百千零]+章$', t):
-                    return False
-                # 去掉前缀后还有内容才算有效
-                clean = re.sub(r'^第[0-9一二三四五六七八九十百千零]+卷[\s]*', '', t)
-                clean = re.sub(r'^第[0-9一二三四五六七八九十百千零]+章[：:\s]*', '', clean).strip()
-                return len(clean) > 0
-            
-            # 辅助函数：清理标题前缀
-            def clean_title_prefix(t):
-                # 去除"第X卷"前缀（支持中文数字）
-                t = re.sub(r'^第[0-9一二三四五六七八九十百千零]+卷[\s]*', '', t)
-                # 去除"第X章"前缀（可能带冒号，支持中文数字）
-                t = re.sub(r'^第[0-9一二三四五六七八九十百千零]+章[：:\s]*', '', t).strip()
-                return t
-            
-            # 优先级1：查找粗体标题格式（**第X卷 第X章：标题** 或 **第X章：标题**）
-            # 这是最可靠的标题格式
-            bold_title_match = re.search(r'\*\*第\d+卷\s*第\d+章[：:]\s*([^*]+)\*\*', content)
-            if bold_title_match:
-                title = bold_title_match.group(1).strip()
-                title_found = True
-            
-            if not title_found:
-                simple_bold_match = re.search(r'\*\*第\d+章[：:]\s*([^*]+)\*\*', content)
-                if simple_bold_match:
-                    title = simple_bold_match.group(1).strip()
-                    title_found = True
-            
-            # 优先级2：查找 ## 正文 后面的有效 # 标题行
-            if not title_found:
-                正文_matches = list(re.finditer(r'##\s*正文\s*\n', content))
-                for 正文_match in 正文_matches:
-                    after_正文 = content[正文_match.end():]
-                    # 跳过可能存在的元数据区域
-                    if after_正文.startswith('---'):
-                        meta_end = re.search(r'^---\s*\n', after_正文[4:], re.MULTILINE)
-                        if meta_end:
-                            after_正文 = after_正文[4 + meta_end.end():]
-                    
-                    # 查找所有 # 标题，找到第一个有效的
-                    for header_match in re.finditer(r'^#{1,6}\s+(.+)$', after_正文, re.MULTILINE):
-                        potential_title = header_match.group(1).strip()
-                        if is_valid_title(potential_title):
-                            title = clean_title_prefix(potential_title)
-                            title_found = True
-                            break
-                    
-                    if title_found:
-                        break
-            
-            # 优先级3：查找文件中任意位置的有效 # 标题（跳过开头的元数据）
-            if not title_found:
-                content_without_meta = content
-                meta_match = re.search(r'^---\s*\n.*?\n---\s*\n', content, re.DOTALL)
-                if meta_match:
-                    content_without_meta = content[meta_match.end():]
-                
-                for header_match in re.finditer(r'^#{1,6}\s+(.+)$', content_without_meta, re.MULTILINE):
-                    potential_title = header_match.group(1).strip()
-                    if is_valid_title(potential_title):
-                        title = clean_title_prefix(potential_title)
-                        title_found = True
-                        break
-            
+            # 提取标题（统一口径：首行标题行 / Markdown 标题，与 dashboard 一致）
+            title = extract_chapter_title(content)
+            title_found = bool(title)
+
             # 判断是否为无标题
-            is_missing_title = not title_found or not is_valid_title(title)
+            is_missing_title = not title_found
             if is_missing_title:
                 title = f"第{chapter_num}章" if chapter_num > 0 else chapter_file.replace('.md', '')
                 missing_title_chapters.append({
@@ -1039,8 +980,8 @@ async def fix_chapter_structure(project_id: str, user: dict = Depends(require_au
                 # 提取纯正文
                 content = extract_content(original_content)
                 
-                # 计算字数
-                word_count = len(content)
+                # 计算字数（统一有效字数口径）
+                word_count = count_effective_chars(content)
                 
                 # 如果没有提取到标题，生成一个占位标题
                 if not title:
@@ -1121,29 +1062,34 @@ async def get_chapter(project_id: str, volume: int, chapter: int, user: dict = D
     with open(chapter_file, "r", encoding="utf-8") as f:
         content = f.read()
     
-    # 提取标题（与列表API保持一致的逻辑）
+    # 提取标题：首行 `# 第NNN章 标题` 优先（新版落盘格式，正文无 ## 正文 包装），其余沿用旧优先级
     import re
-    title = os.path.basename(chapter_file).replace('.md', '')
-    
-    # 优先级1：查找正文中的粗体标题格式（**第X卷 第X章：标题**）
-    bold_title_match = re.search(r'\*\*第\d+卷\s*第\d+章[：:]\s*([^*]+)\*\*', content)
-    if bold_title_match:
-        title = bold_title_match.group(1).strip()
-    # 优先级2：查找 ## 正文 后面的 # 标题行（实际章节标题）
-    elif re.search(r'##\s*正文', content):
-        正文_pos = content.find('## 正文')
-        if 正文_pos == -1:
-            正文_pos = content.find('##正文')
-        if 正文_pos != -1:
-            after_正文 = content[正文_pos:]
-            header_match = re.search(r'^#\s*(.+)$', after_正文, re.MULTILINE)
-            if header_match:
-                title = header_match.group(1).strip()
-    # 优先级3：查找粗体格式的简单章节标题（**第X章：标题**）
+    _first_line = content.split("\n", 1)[0].strip()
+    _m_first = re.match(r"^#\s*第\d+章\s+([^\n#]+)$", _first_line)
+    if _m_first:
+        title = _m_first.group(1).strip()
     else:
-        simple_bold_match = re.search(r'\*\*第\d+章[：:]\s*([^*]+)\*\*', content)
-        if simple_bold_match:
-            title = simple_bold_match.group(1).strip()
+        title = os.path.basename(chapter_file).replace('.md', '')
+
+        # 优先级1：查找正文中的粗体标题格式（**第X卷 第X章：标题**）
+        bold_title_match = re.search(r'\*\*第\d+卷\s*第\d+章[：:]\s*([^*]+)\*\*', content)
+        if bold_title_match:
+            title = bold_title_match.group(1).strip()
+        # 优先级2：查找 ## 正文 后面的 # 标题行（实际章节标题）
+        elif re.search(r'##\s*正文', content):
+            正文_pos = content.find('## 正文')
+            if 正文_pos == -1:
+                正文_pos = content.find('##正文')
+            if 正文_pos != -1:
+                after_正文 = content[正文_pos:]
+                header_match = re.search(r'^#\s*(.+)$', after_正文, re.MULTILINE)
+                if header_match:
+                    title = header_match.group(1).strip()
+        # 优先级3：查找粗体格式的简单章节标题（**第X章：标题**）
+        else:
+            simple_bold_match = re.search(r'\*\*第\d+章[：:]\s*([^*]+)\*\*', content)
+            if simple_bold_match:
+                title = simple_bold_match.group(1).strip()
     
     # 去除标题中的"第X卷 第X章"前缀，避免重复显示
     title = re.sub(r'^第\d+卷[\s]*', '', title)
@@ -1157,7 +1103,9 @@ async def get_chapter(project_id: str, volume: int, chapter: int, user: dict = D
         "chapter": chapter,
         "title": title,
         "content": content,
-        "word_count": len(content),
+        # 统一口径：有效字数（去掉标题行与元信息块），与 PUT/generate 接口一致
+        "word_count": count_effective_chars(strip_chapter_title_line(content)),
+        "raw_length": len(content),
         "file_path": chapter_file
     }
 
@@ -1219,6 +1167,11 @@ async def rename_chapter_title(project_id: str, volume: int, chapter: int, reque
             old_header = header_match.group(0)
             new_header = f"# {new_title}"
             new_content = new_content[:正文_pattern.end()] + after_正文.replace(old_header, new_header, 1)
+    else:
+        # 纯正文文件（无 ## 正文 标记）：文件开头若无标题结构，则插入"第X章 标题"标题行（与 extract_chapter_title 口径一致）
+        header_match = re.match(r'^#?\s*第[0-9一二三四五六七八九十百千零]+章', new_content)
+        if not header_match:
+            new_content = f"# 第{chapter:03d}章 {new_title}\n\n" + new_content
     
     # 写入文件
     with open(chapter_file, "w", encoding="utf-8") as f:
@@ -1269,14 +1222,18 @@ async def modify_chapter(project_id: str, volume: int, chapter: int, request: Ch
     
     # 加载角色名字
     names_file = os.path.join(project_dir, "names.json")
-    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
     if os.path.exists(names_file):
         with open(names_file, "r", encoding="utf-8") as f:
             default_names = json.load(f)
     
     # 调用笔墨进行修改
     agent = agents.get("笔墨")
-    
+
+    # 字数口径与 R7 一致：去标题行后的有效字数，修改不得比原文短
+    orig_words = count_effective_chars(strip_chapter_title_line(original_content))
+    min_words = max(2000, orig_words)
+
     # 构建修改提示
     modify_prompt = f"""你需要修改以下章节内容。
 
@@ -1291,7 +1248,7 @@ async def modify_chapter(project_id: str, volume: int, chapter: int, request: Ch
 2. 保留核心情节和人物设定
 3. 只针对用户提出的具体要求进行修改
 4. 修改后确保文章连贯流畅
-5. 保持字数不少于2000字
+5. 修改后正文有效字数不得少于 {min_words} 字（原文为 {orig_words} 字，只增不减）
 
 请输出修改后的完整章节内容（包含所有原有的格式和标记）："""
 
@@ -1314,7 +1271,7 @@ async def modify_chapter(project_id: str, volume: int, chapter: int, request: Ch
 
 **卷名**：卷{volume}  
 **章节**：第{chapter:03d}章  
-**字数**：{len(result.content)}字  
+**字数**：{count_effective_chars(strip_chapter_title_line(result.content))}字  
 **创作日期**：{datetime.now().strftime('%Y-%m-%d')}  
 **状态**：已修改
 **修改说明**：{request.modify_instruction}
@@ -1346,7 +1303,7 @@ async def modify_chapter(project_id: str, volume: int, chapter: int, request: Ch
             "volume": volume,
             "chapter": chapter,
             "content": result.content,
-            "word_count": len(result.content),
+            "word_count": count_effective_chars(strip_chapter_title_line(result.content)),
             "modify_instruction": request.modify_instruction
         }
     else:
@@ -1371,7 +1328,7 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
     # 加载角色名字
     project_dir = os.path.join(project_manager.projects_root, project_id)
     names_file = os.path.join(project_dir, "names.json")
-    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
     if os.path.exists(names_file):
         with open(names_file, "r", encoding="utf-8") as f:
             default_names = json.load(f)
@@ -1398,78 +1355,58 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
         # 清理AI生成内容中可能存在的标题格式（模板统一控制结构）
         import re
         clean_content = result.content
-        
+
+        # P0-2 深度清洗：剥离模型思考链 / 自述 / 元数据残留（先于标题行清理）
+        clean_content = clean_model_output(clean_content)
+
         # 移除开头的 # 标题行（如 "# 第1卷 第1章：xxx" 或 "# 第1章"）
         clean_content = re.sub(r'^#\s*第\d+卷[\s]*第\d+章[：:][^\n]*\n*', '', clean_content)
         clean_content = re.sub(r'^#\s*第\d+章[：:]?[^\n]*\n*', '', clean_content)
         clean_content = re.sub(r'^#\s*[^\n]*\n*', '', clean_content, count=1)
-        
+
         # 移除可能存在的 ## 正文 标记
         clean_content = re.sub(r'^##\s*正文\s*\n*', '', clean_content)
-        
+
         # 清理开头多余的空行
-        clean_content = clean_content.lstrip('\n')
-        
+        clean_content = clean_content.lstrip('\n').strip()
+
         # 提取或生成章节标题
         chapter_title = result.metadata.get("title", "") if result.metadata else ""
         if not chapter_title:
-            # 尝试从原始内容中提取标题
-            title_match = re.search(r'第\d+卷[\s]*第\d+章[：:]\s*([^\n*]+)', result.content)
+            # 尝试从清洗后的正文中提取标题
+            title_match = re.search(r'第\d+卷[\s]*第\d+章[：:]\s*([^\n*]+)', clean_content)
             if title_match:
                 chapter_title = title_match.group(1).strip()
-        
-        # 添加元信息（统一格式）
-        content_with_meta = f"""# 第{chapter.chapter:03d}章
 
----
+        # 落盘格式与既有章节一致：有标题 → 首行标题行 + 正文；无标题 → 纯正文
+        # （P2-6：去掉模板头 / 重复 # 标题 / 署名块，P2-7：字数按清洗后正文统计）
+        if chapter_title:
+            content_with_meta = f"第{chapter.volume}卷 第{chapter.chapter}章：{chapter_title}\n\n{clean_content}\n"
+        else:
+            content_with_meta = clean_content + "\n"
 
-**卷名**：第{chapter.volume}卷  
-**章节**：第{chapter.chapter}章  
-**标题**：{chapter_title or '待定'}  
-**字数**：{len(clean_content)}字  
-**创作日期**：{datetime.now().strftime('%Y-%m-%d')}  
-**状态**：待审核
-
----
-
-## 正文
-
-# {chapter_title if chapter_title else f'第{chapter.chapter}章'}
-
-{clean_content}
-
----
-
-*本章由 **笔墨** 撰写*
-
-*创作团队：世建、情策、人设、笔墨、校审、科渊、史料*
-
-*生成时间：{datetime.now().isoformat()}*
-
----
-
-© 2026 OpenNovel v1.0 | Powered by iFlow
-"""
-        
         filename = f"第{chapter.chapter:03d}章.md"
         with open(os.path.join(chapters_dir, filename), "w", encoding="utf-8") as f:
             f.write(content_with_meta)
-        
-        # 更新字数统计
-        project_manager.current_project.current_words += len(result.content)
+
+        # 更新字数统计（F17：按有效字数口径）
+        project_manager.current_project.current_words += count_effective_chars(clean_content)
         project_manager._save_project()
         
         # ========== 生成章节摘要并更新真相文件 ==========
         try:
-            # 生成摘要
+            # 生成摘要（基于清洗后正文，P2-7：字数按有效字数口径）
+            summary_words = count_effective_chars(clean_content)
             summary_data = await agent.generate_chapter_summary(
-                content=result.content,
+                content=clean_content,
                 chapter=chapter.chapter,
                 volume=chapter.volume,
-                word_count=len(result.content)
+                word_count=summary_words
             )
             
             # 保存到真相文件
+            if summary_data.get("error"):
+                raise RuntimeError(f"摘要生成失败，跳过写入：{summary_data['error']}")
             from src.core.tracking_manager import ChapterSummary
             truth_manager = get_truth_manager(project_id)
             
@@ -1482,7 +1419,7 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
                 state_changes=summary_data.get("state_changes", []),
                 hooks_planted=summary_data.get("hooks_planted", []),
                 hooks_resolved=summary_data.get("hooks_resolved", []),
-                word_count=len(result.content)
+                word_count=summary_words
             )
             truth_manager.add_chapter_summary(summary)
             
@@ -1499,10 +1436,12 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
             # 摘要生成失败不影响主流程
             print(f"生成章节摘要失败: {e}")
     
+    body = result.content if result.success else None
     return {
         "success": result.success,
-        "content": result.content if result.success else None,
-        "word_count": len(result.content) if result.success else 0,
+        "content": body,
+        "text": body,        # 与 auto-chapter 的 text 对齐（同一语义，两个别名）
+        "word_count": count_effective_chars(body) if body else 0,
         "error": result.error
     }
 
@@ -1531,7 +1470,7 @@ async def batch_write_generator(project_id: str, start_volume: int, start_chapte
     
     # 加载角色名字
     names_file = os.path.join(project_dir, "names.json")
-    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
     if os.path.exists(names_file):
         with open(names_file, "r", encoding="utf-8") as f:
             default_names = json.load(f)
@@ -1736,7 +1675,7 @@ async def batch_write_generator(project_id: str, start_volume: int, start_chapte
 
 **卷名**：{chap_info['volume_title']}  
 **章节**：第{chap_info['chapter']:03d}章 {chap_info['title']}  
-**字数**：{len(result.content)}字  
+**字数**：{count_effective_chars(strip_chapter_title_line(result.content))}字  
 **创作日期**：{datetime.now().strftime('%Y-%m-%d')}  
 **状态**：待审核
 
@@ -1764,10 +1703,10 @@ async def batch_write_generator(project_id: str, start_volume: int, start_chapte
                     f.write(content_with_meta)
                 
                 written_count += 1
-                total_words += len(result.content)
+                total_words += count_effective_chars(result.content)
                 
                 # 更新字数统计
-                project_manager.current_project.current_words += len(result.content)
+                project_manager.current_project.current_words += count_effective_chars(result.content)
                 
                 # 发送章节完成事件
                 event_data = {
@@ -1860,7 +1799,7 @@ async def batch_write_chapters_sync(project_id: str, request: BatchWriteRequest,
     
     # 加载角色名字
     names_file = os.path.join(project_dir, "names.json")
-    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
     if os.path.exists(names_file):
         with open(names_file, "r", encoding="utf-8") as f:
             default_names = json.load(f)
@@ -2064,7 +2003,7 @@ async def batch_write_chapters_sync(project_id: str, request: BatchWriteRequest,
 
 **卷名**：{chap_info['volume_title']}  
 **章节**：第{chap_info['chapter']:03d}章 {chap_info['title']}  
-**字数**：{len(result.content)}字  
+**字数**：{count_effective_chars(strip_chapter_title_line(result.content))}字  
 **创作日期**：{datetime.now().strftime('%Y-%m-%d')}  
 **状态**：待审核
 
@@ -2092,10 +2031,10 @@ async def batch_write_chapters_sync(project_id: str, request: BatchWriteRequest,
                     f.write(content_with_meta)
                 
                 written_count += 1
-                total_words += len(result.content)
+                total_words += count_effective_chars(result.content)
                 
                 # 更新字数统计
-                project_manager.current_project.current_words += len(result.content)
+                project_manager.current_project.current_words += count_effective_chars(result.content)
             else:
                 errors.append(f"卷{chap_info['volume']}第{chap_info['chapter']}章: {result.error}")
         except Exception as e:
@@ -2149,7 +2088,10 @@ async def update_chapter_content(
     with open(chapter_file, "r", encoding="utf-8") as f:
         original = f.read()
     if original.strip() == content.strip():
-        return {"success": True, "unchanged": True, "word_count": len(content), "message": "内容无变化"}
+        # 内容确实没变：不标 stale（否则会触发一次无谓的摘要重建）
+        return {"success": True, "unchanged": True,
+                "word_count": count_effective_chars(strip_chapter_title_line(content)),
+                "message": "内容无变化"}
 
     # 创建版本备份
     version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
@@ -2185,13 +2127,68 @@ async def update_chapter_content(
     with open(log_file, "w", encoding="utf-8") as f:
         json.dump(logs, f, ensure_ascii=False, indent=2)
 
+    # 正文已变：该章摘要及其派生的角色/事件记忆与正文分叉，标记失效待重建。
+    # 不在这里同步重跑模型——保存是高频动作，重建单章要几十秒。
+    summary_stale = False
+    try:
+        from src.core.tracking_manager import TruthFileManager  # noqa: F401  (类型提示用)
+        tm = get_truth_manager(project_id)
+        summary_stale = tm.mark_summary_stale(volume, chapter, reason="manual_save")
+    except Exception as e:
+        logger.warning("标记摘要失效失败：%s", e)
+
     return {
         "success": True,
         "volume": volume,
         "chapter": chapter,
-        "word_count": len(content),
+        "word_count": count_effective_chars(strip_chapter_title_line(content)),
+        "chars": len(content),
         "version": os.path.basename(version_file),
-        "message": "章节已保存",
+        "summary_stale": summary_stale,
+        "message": "章节已保存" + ("（该章摘要已标为待重建）" if summary_stale else ""),
+    }
+
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/summary/rebuild")
+async def rebuild_chapter_summary_endpoint(project_id: str, volume: int, chapter: int,
+                                           user: dict = Depends(require_auth)):
+    """改稿后重建该章摘要与角色记忆，并清掉 stale 标记。
+
+    与 /truth/regenerate 共用 src/core/truth_rebuild.py 里的同一份实现。
+    失败返回 502 且保留 stale 标记（不把"没重建"伪装成成功）。
+    """
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    agent = agents.get("笔墨")
+    if agent is None:
+        raise HTTPException(status_code=503, detail="笔墨Agent未初始化")
+
+    from src.core.truth_rebuild import rebuild_chapter_summary
+
+    tm = get_truth_manager(project_id)
+    result = await rebuild_chapter_summary(project_dir, volume, chapter, agent, tm)
+    if not result.get("ok"):
+        raise HTTPException(status_code=502, detail=f"摘要重建失败：{result.get('error')}")
+
+    # 重建的是最新章时才刷新快照；重建历史章不动当前指针（truth_rebuild 内部已还原）
+    try:
+        if int(getattr(tm.world_state, "current_chapter", 0) or 0) == chapter:
+            tm.create_snapshot(chapter, volume)
+    except Exception as e:
+        logger.warning("重建后创建快照失败：%s", e)
+
+    summary = result.get("summary") or {}
+    return {
+        "success": True,
+        "rebuilt": True,
+        "volume": volume,
+        "chapter": chapter,
+        "word_count": result.get("word_count"),
+        "title": summary.get("title"),
+        "key_events": len(summary.get("key_events") or []),
+        "characters_written": result.get("characters_written") or [],
     }
 
 
@@ -2201,6 +2198,34 @@ class ChapterAssistRequest(BaseModel):
     target_text: Optional[str] = ""  # polish: 待润色段落（必填）
     anchor: Optional[str] = ""       # continue: 续写锚点段落（空 = 文末续写）
     instruction: Optional[str] = ""  # 可选补充指令
+    save_to_chapter: Optional[StrictInt] = None  # 续写/润色结果追加写入的目标章节号；None=追加到当前章节（默认落盘正文）
+
+
+def _bump_project_words(project_dir: str, project_id: str, delta: int) -> None:
+    """
+    F17：按有效字数增量校准项目统计。
+
+    直接改写项目 project.json，避免依赖全局 current_project 造成跨项目污染；
+    若该项目的 ProjectInfo 正好在内存中，同步更新内存值。
+    """
+    if delta <= 0:
+        return
+    meta_file = os.path.join(project_dir, "project.json")
+    if os.path.exists(meta_file):
+        try:
+            with open(meta_file, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            meta["current_words"] = int(meta.get("current_words", 0) or 0) + delta
+            with open(meta_file, "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+    try:
+        cur = getattr(project_manager, "current_project", None)
+        if cur is not None and getattr(cur, "project_id", "") == project_id:
+            cur.current_words = int(getattr(cur, "current_words", 0) or 0) + delta
+    except Exception:
+        pass
 
 
 @router.post("/projects/{project_id}/chapters/{volume}/{chapter}/assist")
@@ -2228,10 +2253,17 @@ async def chapter_assist(
         original_content = f.read()
 
     names_file = os.path.join(project_dir, "names.json")
-    default_names = {"protagonist": "萧远行", "heroine": "苏晚晴"}
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
     if os.path.exists(names_file):
         with open(names_file, "r", encoding="utf-8") as f:
             default_names = json.load(f)
+
+    # 从目标项目的 project.json 读取风格/题材（避免误用 current_project 的全局当前项目）
+    project_meta = {}
+    project_meta_file = os.path.join(project_dir, "project.json")
+    if os.path.exists(project_meta_file):
+        with open(project_meta_file, "r", encoding="utf-8") as f:
+            project_meta = json.load(f)
 
     agent = agents.get("笔墨")
     if agent is None:
@@ -2239,6 +2271,21 @@ async def chapter_assist(
 
     instruction = (request.instruction or "").strip()
     mode = request.mode if request.mode in ("continue", "polish") else "continue"
+
+    # F10：目标章节校验前置（StrictInt 已拒绝布尔/字符串；此处校验范围与存在性）
+    target_chapter = request.save_to_chapter if request.save_to_chapter is not None else chapter
+    if target_chapter < 1 or target_chapter > chapter + 1:
+        raise HTTPException(status_code=400, detail={
+            "message": f"save_to_chapter 超出允许范围 [1, {chapter + 1}]",
+            "requested": target_chapter,
+        })
+    target_dir = os.path.join(project_dir, "章节", f"卷{volume}")
+    target_file = os.path.join(target_dir, f"第{target_chapter:03d}章.md")
+    if target_chapter != chapter and not os.path.exists(target_file):
+        raise HTTPException(status_code=400, detail={
+            "message": f"目标章节 第{target_chapter:03d}章 不存在，禁止写入非当前章节",
+            "requested": target_chapter,
+        })
 
     if mode == "polish":
         target = (request.target_text or "").strip()
@@ -2274,25 +2321,781 @@ async def chapter_assist(
 
 请只输出续写的新内容（不要重复已有内容、不要输出标题和解释）。"""
 
-    try:
-        result = await agent.process({
-            "project_name": project_manager.current_project.name if project_manager.current_project else "未命名",
-            "volume": volume,
-            "chapter": chapter,
-            "outline": prompt,
-            "style": project_manager.current_project.style if project_manager.current_project else "硬核科幻",
-            "protagonist_name": default_names.get("protagonist", "萧远行"),
-            "heroine_name": default_names.get("heroine", "苏晚晴"),
-            "skip_missing_check": True,
-        })
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"AI 服务调用失败: {e}")
+    BLOCKING_TYPES = {
+        "json_residue", "json_braces", "english_line", "reasoning_line",
+        "markdown_residue", "placeholder_end", "empty",
+    }
+    base_payload = {
+        "project_name": project_meta.get("name", "未命名"),
+        "volume": volume,
+        "chapter": chapter,
+        "style": project_meta.get("style", "热血爽文"),
+        "genre": project_meta.get("genre", "玄幻"),
+        "protagonist_name": default_names.get("protagonist", "林渊"),
+        "heroine_name": default_names.get("heroine", "苏雨柔"),
+        "min_words": 300,  # 续写/润色为段落级产出，字数门槛放宽
+        "skip_missing_check": True,
+    }
 
-    if not result.success:
-        raise HTTPException(status_code=502, detail=result.error or "AI 生成失败")
+    # F11：结构层命中自动重试 1 次（附问题清单），两次失败终止且不落盘正文
+    clean_text = ""
+    issues: List[dict] = []
+    blocking: List[dict] = []
+    attempts_used = 0
+    result = None
+    for attempt in range(2):
+        payload = dict(base_payload, outline=prompt)
+        if attempt == 1:
+            payload["outline"] = prompt + (
+                "\n\n【格式重试】上一次输出未通过格式检查，请严格只输出纯正文，"
+                "禁止 JSON 结构、标题、解释、整行英文。需修正：\n"
+                + "\n".join(f"- {i['detail']}" for i in blocking)
+            )
+        try:
+            result = await agent.process(payload)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"AI 服务调用失败: {e}")
+        if not result.success:
+            # 502 必须能说明为什么失败：把自检 issues 透出来，否则只剩"已尝试3次"
+            review_issues = (result.metadata or {}).get("issues") or []
+            detail = result.error or "AI 生成失败"
+            if review_issues:
+                detail += "｜" + "；".join(str(i) for i in review_issues[:5])
+            raise HTTPException(status_code=502, detail=detail)
+        attempts_used = attempt + 1
+        clean_text = clean_model_output(result.content)
+        issues = check_structural_issues(clean_text)
+        blocking = [i for i in issues if i["type"] in BLOCKING_TYPES]
+        if not blocking:
+            break
 
-    # 落盘审校记录：润色 / 续写产出持久化（含原文片段，可追溯）
+    # F14：审校记录全链路快照（与落盘目标同源，按 target_chapter 存放）
     record_dir = os.path.join(project_dir, "审校记录", f"卷{volume}")
+    try:
+        os.makedirs(record_dir, exist_ok=True)
+        record_file = os.path.join(record_dir, f"第{target_chapter:03d}章.json")
+        records: List[dict] = []
+        if os.path.exists(record_file):
+            try:
+                with open(record_file, "r", encoding="utf-8") as f:
+                    records = json.load(f)
+            except Exception:
+                records = []
+        records.append({
+            "time": datetime.now().isoformat(),
+            "mode": mode,
+            "target": ((request.target_text or "")[:200] if mode == "polish" else (request.anchor or "")[:200]),
+            "instruction": (request.instruction or "")[:300],
+            "requested_save_to_chapter": request.save_to_chapter,
+            "target_chapter": target_chapter,
+            "target_file": target_file,
+            "attempts": attempts_used,
+            "result": result.content,
+            "clean_result": clean_text,
+            "raw_word_count": len(result.content),
+            "effective_word_count": count_effective_chars(clean_text),
+            "structural_issues": blocking,
+        })
+        with open(record_file, "w", encoding="utf-8") as f:
+            json.dump(records, f, ensure_ascii=False, indent=2)
+        saved = True
+        saved_to = os.path.join("审校记录", f"卷{volume}", f"第{target_chapter:03d}章.json")
+    except Exception:
+        saved, saved_to = False, ""
+
+    raw_chars = len(clean_text)
+    effective_words = count_effective_chars(clean_text)
+
+    # 两次尝试仍命中断言：不落盘，结果与问题清单均已在审校记录中可追溯
+    if blocking:
+        raise HTTPException(status_code=422, detail={
+            "message": "AI 输出未通过结构质量检查（已自动重试 1 次），未写入章节；原始结果已保存到审校记录",
+            "issues": blocking,
+            "record": saved_to if saved else None,
+            "attempts": attempts_used,
+        })
+
+    # F12 语义层（关系/称呼 + 串名）：只标记不改写，不阻断落盘（作家主权）
+    rel_map = load_relationships(project_dir)
+    legal_names = {v for v in (default_names or {}).values() if isinstance(v, str)}
+    for speaker, spec in (rel_map or {}).items():
+        legal_names.add(speaker)
+        for target in ((spec or {}).get("relations") or {}):
+            legal_names.add(target)
+    semantic_issues = check_semantic_issues(clean_text, rel_map) + check_name_drift(
+        clean_text,
+        collect_foreign_names(project_manager.projects_root, project_id, legal_names),
+    )
+
+    # 追加写入目标章节文件 + 写后回读校验（F09 L3 / F13）
+    saved_to_chapter = None
+    new_sha = None
+    chapter_save_error = None
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+        old_content = None
+        if os.path.exists(target_file):
+            with open(target_file, "r", encoding="utf-8") as f:
+                old_content = f.read()
+            combined = old_content.rstrip() + "\n\n" + clean_text + "\n"
+        else:
+            combined = clean_text + "\n"
+        with open(target_file, "w", encoding="utf-8") as f:
+            f.write(combined)
+        # 回读：内容必须与写入完全一致，否则回滚
+        with open(target_file, "r", encoding="utf-8") as f:
+            written = f.read()
+        if written != combined:
+            if old_content is not None:
+                with open(target_file, "w", encoding="utf-8") as f:
+                    f.write(old_content)
+            else:
+                os.remove(target_file)
+            raise RuntimeError("写后回读内容不一致，已回滚")
+        new_sha = hashlib.sha256(written.encode("utf-8")).hexdigest()
+        saved_to_chapter = os.path.join("章节", f"卷{volume}", f"第{target_chapter:03d}章.md")
+        # F17：落盘成功后同步项目统计（有效字数增量）
+        _bump_project_words(project_dir, project_id, effective_words)
+    except Exception as e:
+        chapter_save_error = str(e)
+        saved_to_chapter = None
+
+    return {
+        "success": True,
+        "mode": mode,
+        "text": clean_text,
+        "word_count": effective_words,   # 兼容字段：改为有效字数口径
+        "raw_chars": raw_chars,
+        "saved": saved,
+        "saved_to": saved_to,
+        "saved_to_chapter": saved_to_chapter,
+        "new_sha": new_sha,
+        "attempts": attempts_used,
+        "quality_warnings": [
+            i for i in issues if i["type"] in ("double_punct", "duplicate_word")
+        ] + semantic_issues,
+        "needs_review": bool(semantic_issues),
+        "chapter_save_error": chapter_save_error,
+    }
+
+
+class AutoChapterRequest(BaseModel):
+    """F18 一键整章：大纲 → 正文 → 自审 → 评分 → 落盘"""
+    outline: Optional[str] = ""
+    character_info: Optional[str] = ""
+    world_info: Optional[str] = ""
+    instruction: Optional[str] = ""
+    save: bool = True                 # False 时只生成并评分，不落盘
+    overwrite: bool = False           # 章节已存在且非空时默认拒绝覆盖
+    score: bool = True                # 是否调用校审 Agent 评分
+    summarize: bool = True            # 落盘后是否生成章节摘要并写真相文件
+    min_words: int = 1200
+    ending_at: Optional[str] = ""     # 结尾落点：正文必须写到这个画面即止（结构化约束）
+
+
+# 落点前不该出现的"收束/离场"过渡词：出现即视为"先离场、再把落点句贴到最后"
+ENDING_EXIT_WORDS = (
+    "转身", "迈步", "迈开", "走向", "走去", "离开", "背影", "渐行渐远",
+    "新的篇章", "新的故事", "才刚刚开始", "明日", "来日", "踏上", "踏出", "退出", "前往", "告辞",
+)
+
+# 落点前 40 字内的场景硬切换词：说明落点句是从另一个画面"切"过去的，不是停在那里
+ENDING_SWITCH_WORDS = ("与此同时", "同一时间", "另一边", "而在", "就在这时", "忽然", "然而")
+
+
+def _check_ending(text: str, ending_at: str) -> Dict[str, Any]:
+    """检查正文是否"停在"声明的结尾画面。只做标记，不改写正文。
+
+    旧判据只看落点二元组是否出现在末 400 字——对"先写转身/走向新篇章，再把落点句
+    贴到最后一行"是宽容的，hit=True 并不代表落点收住。这里补两条硬判据，三条全满足才算 hit：
+      1) tail_ok：落点句末端之后不得再有实质内容（允许 ≤10 个标点/空白）；
+      2) exit_words：落点句起点前 150 字内不得出现离场/预告词。
+    """
+    tail = (text or "").strip()[-400:]
+    grams = [ending_at[i:i + 2] for i in range(max(0, len(ending_at) - 1))]
+    grams = [g for g in grams if re.fullmatch(r"[\u4e00-\u9fa5]{2}", g)]
+    if not grams:
+        return {"declared": ending_at, "hit": None, "ratio": None, "tail": tail}
+    uniq = set(grams)
+    ratio = sum(1 for g in uniq if g in tail) / len(uniq)
+
+    # 落点句末端：最后一个命中二元组的位置
+    last_pos = -1
+    for g in uniq:
+        p = tail.rfind(g)
+        if p > last_pos:
+            last_pos = p
+    residual = re.sub(r"[\s\W_]", "", tail[last_pos + 2:]) if last_pos >= 0 else ""
+    tail_ok = last_pos >= 0 and len(residual) <= 10
+
+    # 落点句起点（按声明长度回退），检查它之前是否已在收场
+    start = max(0, last_pos - max(0, len(ending_at) - 2)) if last_pos >= 0 else 0
+    before = tail[max(0, start - 150):start]
+    exit_words = [w for w in ENDING_EXIT_WORDS if w in before]
+    near = tail[max(0, start - 40):start]
+    switch_words = [w for w in ENDING_SWITCH_WORDS if w in near]
+
+    if ratio < 0.5:
+        reason = f"落点未命中（ratio={ratio:.2f}）"
+    elif not tail_ok:
+        reason = f"落点句之后仍有 {len(residual)} 字内容"
+    elif exit_words:
+        reason = "落点前出现离场过渡：" + "／".join(exit_words)
+    elif switch_words:
+        reason = "落点句由另一个画面硬切过来：" + "／".join(switch_words)
+    else:
+        reason = "ok"
+
+    return {
+        "declared": ending_at,
+        "hit": bool(ratio >= 0.5 and tail_ok and not exit_words and not switch_words),
+        "ratio": round(ratio, 2),
+        "tail_ok": tail_ok,
+        "residual_chars": len(residual),
+        "exit_words": exit_words,
+        "switch_words": switch_words,
+        "reason": reason,
+        "tail": tail,
+    }
+
+
+SEMANTIC_ENDING_PROMPT = """你在做小说结尾判定。只判断，不改写，不评价文笔。
+
+【声明的结尾画面】
+「{ending_at}」
+
+【正文最后 400 字】
+{tail}
+
+按顺序做四步：
+1. 在最后 400 字里找到「声明的结尾画面」出现的位置。
+2. 把紧挨在这个画面**之前**的那一句话，原样抄出来。
+3. 判断这两句的接续关系：
+   - 「同场景」：前句在**推进动作或对话**（谁做了什么、谁说了什么、谁看向哪里），结尾画面接着这批人在同一地点继续。
+   - 「硬接」：前句是**描写或收束**——气氛变得如何、景象如何、名字/器物呈现什么状态、众人如何感慨、对后文的预告或总结；场景已经停住，而结尾画面突然另起一个动作或人物。
+   - 判断依据是前句在"做事"还是在"描写/收束"，不是主语是谁。
+4. 看结尾画面之后还有没有别的内容。
+
+只输出一个 JSON，不要解释：
+{{"prev_line": "原样抄出的前一句", "previous_is_same_scene": true 或 false, "stops_at_ending": true 或 false, "reason": "20 字以内"}}
+其中 stops_at_ending 只有在「previous_is_same_scene 为 true」且「画面之后没有别的内容」时才为 true。"""
+
+
+async def _check_ending_semantic(agent, text: str, ending_at: str) -> Dict[str, Any]:
+    """一次轻量 LLM 判定：正文是否停在该画面。只标记，不改写。
+
+    词表法抓不到「纯描写但仍是另一个画面」，这里补的就是这类漏判。
+    任何失败（超时/通道/解析）都返回 checked=False，让调用方退回规则判定，不阻塞主流程。
+    通道走"自动调度"会落到不同模型（实测出现过 nemotron / agnes），单次判定不稳，
+    因此失败重试一次，两次都拿不到结论才降级。
+    """
+    tail = (text or "").strip()[-400:]
+    prompt = SEMANTIC_ENDING_PROMPT.format(ending_at=ending_at, tail=tail)
+
+    # 两次判定必须落在同一个模型上。agents 的 model_name 常是「自动调度」，交给路由器会在
+    # 两次调用之间落到不同模型（实测 nemotron / agnes），结论天然不一致 → 每次都只能转人工。
+    # 先把「自动调度」解析成具体模型并固化，再以 temperature=0 调两次做一致性校验。
+    fixed_model = (getattr(getattr(agent, "config", None), "model_name", "") or "").strip()
+    try:
+        router = getattr(agent.model_manager, "router", None)
+        if router is not None and fixed_model in ("", "自动调度", "auto"):
+            picked = router.select_model(task_type="chapter_write")
+            if picked:
+                fixed_model = picked
+                logger.info("语义复核固化模型：自动调度 -> %s", picked)
+    except Exception as e:  # noqa: BLE001  解析失败不阻塞，退回自动调度
+        logger.warning("语义复核固化模型失败，退回自动调度：%s", e)
+
+    verdicts = []
+    details = []
+    models_used = []
+    last_err = ""
+    first_model_used = ""
+    for attempt in range(2):
+        # 第二次锁定第一次实际使用的模型，避免路由 fallback 让两次落在不同模型上
+        prefer = first_model_used or fixed_model
+        try:
+            resp = await asyncio.wait_for(
+                agent.model_manager.call_model(
+                    # 300 会被推理型模型的自省段吃光，只剩围栏「```」，判据无法解析（实测两次）
+                    prefer, prompt, max_tokens=1500, temperature=0.0
+                ),
+                timeout=30,
+            )
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
+            continue
+        if not resp or not resp.get("success"):
+            last_err = (resp or {}).get("error") or "模型调用失败"
+            continue
+
+        # ModelManager 返回 {"success", "response", ...}；兼容 content 键
+        raw = resp.get("response") or resp.get("content") or ""
+        used = resp.get("model_used") or prefer
+        if attempt == 0:
+            first_model_used = used
+        models_used.append(used)
+        data = _extract_json_object(raw)
+        stops = data.get("stops_at_ending")
+        same_scene = data.get("previous_is_same_scene")
+        if not isinstance(stops, bool):
+            last_err = "输出无法解析"
+            details.append({"attempt": attempt + 1, "raw": raw[:120]})
+            continue
+
+        verdicts.append(stops)
+        details.append({
+            "attempt": attempt + 1,
+            "stops_at_ending": stops,
+            "previous_is_same_scene": same_scene if isinstance(same_scene, bool) else None,
+            "prev_line": str(data.get("prev_line") or "")[:120],
+            "reason": str(data.get("reason") or "")[:60],
+            "model_used": resp.get("model_used") or "",
+        })
+
+    # 模型不同 → 结论不可比，直接按不确定处理（不能拿两个模型的判断当一致性校验）
+    if len(models_used) >= 2 and models_used[0] != models_used[1]:
+        return {
+            "checked": False,
+            "error": f"两次判定落到不同模型（{models_used[0]} / {models_used[1]}），按不确定处理（退回规则结果）",
+            "models_used": models_used,
+            "attempts": details,
+        }
+    if len(verdicts) == 2 and verdicts[0] != verdicts[1]:
+        return {
+            "checked": False,
+            "error": "两次判定结论不一致，按不确定处理（退回规则结果）",
+            "attempts": details,
+        }
+    if not verdicts:
+        out = {"checked": False, "error": last_err or "语义判定失败",
+               "models_used": models_used, "attempts": details}
+        return out
+
+    d = details[-1]
+    return {
+        "checked": True,
+        "stops_at_ending": d["stops_at_ending"],
+        "previous_is_same_scene": d.get("previous_is_same_scene"),
+        "prev_line": d.get("prev_line", ""),
+        "reason": d.get("reason", ""),
+        "model_used": d.get("model_used", ""),
+        "attempts": len(details),
+        "samples": len(verdicts),
+    }
+
+
+def _suggest_ending_cut(text: str, ending_at: str) -> Dict[str, Any]:
+    """给出"可删除的过渡段"建议。只建议，不改写正文，供人工/UI 一键处置。
+
+    只在语义判定「前一句不是同一场景」时才有意义：那个前段就是被硬接上来的另一个画面。
+    """
+    paras = [p.strip() for p in re.split(r"\n+", text or "") if p.strip()]
+    if len(paras) < 2:
+        return {}
+    last = paras[-1]
+    key = (ending_at or "").strip()[:12]
+    if not key or key not in last:
+        # 落点句不在末段（跨段或后面还有字），不做整段删除建议
+        return {}
+    prev = paras[-2]
+    if len(prev) < 20:
+        return {}
+    return {
+        "position": "落点句前一段",
+        "text": prev,
+        "chars": len(prev),
+        "note": "仅为建议：删除该段后需人工确认结尾衔接，系统不改写正文",
+    }
+
+
+def _apply_ending_semantic(ending_check: Dict[str, Any], sem: Dict[str, Any],
+                           text: str, ending_at: str) -> Dict[str, Any]:
+    """把语义结论合并进 ending_check。
+
+    保底原则：语义只做标记、绝不改写 hit——
+      - 判到位且认为贴尾：semantic_suspect，给删除建议，要求人工复核；
+      - 判到位且认为收住了：不加任何标记；
+      - 没判成（两次不一致 / 全部通道失败 / 解析失败 / 抛异常）：semantic_unverified，
+        同样要求人工复核。**模型没复核成功时不能当默认通过。**
+    """
+    ending_check["semantic"] = sem
+
+    if not sem.get("checked"):
+        ending_check["semantic_unverified"] = True
+        ending_check["manual_review_required"] = True
+        ending_check["semantic_note"] = (
+            "语义复核未成功，已转人工复核：" + (sem.get("error") or "未知原因")
+        )
+        return ending_check
+
+    if sem.get("stops_at_ending") is False:
+        ending_check["semantic_suspect"] = True
+        ending_check["manual_review_required"] = True
+        ending_check["semantic_note"] = "语义存疑（未据此改判）：" + (sem.get("reason") or "")
+        if sem.get("previous_is_same_scene") is False:
+            sug = _suggest_ending_cut(text, ending_at)
+            if sug:
+                ending_check["suggested_cut"] = sug
+    return ending_check
+
+
+async def _run_ending_semantic(agent, ending_check: Dict[str, Any], text: str, ending_at: str) -> None:
+    """规则命中后跑语义，并合并结果。任何异常都落到「未复核成功 → 人工复核」。"""
+    try:
+        sem = await _check_ending_semantic(agent, text, ending_at)
+    except Exception as e:
+        sem = {"checked": False, "error": f"{type(e).__name__}: {e}"}
+    _apply_ending_semantic(ending_check, sem, text, ending_at)
+
+
+def _notify_manual_review(project_id: str, volume: int, chapter: int,
+                          ending_check: Dict[str, Any]) -> None:
+    """保底：结尾需人工复核时写一条站内通知（按其通知设置尝试邮件/桌面）。
+
+    任何异常只记 warning，不影响生成本身。
+    """
+    try:
+        from src.api.routers.notifications import (  # 延迟导入，避免启动期循环
+            NS, TYPE_TASK, _get_settings, _dnd_active, _deliver_mark, _send_mail,
+        )
+        from src.core import platform_store
+
+        s = _get_settings()
+        muted = bool(s.get("dnd_enabled")) and _dnd_active(
+            str(s.get("dnd_start", "22:00")), str(s.get("dnd_end", "08:00"))
+        )
+        dm = _deliver_mark(muted)
+        ec = ending_check or {}
+        reason = ec.get("semantic_note") or "结尾需复核"
+        cut = ec.get("suggested_cut") or {}
+        body = f"第{volume}卷第{chapter}章结尾：{reason}"
+        if ec.get("semantic_unverified"):
+            body += "（模型未完成复核，按未通过处理）"
+        if cut.get("text"):
+            body += f"\n建议删除落点前一段（{cut.get('chars')}字）：{str(cut.get('text'))[:80]}…"
+
+        key = f"chapter_{project_id}_{volume}_{chapter}_ending_review"
+        ev = {
+            "type": TYPE_TASK, "title": "章节结尾需人工复核", "body": body,
+            "time": datetime.utcnow().isoformat(), "read": False,
+            "target": "/projects",  # 前端无章节详情路由，指向项目列表，章节信息在 body 里
+            **dm,
+        }
+        ev["email_delivered"] = _send_mail(ev)
+        ev["desktop_state"] = "trigger" if dm.get("desktop_push") else "off"
+        platform_store.put(NS, key, ev)
+        logger.warning("[R9] 章节结尾转人工复核 %s-%s-%s：%s", project_id, volume, chapter, reason)
+    except Exception as e:
+        logger.warning("人工复核通知写入失败（不影响生成）：%s", e)
+
+
+def _extract_json_object(text: str) -> Dict[str, Any]:
+    """从模型输出中截取首个平衡的 JSON 对象（容忍前导说明、```围栏、尾部噪声）。"""
+    if not isinstance(text, str) or not text.strip():
+        return {}
+    t = text.strip()
+    t = re.sub(r"^```(?:json)?\s*", "", t)
+    t = re.sub(r"\s*```$", "", t)
+    start = t.find("{")
+    if start < 0:
+        return {}
+    depth, in_str, esc = 0, False, False
+    for i in range(start, len(t)):
+        ch = t[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        data = json.loads(t[start:i + 1], strict=False)
+                    except Exception:
+                        return {}
+                    return data if isinstance(data, dict) else {}
+    return {}
+
+
+async def _score_chapter(project_id: str, project_dir: str, content: str) -> Dict[str, Any]:
+    """
+    F18 评分步骤：复用校审 Agent，返回 {score, issues, summary}。
+    任何失败都返回 {"error": ...}，不阻断已落盘的正文。
+    """
+    agent = agents.get("校审")
+    if agent is None:
+        return {"error": "校审 Agent 未就绪"}
+    names_file = os.path.join(project_dir, "names.json")
+    names = {"protagonist": "林渊", "heroine": "苏雨柔"}
+    if os.path.exists(names_file):
+        try:
+            with open(names_file, "r", encoding="utf-8") as f:
+                names = json.load(f)
+        except Exception:
+            pass
+    prompt = f"""## 审核任务
+对以下章节做一次全面审核，只输出 JSON。
+
+## 章节内容
+{content[:6000]}
+
+## 章节信息
+- 主角：{names.get('protagonist')}
+- 女主：{names.get('heroine')}
+
+## 审核要求
+1. 角色问题：人名错误、性格不一致、行为逻辑问题
+2. 剧情问题：逻辑漏洞、前后矛盾、节奏问题
+3. 文风问题：重复用词、句式单一、AI 痕迹
+4. 一致性问题：与已有设定冲突
+
+## 输出格式
+{{"score": 85, "issues": [{{"type": "error|warning|suggestion", "category": "角色|剧情|文风|一致性", "location": "", "original": "", "suggested": "", "reason": ""}}], "summary": "整体评价"}}
+直接输出 JSON，不要有其他内容。"""
+    try:
+        raw = agent.call_model(prompt)
+        if asyncio.iscoroutine(raw):
+            raw = await raw
+        if isinstance(raw, dict) and not raw.get("success", True) and not raw.get("response"):
+            return {"error": raw.get("error") or "校审模型调用失败"}
+        text = raw.get("response", raw.get("content", "")) if isinstance(raw, dict) else str(raw)
+        data = _extract_json_object(text)
+        if not data:
+            return {"error": "无法解析审核结果", "raw_response": (text or "")[:300]}
+        return {
+            "score": data.get("score"),
+            "issues": data.get("issues") or [],
+            "summary": data.get("summary", ""),
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+async def _summarize_and_commit(project_id: str, project_dir: str, clean_text: str,
+                                chapter: int, volume: int, title: str,
+                                effective_words: int, agent) -> Dict[str, Any]:
+    """生成章节摘要并写入真相文件；失败只返回 error，不影响已落盘正文。"""
+    try:
+        # 摘要在与评分并发时容易撞上模型限流/推理耗尽，失败重试一次（串行、无并发压力）
+        summary_data = {}
+        for attempt in range(2):
+            summary_data = await agent.generate_chapter_summary(
+                content=clean_text,
+                chapter=chapter,
+                volume=volume,
+                word_count=effective_words,
+            )
+            if not summary_data.get("error"):
+                break
+            if attempt == 0:
+                await asyncio.sleep(1.5)
+        if summary_data.get("error"):
+            return {"saved": False, "error": summary_data["error"],
+                    "raw_head": summary_data.get("raw_head", "")}
+        from src.core.tracking_manager import ChapterSummary
+        truth_manager = get_truth_manager(project_id)
+        summary = ChapterSummary(
+            chapter=chapter,
+            volume=volume,
+            # 标题权威来源是落盘正文首行（读者/章节列表看到的都是它）。
+            # 摘要模型会自拟一个标题（第 22 章「夜火残符」/第 24 章「第一百块碑」），
+            # 若优先用它就会出现「摘要标题 ≠ 正文标题」；因此标题非空时以正文标题为准。
+            title=(title or "").strip() or (summary_data.get("title") or "").strip() or f"第{chapter}章",
+            characters_appeared=summary_data.get("characters_appeared") or [],
+            key_events=summary_data.get("key_events") or [],
+            state_changes=summary_data.get("state_changes") or [],
+            hooks_planted=summary_data.get("hooks_planted") or [],
+            hooks_resolved=summary_data.get("hooks_resolved") or [],
+            word_count=effective_words,
+        )
+        truth_manager.add_chapter_summary(summary)
+        truth_manager.create_snapshot(chapter, volume)
+        truth_manager.update_world_state(current_chapter=chapter, current_volume=volume)
+        return {
+            "saved": True,
+            "title": summary.title,
+            "characters_appeared": summary.characters_appeared,
+            "key_events": summary.key_events,
+            "hooks_planted": summary.hooks_planted,
+            "hooks_resolved": summary.hooks_resolved,
+        }
+    except Exception as e:
+        return {"saved": False, "error": str(e)}
+
+
+@router.post("/projects/{project_id}/chapters/{volume}/{chapter}/auto-chapter")
+async def auto_chapter(project_id: str, volume: int, chapter: int,
+                       request: AutoChapterRequest,
+                       user: dict = Depends(require_auth)):
+    """
+    F18 一键整章流水线。
+
+    一条链完成：生成正文 → 结构守门（命中自动重试 1 次）→ 语义标记 →
+    落盘 + 回读校验 → 评分 → 审校记录快照，并返回分段耗时。
+    """
+    t_start = time.perf_counter()
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.exists(project_dir):
+        raise HTTPException(status_code=404, detail="Project not found")
+    if volume < 1 or chapter < 1:
+        raise HTTPException(status_code=400, detail="volume / chapter 必须为正整数")
+
+    chapters_dir = os.path.join(project_dir, "章节", f"卷{volume}")
+    os.makedirs(chapters_dir, exist_ok=True)
+    chapter_file = os.path.join(chapters_dir, f"第{chapter:03d}章.md")
+
+    # 防毁稿：已存在且非空时需显式 overwrite
+    exists_nonempty = False
+    if os.path.exists(chapter_file):
+        with open(chapter_file, "r", encoding="utf-8") as f:
+            exists_nonempty = bool(f.read().strip())
+    if exists_nonempty and not request.overwrite:
+        raise HTTPException(status_code=409, detail={
+            "message": f"第{chapter:03d}章 已存在且非空，如需覆盖请传 overwrite=true",
+            "file": os.path.join("章节", f"卷{volume}", f"第{chapter:03d}章.md"),
+        })
+
+    names_file = os.path.join(project_dir, "names.json")
+    default_names = {"protagonist": "林渊", "heroine": "苏雨柔"}
+    if os.path.exists(names_file):
+        with open(names_file, "r", encoding="utf-8") as f:
+            default_names = json.load(f)
+
+    project_meta = {}
+    meta_file = os.path.join(project_dir, "project.json")
+    if os.path.exists(meta_file):
+        with open(meta_file, "r", encoding="utf-8") as f:
+            project_meta = json.load(f)
+
+    agent = agents.get("笔墨")
+    if agent is None:
+        raise HTTPException(status_code=503, detail="笔墨 Agent 未就绪")
+
+    # 写前自检：前面有章节被改过、摘要还停在旧正文时，先把记忆补上，
+    # 否则这一章会承接"已不存在的剧情"。失败不阻断写作，但要在响应里可见。
+    stale_rebuilt = []
+    try:
+        from src.core.truth_rebuild import rebuild_chapter_summary
+        tm = get_truth_manager(project_id)
+        for s in tm.list_stale_summaries():
+            if s.chapter >= chapter:
+                continue
+            r = await rebuild_chapter_summary(project_dir, s.volume, s.chapter, agent, tm)
+            stale_rebuilt.append({
+                "chapter": s.chapter,
+                "ok": bool(r.get("ok")),
+                "error": r.get("error") if not r.get("ok") else "",
+            })
+            logger.info("写前重建第%s章摘要：ok=%s", s.chapter, r.get("ok"))
+    except Exception as e:
+        logger.warning("写前摘要重建失败：%s", e)
+        stale_rebuilt.append({"chapter": None, "ok": False, "error": str(e)})
+
+    outline = (request.outline or "").strip()
+    if not outline:
+        outline = (
+            f"请撰写第{volume}卷第{chapter}章完整正文，承接前文情节自然推进，"
+            f"本章需有明确冲突与结尾钩子，约 {request.min_words}-{int(request.min_words * 1.6)} 字。"
+        )
+    if request.instruction:
+        outline += f"\n\n补充要求：{request.instruction}"
+
+    # 结尾落点交给笔墨 Agent 渲染成独立硬指标段：
+    # 实测只塞进 outline 时模型当参考，写到落点后继续铺（出塔/黄昏/誓言），1263 字即收尾。
+    ending_at = (request.ending_at or "").strip()
+
+    BLOCKING_TYPES = {
+        "json_residue", "json_braces", "english_line", "reasoning_line",
+        "markdown_residue", "placeholder_end", "empty",
+    }
+    base_payload = {
+        "project_name": project_meta.get("name", "未命名"),
+        "volume": volume,
+        "chapter": chapter,
+        "style": project_meta.get("style", "热血爽文"),
+        "genre": project_meta.get("genre", "玄幻"),
+        "protagonist_name": default_names.get("protagonist", "林渊"),
+        "heroine_name": default_names.get("heroine", "苏雨柔"),
+        "character_info": request.character_info or "",
+        "world_info": request.world_info or "",
+        "min_words": request.min_words,
+        "ending_at": ending_at,
+        "skip_missing_check": True,
+    }
+
+    t_gen = time.perf_counter()
+    clean_text = ""
+    issues: List[dict] = []
+    blocking: List[dict] = []
+    attempts_used = 0
+    result = None
+    title = ""
+    for attempt in range(2):
+        payload = dict(base_payload, outline=outline)
+        if attempt == 1:
+            payload["outline"] = outline + (
+                "\n\n【格式重试】上一次输出未通过格式检查，请严格只输出纯正文，"
+                "禁止 JSON 结构、标题、解释、整行英文。需修正：\n"
+                + "\n".join(f"- {i['detail']}" for i in blocking)
+            )
+        try:
+            result = await agent.process(payload)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"AI 服务调用失败: {e}")
+        if not result.success:
+            # 502 必须能说明为什么失败：把自检 issues 透出来，否则只剩"已尝试3次"
+            review_issues = (result.metadata or {}).get("issues") or []
+            detail = result.error or "AI 生成失败"
+            if review_issues:
+                detail += "｜" + "；".join(str(i) for i in review_issues[:5])
+            raise HTTPException(status_code=502, detail=detail)
+        attempts_used = attempt + 1
+        clean_text = clean_model_output(result.content)
+        title = ((result.metadata or {}).get("title") or "").strip()
+        issues = check_structural_issues(clean_text)
+        blocking = [i for i in issues if i["type"] in BLOCKING_TYPES]
+        if not blocking:
+            break
+    gen_ms = int((time.perf_counter() - t_gen) * 1000)
+
+    # 语义层：只标记不改写
+    rel_map = load_relationships(project_dir)
+    legal_names = {v for v in (default_names or {}).values() if isinstance(v, str)}
+    for speaker, spec in (rel_map or {}).items():
+        legal_names.add(speaker)
+        for target in ((spec or {}).get("relations") or {}):
+            legal_names.add(target)
+    semantic_issues = check_semantic_issues(clean_text, rel_map) + check_name_drift(
+        clean_text, collect_foreign_names(project_manager.projects_root, project_id, legal_names),
+    )
+
+    effective_words = count_effective_chars(clean_text)
+    raw_chars = len(clean_text)
+
+    # R9：结尾落点检查（有声明才查；只标记，不改写正文）
+    ending_check = _check_ending(clean_text, request.ending_at.strip()) if (request.ending_at or "").strip() else None
+    # 规则判过之后再用一次 LLM 语义判定：词表抓不到"纯描写但仍是另一个画面"。
+    # 只在规则命中时调用，省一次开销；判定失败退回规则结果，不影响主流程。
+    if ending_check is not None and ending_check.get("hit"):
+        await _run_ending_semantic(agent, ending_check, clean_text, request.ending_at.strip())
+    # 保底：模型没复核成功、或语义存疑，都转人工复核并落一条通知
+    if ending_check is not None and ending_check.get("manual_review_required"):
+        _notify_manual_review(project_id, volume, chapter, ending_check)
+
+
+    # 审校记录：阻断与成功都留痕（与落盘目标同源）
+    record_dir = os.path.join(project_dir, "审校记录", f"卷{volume}")
+    record_saved = False
     try:
         os.makedirs(record_dir, exist_ok=True)
         record_file = os.path.join(record_dir, f"第{chapter:03d}章.json")
@@ -2305,42 +3108,196 @@ async def chapter_assist(
                 records = []
         records.append({
             "time": datetime.now().isoformat(),
-            "mode": mode,
-            "target": ((request.target_text or "")[:200] if mode == "polish" else (request.anchor or "")[:200]),
+            "mode": "auto_chapter",
+            "instruction": (request.instruction or "")[:300],
+            "outline": outline[:300],
+            "target_chapter": chapter,
+            "target_file": chapter_file,
+            "attempts": attempts_used,
             "result": result.content,
-            "word_count": len(result.content),
+            "clean_result": clean_text,
+            "raw_word_count": len(result.content),
+            "effective_word_count": effective_words,
+            "structural_issues": blocking,
+            "semantic_issues": semantic_issues,
+            "title": title,
         })
         with open(record_file, "w", encoding="utf-8") as f:
             json.dump(records, f, ensure_ascii=False, indent=2)
-        saved = True
-        saved_to = os.path.join("审校记录", f"卷{volume}", f"第{chapter:03d}章.json")
+        record_saved = True
     except Exception:
-        saved, saved_to = False, ""
+        pass
 
+    if blocking:
+        raise HTTPException(status_code=422, detail={
+            "message": "AI 输出未通过结构质量检查（已自动重试 1 次），未写入章节；原始结果已保存到审校记录",
+            "issues": blocking,
+            "record": os.path.join("审校记录", f"卷{volume}", f"第{chapter:03d}章.json") if record_saved else None,
+            "attempts": attempts_used,
+        })
+
+    # 落盘（或仅返回）
+    saved_to_chapter = None
+    new_sha = None
+    chapter_save_error = None
+    if request.save:
+        try:
+            old_content = None
+            if os.path.exists(chapter_file):
+                with open(chapter_file, "r", encoding="utf-8") as f:
+                    old_content = f.read()
+            head = f"# 第{chapter:03d}章 {title}".rstrip() if title else f"# 第{chapter:03d}章"
+            combined = f"{head}\n\n{clean_text}\n"
+            with open(chapter_file, "w", encoding="utf-8") as f:
+                f.write(combined)
+            with open(chapter_file, "r", encoding="utf-8") as f:
+                written = f.read()
+            if written != combined:
+                if old_content is not None:
+                    with open(chapter_file, "w", encoding="utf-8") as f:
+                        f.write(old_content)
+                else:
+                    os.remove(chapter_file)
+                raise RuntimeError("写后回读内容不一致，已回滚")
+            new_sha = hashlib.sha256(written.encode("utf-8")).hexdigest()
+            saved_to_chapter = os.path.join("章节", f"卷{volume}", f"第{chapter:03d}章.md")
+            _bump_project_words(project_dir, project_id, effective_words)
+        except Exception as e:
+            chapter_save_error = str(e)
+            saved_to_chapter = None
+            new_sha = None
+
+    # 评分与摘要：都只依赖成稿，并行执行；各自失败互不影响已落盘正文
+    score_data: Dict[str, Any] = {}
+    summary_result: Dict[str, Any] = {"saved": False, "skipped": True}
+    post_ms = 0
+    do_summary = bool(request.summarize and request.save and saved_to_chapter)
+    if request.score or do_summary:
+        t_post = time.perf_counter()
+        if request.score and do_summary:
+            score_data, summary_result = await asyncio.gather(
+                _score_chapter(project_id, project_dir, clean_text),
+                _summarize_and_commit(project_id, project_dir, clean_text,
+                                      chapter, volume, title, effective_words, agent),
+            )
+        elif request.score:
+            score_data = await _score_chapter(project_id, project_dir, clean_text)
+        else:
+            summary_result = await _summarize_and_commit(
+                project_id, project_dir, clean_text,
+                chapter, volume, title, effective_words, agent,
+            )
+        post_ms = int((time.perf_counter() - t_post) * 1000)
+
+    # 标题回填：模型没按 JSON 信封返回时 metadata.title 为空，落盘首行只剩「# 第NNN章」。
+    # 摘要刚生成过、手里有真实标题，这里补回标题行，避免章节列表/导出全靠"无标题"。
+    if saved_to_chapter and not title:
+        _sum_title = (summary_result.get("title") or "").strip()
+        if _sum_title:
+            try:
+                with open(chapter_file, "r", encoding="utf-8") as f:
+                    cur = f.read()
+                first = cur.splitlines()[0] if cur else ""
+                if first.strip() == f"# 第{chapter:03d}章":
+                    fixed = f"# 第{chapter:03d}章 {_sum_title}\n" + cur[len(first):]
+                    with open(chapter_file, "w", encoding="utf-8") as f:
+                        f.write(fixed)
+                    with open(chapter_file, "r", encoding="utf-8") as f:
+                        if not f.read().startswith(f"# 第{chapter:03d}章 {_sum_title}"):
+                            raise RuntimeError("回读校验失败")
+                    title = _sum_title
+                    logger.info("第%s章标题回填：%s", chapter, _sum_title)
+            except Exception as e:
+                logger.warning("章节标题回填失败：%s", e)
+
+    total_ms = int((time.perf_counter() - t_start) * 1000)
     return {
-        "success": True,
-        "mode": mode,
-        "text": result.content,
-        "word_count": len(result.content),
-        "saved": saved,
-        "saved_to": saved_to,
+        "success": chapter_save_error is None,
+        "text": clean_text,
+        "content": clean_text,   # 兼容 write_chapter 的字段名（两者同义，未来统一为 content）
+        "title": title,
+        "word_count": effective_words,
+        "raw_chars": raw_chars,
+        "saved": saved_to_chapter is not None,
+        "saved_to_chapter": saved_to_chapter,
+        "new_sha": new_sha,
+        "attempts": attempts_used,
+        "summary_saved": bool(summary_result.get("saved")),
+        "summary": ({"title": summary_result.get("title"),
+                     "key_events": summary_result.get("key_events"),
+                     "hooks_planted": summary_result.get("hooks_planted"),
+                     "hooks_resolved": summary_result.get("hooks_resolved")}
+                    if summary_result.get("saved") else None),
+        "truth_error": summary_result.get("error"),
+        "quality_warnings": [
+            i for i in issues if i["type"] in ("double_punct", "duplicate_word")
+        ] + semantic_issues,
+        "needs_review": (bool(semantic_issues) or bool(score_data.get("issues"))
+                         or any(not x["ok"] for x in stale_rebuilt)
+                         or (ending_check is not None and ending_check.get("hit") is False)
+                         or (ending_check is not None and bool(ending_check.get("manual_review_required")))),
+        "stale_rebuilt": stale_rebuilt,
+        "ending_check": ending_check,
+        "score": score_data.get("score"),
+        "score_issues": score_data.get("issues", []),
+        "score_summary": score_data.get("summary", ""),
+        "score_error": score_data.get("error"),
+        "record_saved": record_saved,
+        "chapter_save_error": chapter_save_error,
+        "timings_ms": {
+            "generate": gen_ms,
+            "score": post_ms if request.score else 0,
+            "summary": post_ms if do_summary else 0,
+            "post": post_ms,
+            "total": total_ms,
+        },
     }
 
 
 @router.get("/projects/{project_id}/chapters/{volume}/{chapter}/assist-records")
 async def chapter_assist_records(project_id: str, volume: int, chapter: int,
+                                 target_chapter: Optional[int] = None,
                                  user: dict = Depends(require_auth)):
-    """读取章节审校记录（润色 / 续写历史，含时间与原文片段）。"""
+    """
+    读取章节审校记录。
+
+    F14 记录按「正文落盘目标」存放，故这里按 target_chapter 反查：
+    默认查本章被写入的审校记录，可用 target_chapter 指定其他章节。
+    """
     project_id = _validate_project_id(project_id)
     project_dir = os.path.join(project_manager.projects_root, project_id)
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
-    record_file = os.path.join(project_dir, "审校记录", f"卷{volume}", f"第{chapter:03d}章.json")
-    if not os.path.exists(record_file):
-        return {"success": True, "records": []}
-    try:
-        with open(record_file, "r", encoding="utf-8") as f:
-            records = json.load(f)
-    except Exception:
-        records = []
-    return {"success": True, "records": records}
+
+    want = target_chapter if target_chapter is not None else chapter
+    record_dir = os.path.join(project_dir, "审校记录", f"卷{volume}")
+    main_file = os.path.join(record_dir, f"第{chapter:03d}章.json")
+    records: List[dict] = []
+
+    def _load(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    if os.path.exists(main_file):
+        for r in _load(main_file):
+            # 旧格式无 target_chapter：视为属于本文件对应的章节
+            if r.get("target_chapter", chapter) == want:
+                records.append(r)
+
+    if os.path.isdir(record_dir):
+        for fn in os.listdir(record_dir):
+            if not fn.endswith(".json"):
+                continue
+            path = os.path.join(record_dir, fn)
+            if os.path.abspath(path) == os.path.abspath(main_file):
+                continue
+            for r in _load(path):
+                if r.get("target_chapter") == want:
+                    records.append(r)
+
+    records.sort(key=lambda r: r.get("time", ""))
+    return {"success": True, "records": records, "target_chapter": want}

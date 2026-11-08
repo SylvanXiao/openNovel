@@ -142,29 +142,26 @@ async def get_model_config(user: dict = Depends(require_auth)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/models/config")
-async def update_model_config(request: ModelConfigRequest):
-    """更新模型配置"""
+async def update_models_config_alias(request: ModelConfigRequest, user: dict = Depends(require_auth)):
+    """更新模型配置（兼容旧路径）。
+
+    原实现把配置路径写成相对路径 config/agent-config.json（依赖进程 cwd），工作目录一变就
+    读不到/写到别处；这里改用已定义的 CONFIG_PATH（绝对路径），并补上鉴权。
+    """
     global model_manager
-    
+
     if request.role_model_mapping:
-        # 更新内存中的配置
         model_manager.role_model_map.update(request.role_model_mapping)
-        
-        # 持久化到配置文件
         try:
-            config_path = "config/agent-config.json"
-            with open(config_path, "r", encoding="utf-8-sig") as f:
+            with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
                 config = json.load(f)
-            
             config["role_model_mapping"] = model_manager.role_model_map
-            
-            with open(config_path, "w", encoding="utf-8") as f:
+            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
                 json.dump(config, f, ensure_ascii=False, indent=2)
-            
             return {"success": True, "role_model_mapping": model_manager.role_model_map}
         except Exception as e:
             return {"success": False, "error": str(e)}
-    
+
     return {"success": True}
 
 @router.post("/config/models")
@@ -186,13 +183,31 @@ async def update_model_config(request: ModelConfigUpdate, user: dict = Depends(r
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
         
-        # 重新加载模型管理器
-        global model_manager
-        model_manager = ModelManager(config_path=CONFIG_PATH)
-        
+        # 重新加载并同步（见函数内注释）
+        _reload_model_manager()
         return {"success": True, "message": "配置已更新"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _reload_model_manager():
+    """重建模型管理器，并同步到 deps 全局单例与已初始化的 Agent。
+
+    只重建本模块变量是不够的：Agent 在 init_agents 时绑定了旧实例，
+    会让「页面显示新供应商已生效、生成却仍走旧通道」。返回新实例。
+    """
+    global model_manager
+    model_manager = ModelManager(config_path=CONFIG_PATH)
+    try:
+        from src.api import deps as _deps
+        _deps.model_manager = model_manager
+        for _agent in _deps.agents.values():
+            if hasattr(_agent, "model_manager"):
+                _agent.model_manager = model_manager
+    except Exception as _e:  # noqa: BLE001
+        logging.getLogger(__name__).warning("模型配置热更新同步 Agent 失败：%s", _e)
+    return model_manager
+
 
 @router.post("/config/models/test")
 async def test_model_config(request: ModelTestRequest, user: dict = Depends(require_auth)):

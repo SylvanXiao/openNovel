@@ -8,13 +8,13 @@
   },
   "user_config": {
     "exclusive_names": {
-      "protagonist": "萧远行",
-      "heroine": "苏晚晴",
+      "protagonist": "林渊",
+      "heroine": "苏雨柔",
       "is_global": true
     },
     "creation_preferences": {
       "min_words_per_chapter": 2000,
-      "preferred_style": "轻松幽默",
+      "preferred_style": "热血爽文",
       "avoided_elements": []
     }
   },

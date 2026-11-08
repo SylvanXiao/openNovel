@@ -207,6 +207,25 @@ async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
     return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）", "result": exec_result}
 
 
+def _detach_tasks(schedule_id: str) -> int:
+    """调度被删除后摘掉任务上的 schedule_id。
+
+    任务里的 schedule_id 只是回指，调度删掉后若不清理，tasks 侧就留下指向不存在
+    调度的孤儿引用（T20FD 挂 Seb148adc 即此因）。删除接口必须同时收尾。
+    """
+    detached = 0
+    for tid, task in platform_store.list_all("tasks").items():
+        if isinstance(task, dict) and task.get("schedule_id") == schedule_id:
+            task.pop("schedule_id", None)
+            # 用 replace_value 而不是 put：清理回指不该刷新 updated_at，
+            # 否则任务中心会把这些任务顶到列表最前面
+            platform_store.replace_value("tasks", tid, task)
+            detached += 1
+    if detached:
+        logger.info("调度 %s 已删除，摘除 %d 个任务的 schedule_id", schedule_id, detached)
+    return detached
+
+
 @router.delete("/schedules/{schedule_id}")
 async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
     data = platform_store.get(NS, schedule_id)
@@ -214,7 +233,8 @@ async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
         raise HTTPException(404, "定时任务不存在")
     _ensure_owner(data, user)
     platform_store.delete(NS, schedule_id)
-    return {"ok": True}
+    detached = _detach_tasks(schedule_id)
+    return {"ok": True, "detached_tasks": detached}
 
 
 # ── 后台调度线程：每 10s 扫描到期任务，到期执行真实动作 ──
@@ -277,14 +297,87 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                     detail.update({"chapter_ref": f"卷{vol}-第{ch}章", "preview": content[:160]})
                 else:
                     outputs.append("模型未返回内容（请检查模型配置），任务仅落库")
+            elif phase == "审校" and pid:
+                # 审校必须对着真实章节说话：旧实现只给模型一句"输出审校意见"、不给正文，
+                # 实测产出的问题与本书毫无关系（凭空编出"某组织""凛冬深夜"），还追加进设定库。
+                # 现在先定位最新章、注入正文，意见单独落 审校记录/定时审校/，不碰设定库。
+                meta = _project_meta(pid)
+                proj_dir2 = os.path.join(project_manager.projects_root, pid)
+                ch_dir2 = os.path.join(proj_dir2, "章节")
+                vol2 = ch2 = None
+                if os.path.isdir(ch_dir2):
+                    vols2 = [int(v[1:]) for v in os.listdir(ch_dir2)
+                             if v.startswith("卷") and os.path.isdir(os.path.join(ch_dir2, v)) and v[1:].isdigit()]
+                    for v in sorted(vols2, reverse=True):
+                        chs2 = [int(f[1:4]) for f in os.listdir(os.path.join(ch_dir2, f"卷{v}"))
+                                if f.endswith(".md") and f[1:4].isdigit()]
+                        if chs2:
+                            vol2, ch2 = v, max(chs2)
+                            break
+                if vol2 and ch2:
+                    ch_path2 = _project_chapter_path(pid, vol2, ch2)
+                    body = ""
+                    if os.path.exists(ch_path2):
+                        with open(ch_path2, "r", encoding="utf-8") as f:
+                            body = f.read()
+                    # 长章不能只截前 3500 字符：模型会把截断处当章末，产出「末句未完成」这类伪问题。
+                    # 超过上限时改为「开头 + 结尾」分段注入，并明确告知中间省略，保证结尾审校有效。
+                    _MAX_INJECT = 3500
+                    if len(body) <= _MAX_INJECT:
+                        excerpt = body
+                        excerpt_note = f"全文，共 {len(body)} 字符"
+                    else:
+                        _head_len, _tail_len = 2000, 1500
+                        excerpt = (
+                            body[:_head_len]
+                            + f"\n\n……（中间约 {len(body) - _head_len - _tail_len} 字符省略）……\n\n"
+                            + body[-_tail_len:]
+                        )
+                        excerpt_note = (
+                            f"开头 {_head_len} 字符 + 结尾 {_tail_len} 字符，中间省略，"
+                            f"原文共 {len(body)} 字符；省略处不是章节结尾"
+                        )
+                    prompt = f"""你是审校「拾光」。下面是《{meta['name'] or '未命名'}》第 {vol2} 卷第 {ch2} 章的真实正文（{excerpt_note}）：
+
+{excerpt}
+
+只针对以上文字输出 3-5 条审校意见（问题｜建议），聚焦逻辑、人物一致性、文笔。
+硬约束：不得提及正文里没有的人物、组织、季节或情节；正文没写到的不要替它补设定。
+若上文出现省略标记，省略标记处不是章节结尾，不要评论「末句未完成」。
+直接从第 1 条开始写，不要用「以下是」这类引导语。"""
+                    # 小额 token 会被模型推理段吃光（实测 2500/4000 都曾只剩「以下是」「##」），
+                    # 6000 三次实测稳定 699-764 字；再过短重试一次 + 过短不落盘，避免把垃圾写进记录。
+                    content = ""
+                    for _try in range(2):
+                        content = (await _llm(prompt, task_type="chapter_write", max_tokens=6000)).strip()
+                        if len(content) >= 80:
+                            break
+                    if len(content) >= 80:
+                        rec_dir = os.path.join(proj_dir2, "审校记录", "定时审校")
+                        os.makedirs(rec_dir, exist_ok=True)
+                        stamp = datetime.now().strftime("%Y%m%d_%H%M")
+                        rec_file = os.path.join(rec_dir, f"卷{vol2}_第{ch2:03d}章_{stamp}.md")
+                        with open(rec_file, "w", encoding="utf-8") as f:
+                            f.write(f"# 第{ch2:03d}章 定时审校\n\n"
+                                    f"- 时间：{datetime.now().isoformat()}\n"
+                                    f"- 定时任务：{data.get('title', '')}（{schedule_id}）\n"
+                                    f"- 正文长度：{len(body)} 字符\n\n{content}\n")
+                        file_ref = os.path.relpath(rec_file, proj_dir2).replace("\\", "/")
+                        outputs.append(f"已审校第 {vol2} 卷第 {ch2} 章（正文 {len(body)} 字符），意见落盘 {file_ref}")
+                        detail.update({"file_ref": file_ref,
+                                       "chapter_ref": f"卷{vol2}-第{ch2}章",
+                                       "preview": content[:160]})
+                    else:
+                        outputs.append(f"模型未返回有效审校意见（两次输出均不足 80 字，最后一次 {len(content)} 字），本次未落盘")
+                else:
+                    outputs.append("项目内没有可审章节，本次未生成审校意见")
             else:
-                # 大纲 / 设定 / 人物 / 审校：真实生成内容并落盘项目设定库（v1.41）
+                # 大纲 / 设定 / 人物：真实生成内容并落盘项目设定库（v1.41）
                 meta = _project_meta(pid) if pid else {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴"}
                 prompt_map = {
                     "大纲": f"你是大纲策划「墨渊」。为《{meta['name'] or '未命名'}》（主角 {meta['protagonist']} / 女主 {meta['heroine']}）生成三卷式大纲：卷名、主线、关键事件、结尾钩子。",
                     "设定": f"你是设定师「墨渊」。为《{meta['name'] or '未命名'}》构建世界观设定卡：力量体系 / 势力版图 / 核心规则，每条一行。",
                     "人物": f"你是角色设计师「墨渊」。为《{meta['name'] or '未命名'}》设计主角团角色卡：姓名 / 定位 / 动机 / 弧光，每条一人。",
-                    "审校": "你是审校「拾光」。输出 3-5 条章节审校意见（问题｜建议），聚焦逻辑 / 一致性 / 文笔。",
                 }
                 content = (await _llm(prompt_map.get(phase, prompt_map["大纲"]), task_type="chapter_write", max_tokens=4000)).strip()
                 if content and pid:
@@ -297,12 +390,14 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                     detail.update({"preview": (content or "")[:160]})
         except Exception as e:  # noqa: BLE001
             outputs.append(f"真实产出失败：{str(e)}；任务仍落库")
+        # 执行在同一请求内已完成，状态按结果落库：失败→阻塞（需人工介入），成功→待验收
+        failed = any(("失败" in o) or ("未返回" in o) or ("未落盘" in o) for o in outputs)
         task = {
             "id": tid,
             "project_id": pid,
             "title": f"[定时] {data.get('title', '')}",
             "phase": phase,
-            "status": "进行中",
+            "status": "阻塞" if failed else "待验收",
             "brief": f"定时触发：{action}（schedule {schedule_id}）· 执行阶段：{phase_cfg.name}",
             "assign_type": "伙伴",
             "assign_to": data.get("partner", "自动调度"),
@@ -328,7 +423,7 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         task = {
             "id": tid, "project_id": data.get("project_id"),
             "title": f"[灵感] {data.get('title', '定时灵感')}", "phase": "灵感",
-            "status": "进行中", "brief": f"定时触发：生成灵感（schedule {schedule_id}）",
+            "status": "待验收" if content else "阻塞", "brief": f"定时触发：生成灵感（schedule {schedule_id}）",
             "assign_type": "伙伴", "assign_to": data.get("partner", "星尘"),
             "assign_to_display": data.get("partner", "星尘 · 灵感"),
             "model": "自动调度", "tier": "均衡",

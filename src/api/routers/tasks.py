@@ -177,6 +177,17 @@ async def list_tasks(project_id: str, user: dict = Depends(require_auth)):
             if v.get("project_id") == project_id]
 
 
+# ── 定时任务归属（项目级：只显示本项目相关；平台级：跨项目生效） ──
+# 必须定义在 /tasks/{task_id} 之前，否则会被动态路由当作 task_id 匹配走
+@router.get("/tasks/schedules")
+async def list_schedules(project_id: Optional[str] = None, user: dict = Depends(require_auth)):
+    """定时任务列表：传 project_id 时仅返回该项目相关（上下文感知，不跳平台页）。"""
+    items = list(platform_store.list_all("schedules").values())
+    if project_id:
+        items = [s for s in items if s.get("project_id") == project_id or s.get("scope") == "platform"]
+    return {"scope": "project" if project_id else "platform", "items": items}
+
+
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 async def get_task(task_id: str, user: dict = Depends(require_auth)):
     data = platform_store.get(NS_TASKS, task_id)
@@ -238,16 +249,6 @@ async def delete_task(task_id: str, user: dict = Depends(require_auth)):
         raise HTTPException(404, "任务不存在")
     platform_store.delete(NS_TASKS, task_id)
     return {"ok": True}
-
-
-# ── 定时任务归属（项目级：只显示本项目相关；平台级：跨项目生效） ──
-@router.get("/tasks/schedules")
-async def list_schedules(project_id: Optional[str] = None, user: dict = Depends(require_auth)):
-    """定时任务列表：传 project_id 时仅返回该项目相关（上下文感知，不跳平台页）。"""
-    items = list(platform_store.list_all("schedules").values())
-    if project_id:
-        items = [s for s in items if s.get("project_id") == project_id or s.get("scope") == "platform"]
-    return {"scope": "project" if project_id else "platform", "items": items}
 
 
 @router.get("/partners")

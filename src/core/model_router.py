@@ -521,6 +521,10 @@ class ModelRouter:
         if not model:
             return {"success": False, "error": f"模型 {model_name} 不存在"}
 
+        # 上游硬上限：超出会直接 400（max_tokens exceeds the limit），整条降级链被拖垮。
+        # 写作链路传 8192，落到上限 4096 的通道时必然失败，这里统一裁剪。
+        max_tokens = self._clamp_max_tokens(model_name, max_tokens)
+
         url, headers, body = self._build_http_request(model, prompt, max_tokens, messages)
 
         try:
@@ -633,18 +637,35 @@ class ModelRouter:
             body["stream"] = True
         return url, headers, body
 
+    # 已知上游硬上限（超出直接 400，不是软失败）
+    HARD_MAX_TOKENS = {
+        "agnes-3.0-flash": 4096,
+    }
+
+    def _clamp_max_tokens(self, model_name: str, max_tokens: int) -> int:
+        """按上游硬上限裁剪 max_tokens，避免整条降级链因一个 400 全部失败。"""
+        limit = self.HARD_MAX_TOKENS.get(model_name)
+        if limit and max_tokens > limit:
+            logger.warning("[model_router] %s 上限 %s，max_tokens %s 已裁剪", model_name, limit, max_tokens)
+            return limit
+        return max_tokens
+
     def _parse_openai_response(self, status: int, result: Dict[str, Any]) -> Dict[str, Any]:
         """解析 OpenAI 兼容响应"""
         if "choices" in result and result["choices"]:
             msg = result["choices"][0].get("message", {})
             content = msg.get("content", "") or ""
             if not content:
-                # 推理模型 reasoning_content 过长耗尽 max_tokens 时 content 为空 → 取推理尾部作为输出
+                # 推理模型 reasoning_content 过长耗尽 max_tokens 时 content 为空。
+                # 不能让推理链冒充正文：否则 success=True 会掩盖失败，且路由的换模型兜底永不触发。
                 reasoning = msg.get("reasoning_content") or ""
                 reason = result["choices"][0].get("finish_reason", "")
-                if reasoning or reason == "length":
-                    if reasoning:
-                        return {"success": True, "content": reasoning[-4000:]}
+                if reasoning:
+                    return {
+                        "success": False,
+                        "error": f"模型只输出了推理内容、正文为空（reasoning {len(reasoning)} 字符，finish_reason={reason}），推理已耗尽额度",
+                    }
+                if reason == "length":
                     return {"success": False, "error": "模型推理输出过长，max_tokens 不足（推理已占用全部额度，正文为空）；请调大 max_tokens 或缩短输入"}
                 return {"success": False, "error": "模型返回空内容"}
             return {"success": True, "content": content}

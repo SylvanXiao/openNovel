@@ -10,7 +10,7 @@ from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
-from src.api.deps import project_manager, _validate_project_id, require_auth
+from src.api.deps import project_manager, _validate_project_id, require_auth, agents
 from src.core.chapter_outline_generator import ChapterOutlineGenerator
 
 router = APIRouter(tags=["章节大纲"])
@@ -72,13 +72,41 @@ async def generate_chapter_outline(project_id: str, request: OutlineRequest,
             if char_names:
                 characters = char_names[:5]  # 最多取5个
     
-    # 生成大纲
-    result = outline_generator.generate_outline(
-        chapter_title=request.chapter_title,
-        main_plot=request.main_plot,
-        characters=characters,
-        genre=genre,
-    )
+    # 生成大纲：优先真调模型，失败或结构不合格时降级模板，并在响应里标明来源
+    result = None
+    generated_by = "model"
+    agent = agents.get("笔墨")
+    if agent is not None:
+        try:
+            model_result = await agent.generate_chapter_outline(
+                chapter_title=request.chapter_title,
+                main_plot=request.main_plot,
+                characters=characters,
+                genre=genre,
+            )
+            if not model_result.get("error"):
+                result = {
+                    "chapter_title": request.chapter_title,
+                    "main_plot": request.main_plot,
+                    "genre": genre,
+                    "total_scenes": len(model_result["scenes"]),
+                    "scenes": model_result["scenes"],
+                    "writing_tips": model_result.get("writing_tips") or outline_generator._get_writing_tips(),
+                }
+            else:
+                logger.warning("大纲模型生成失败，降级模板：%s", model_result.get("error"))
+        except Exception as e:
+            logger.warning("大纲模型生成异常，降级模板：%s", e)
+
+    if result is None:
+        generated_by = "template"
+        result = outline_generator.generate_outline(
+            chapter_title=request.chapter_title,
+            main_plot=request.main_plot,
+            characters=characters,
+            genre=genre,
+        )
+    result["generated_by"] = generated_by
     
     # 保存大纲到文件（可选）
     if request.chapter:

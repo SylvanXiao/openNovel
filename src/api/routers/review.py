@@ -35,6 +35,8 @@ from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
+from src.utils.output_cleaner import count_effective_chars
+from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["审核"])
 
@@ -94,10 +96,14 @@ async def review_content(project_id: str, request: ReviewInput, user: dict = Dep
         "protagonist_name": default_names.get("protagonist", "萧远行"),
         "heroine_name": default_names.get("heroine", "苏晚晴")
     })
-    
+
+    # P0-2：剥离审核报告中的模型思考链 / 自述（如 "own report. I'll follow..."）
+    from src.utils.output_cleaner import clean_model_output
+    review_text = clean_model_output(result.content) if result.success else None
+
     return {
         "success": result.success,
-        "review": result.content if result.success else None,
+        "review": review_text,
         "error": result.error
     }
 
@@ -364,6 +370,28 @@ async def revise_chapter(project_id: str, volume: int, chapter: int, request: Ch
             "error": result.error or "修订失败"
         }
 
+_CHAPTER_TITLE_RE = re.compile(r"^\s*#\s*第\s*[\d一二三四五六七八九十百零]+\s*章.*$")
+_REVISION_NOTE_RE = re.compile(
+    r"\n\s*(?:-{3,}\s*\n)?\s*(?:\*\*)?\s*[（(【\[]?\s*修改说明\s*[)）】\]]?\s*(?:\*\*)?\s*[：:]?\s*\n",
+    re.S,
+)
+
+
+def _normalize_revised_body(revised: str) -> str:
+    """把模型修订稿规范成可直接落盘的正文：去掉自带标题行与「修改说明」。"""
+    text = (revised or "").strip()
+    if _REVISION_NOTE_RE.search(text):
+        text = _REVISION_NOTE_RE.split(text)[0].rstrip()
+    lines = text.splitlines()
+    while lines and not lines[0].strip():
+        lines = lines[1:]
+    if lines and _CHAPTER_TITLE_RE.match(lines[0].strip()):
+        lines = lines[1:]
+        while lines and not lines[0].strip():
+            lines = lines[1:]
+    return "\n".join(lines).strip()
+
+
 class ChapterReviseConfirm(BaseModel):
     """章节修订确认请求"""
     revised_content: str  # 修订后的内容
@@ -398,35 +426,22 @@ async def confirm_chapter_revision(project_id: str, volume: int, chapter: int, r
     with open(chapter_file, "r", encoding="utf-8") as f:
         original_content = f.read()
     
-    # 保存修订后的内容
-    content_with_meta = f"""# 第{chapter:03d}章
+    # 保留原文件的标题行与「标题 + 空行 + 正文」结构，只替换正文。
+    # 旧实现用带 meta 头的模板整篇重写，会丢掉原标题、混入「## 正文」与版权行，
+    # 导致本章与其余章节格式不一致。
+    title_line = f"# 第{chapter:03d}章"
+    for line in original_content.splitlines():
+        stripped = line.strip()
+        if stripped:
+            if stripped.startswith("#"):
+                title_line = stripped
+            break
 
----
+    body = _normalize_revised_body(request.revised_content)
+    if not body:
+        raise HTTPException(status_code=400, detail="修订正文为空，未保存")
 
-**卷名**：卷{volume}  
-**章节**：第{chapter:03d}章  
-**字数**：{len(request.revised_content)}字  
-**创作日期**：{datetime.now().strftime('%Y-%m-%d')}  
-**状态**：已修订
-
----
-
-## 正文
-
-{request.revised_content}
-
----
-
-*本章由 **笔墨** 根据校审意见修订*
-
-*创作团队：世建、情策、人设、笔墨、校审、科渊、史料*
-
-*修订时间：{datetime.now().isoformat()}*
-
----
-
-© 2026 OpenNovel v1.0 | Powered by iFlow
-"""
+    content_with_meta = f"{title_line}\n\n{body}\n"
     
     # 保存修订后的内容
     with open(chapter_file, "w", encoding="utf-8") as f:
@@ -443,7 +458,7 @@ async def confirm_chapter_revision(project_id: str, volume: int, chapter: int, r
         "success": True,
         "volume": volume,
         "chapter": chapter,
-        "word_count": len(request.revised_content),
+        "word_count": count_effective_chars(strip_chapter_title_line(body)),
         "backup_file": backup_file,
         "message": f"章节修订已保存，原文件已备份"
     }

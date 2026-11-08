@@ -281,7 +281,7 @@ class BaseAgent(ABC):
             相关记忆项列表
             
         Example:
-            memories = self.recall("萧远行的性格特点和成长经历")
+            memories = self.recall("主角的性格特点和成长经历")
             for m in memories:
                 print(f"[{m.source}]: {m.content[:100]}")
         """
@@ -401,7 +401,7 @@ class BaseAgent(ABC):
             ToolResult: 工具执行结果
             
         Example:
-            result = await self.call_tool("get_character", name="萧远行")
+            result = await self.call_tool("get_character", name="主角")
             if result.success:
                 print(result.data)
         """

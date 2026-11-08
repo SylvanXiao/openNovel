@@ -12,6 +12,9 @@ import os
 import json
 import re
 from datetime import datetime
+
+from src.utils.chapter_titles import extract_chapter_title
+from src.utils.word_stats import strip_chapter_title_line
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass
 
@@ -63,13 +66,14 @@ class OutputManager:
                 chapter_match = re.search(r'第(\d+)章', chapter_file)
                 chapter = int(chapter_match.group(1)) if chapter_match else 0
                 
-                # 提取标题
-                title_match = re.search(r'# 第\d+章\s*(.+)?', content)
-                title = title_match.group(1).strip() if title_match and title_match.group(1) else f"第{chapter}章"
-                
-                # 提取正文内容
+                # 标题：统一走项目解析器（兼容「第一卷 第一章：X」「第005章 X」「# 第NNN章 X」三类历史写法，
+                # 原来只认 `# 第\d+章`，导致 005-014 章标题退化成「第5章」、001-003 章退化成「第1章」）
+                title = extract_chapter_title(content) or f"第{chapter}章"
+
+                # 正文：有 ## 正文 标记取其内容；没有则整篇去掉首行标题行。
+                # 导出模板会自己加「第N章 标题」，不剥离就会出现双标题/「第5章 第5章」
                 body_match = re.search(r'## 正文\s*(.+?)(?=---|$)', content, re.DOTALL)
-                body = body_match.group(1).strip() if body_match else content
+                body = body_match.group(1).strip() if body_match else strip_chapter_title_line(content).strip()
                 
                 chapters.append(ChapterInfo(
                     volume=volume,

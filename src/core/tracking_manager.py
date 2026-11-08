@@ -361,6 +361,11 @@ class ChapterSummary:
     hooks_resolved: List[str] = field(default_factory=list)
     word_count: int = 0
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
+    # 正文被手工改写后，摘要（及由它派生的角色/事件记忆）已与正文不一致。
+    # 置 stale 而不是立刻重跑模型：保存是高频动作，重建要几十秒。
+    stale: bool = False
+    stale_at: str = ""
+    stale_reason: str = ""
     
     def to_dict(self):
         return asdict(self)
@@ -533,7 +538,21 @@ class TruthFileManager:
         return self.world_state
     
     def update_character_state(self, name: str, **kwargs) -> Dict[str, Any]:
-        """更新角色在世界中的状态"""
+        """更新角色在世界中的状态
+
+        写入前先做实体名归一：泛称/群体/占位/带括注的写法不会直接成形为新角色，
+        别名（创作资料/角色别名.json）会映射到规范名。命中非实体时丢弃并记 warn。
+        """
+        from src.utils.character_entities import resolve_character_name
+        normalized = resolve_character_name(name, getattr(self, "project_dir", ""))
+        if not normalized:
+            import logging
+            logging.getLogger(__name__).warning(
+                "update_character_state: 丢弃非实体名 %r", name
+            )
+            return {}
+        name = normalized
+
         if name not in self.world_state.characters:
             self.world_state.characters[name] = {
                 "location": "",
@@ -587,6 +606,21 @@ class TruthFileManager:
              if s.chapter == chapter and s.volume == volume),
             None
         )
+
+    def mark_summary_stale(self, volume: int, chapter: int, reason: str = "manual_save") -> bool:
+        """正文被改写后标记该章摘要失效；摘要不存在时返回 False（不凭空造摘要）。"""
+        summary = self.get_chapter_summary(volume, chapter)
+        if summary is None:
+            return False
+        summary.stale = True
+        summary.stale_at = datetime.now().isoformat()
+        summary.stale_reason = reason
+        self._save_summaries()
+        return True
+
+    def list_stale_summaries(self) -> List[ChapterSummary]:
+        """返回所有已失效的章节摘要，供写作前重建。"""
+        return [s for s in self.chapter_summaries if getattr(s, "stale", False)]
     
     def _save_summaries(self):
         """保存章节摘要"""

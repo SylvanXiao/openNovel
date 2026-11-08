@@ -77,6 +77,20 @@ def delete(namespace: str, key: str) -> None:
         conn.commit()
 
 
+def replace_value(namespace: str, key: str, value: Any) -> None:
+    """只改 value，不动 updated_at。
+
+    维护性写入（清理孤儿回指、修正脏字段）不该刷新时间戳：否则按 updated_at
+    排序的列表会把被维护的记录顶到最前面，看起来像"刚被改过"的业务变更。
+    """
+    with _lock:
+        conn = _connect()
+        conn.execute(
+            "UPDATE platform_kv SET value=? WHERE namespace=? AND key=?",
+            (json.dumps(value, ensure_ascii=False), namespace, key))
+        conn.commit()
+
+
 def list_all(namespace: str) -> Dict[str, Any]:
     with _lock:
         rows = _connect().execute(

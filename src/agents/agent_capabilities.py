@@ -8,6 +8,7 @@ from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 from enum import Enum
 import re
+from src.utils.output_cleaner import count_effective_chars
 
 
 class ResponseType(Enum):
@@ -216,7 +217,7 @@ class SelfReviewMixin:
             content=content,
             check_requirements=", ".join(config["check_items"]),
             min_words=context.get("min_words", config.get("min_words", 2000)),
-            current_words=len(content)
+            current_words=count_effective_chars(content)
         )
         
         # 调用模型进行审查

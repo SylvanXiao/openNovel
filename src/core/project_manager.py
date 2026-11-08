@@ -179,6 +179,21 @@ class ProjectManager:
             target = self.current_project
         if not target:
             return {}
+
+        # 字数以正文实扫为准（与 /dashboard 同源）；发现漂移就对账回写，之后增量继续有效
+        try:
+            from src.utils.word_stats import scan_chapter_words
+            actual_words = scan_chapter_words(
+                os.path.join(self.projects_root, target.project_id)
+            )["total_words"]
+            if actual_words != target.current_words:
+                target.current_words = actual_words
+                with self._lock:
+                    self._save_project(target)
+        except Exception:
+            # 扫描失败不影响进度接口，保留原值
+            pass
+
         return {
             "project_id": target.project_id,
             "name": target.name,

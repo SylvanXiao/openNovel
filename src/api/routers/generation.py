@@ -305,8 +305,8 @@ class GenerateBookNamesInput(BaseModel):
     user_idea: Optional[str] = ""
     genre: Optional[str] = ""
     style: Optional[str] = ""
-    protagonist: Optional[str] = "萧远行"
-    heroine: Optional[str] = "苏晚晴"
+    protagonist: Optional[str] = "林渊"
+    heroine: Optional[str] = "苏雨柔"
     idea: Optional[str] = ""
     outline: Optional[dict] = None
 
@@ -625,8 +625,8 @@ async def confirm_book_name(project_id: str, request: BookNameConfirm, user: dic
 class NamesConfirm(BaseModel):
     """主角名字确认请求"""
     project_id: str
-    protagonist_name: str = "萧远行"
-    heroine_name: str = "苏晚晴"
+    protagonist_name: str = "林渊"
+    heroine_name: str = "苏雨柔"
     save_as_preference: bool = False
 
 @router.post("/projects/{project_id}/names")
@@ -658,7 +658,7 @@ class GenerateOutlineRequest(BaseModel):
     idea: str = ""
     genre: str = "奇幻"
     style: str = "轻松幽默"
-    protagonist: str = "萧远行"
+    protagonist: str = "林渊"
     heroine: str = ""
     target_words: int = 500000
 
@@ -667,7 +667,7 @@ class GenerateBooknamesRequest(BaseModel):
     idea: str = ""
     genre: str = "奇幻"
     style: str = "轻松幽默"
-    protagonist: str = "萧远行"
+    protagonist: str = "林渊"
     heroine: str = ""
     outline: Optional[Dict[str, Any]] = None
 
@@ -1060,13 +1060,13 @@ async def recognize_intent(request: IntentRecognitionRequest, user: dict = Depen
                 
                 # 加载主角名字
                 names_file = os.path.join(project_dir, "names.json")
-                protagonist_name = "萧远行"
-                heroine_name = "苏晚晴"
+                protagonist_name = "林渊"
+                heroine_name = "苏雨柔"
                 if os.path.exists(names_file):
                     with open(names_file, "r", encoding="utf-8") as f:
                         names = json.load(f)
-                        protagonist_name = names.get("protagonist", "萧远行")
-                        heroine_name = names.get("heroine", "苏晚晴")
+                        protagonist_name = names.get("protagonist", "林渊")
+                        heroine_name = names.get("heroine", "苏雨柔")
                 
                 project_info = f"""
 当前项目：
@@ -1286,7 +1286,7 @@ def _project_chapter_path(project_id: str, volume: int, chapter: int) -> str:
 
 def _project_meta(project_id: str) -> dict:
     """读取项目设定（书名 / 主角 / 女主 / 每章目标字数）。"""
-    meta = {"name": "", "protagonist": "萧远行", "heroine": "苏晚晴", "chapter_words": 2500}
+    meta = {"name": "", "protagonist": "林渊", "heroine": "苏雨柔", "chapter_words": 2500}
     if project_id and os.path.isdir(os.path.join(project_manager.projects_root, project_id)):
         pj = os.path.join(project_manager.projects_root, project_id, "project.json")
         if os.path.exists(pj):

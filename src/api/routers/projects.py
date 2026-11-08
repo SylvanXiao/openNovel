@@ -207,29 +207,16 @@ async def list_projects(scope: str = "active", user: dict = Depends(require_auth
     allowed = set(get_user_projects(user["id"]))
     projects = [p for p in project_manager.list_projects() if p.get('project_id') in allowed]
     
-    # 为每个项目计算实际章节字数
+    # 为每个项目计算实际章节字数（统一走 scan_chapter_words，与 /progress、/dashboard 同源）
+    from src.utils.word_stats import scan_chapter_words
     for project in projects:
         project_id = project.get('project_id')
         if project_id:
             project_dir = os.path.join(project_manager.projects_root, project_id)
-            chapters_dir = os.path.join(project_dir, "章节")
-            total_words = 0
-            
-            if os.path.exists(chapters_dir):
-                for volume_name in os.listdir(chapters_dir):
-                    volume_path = os.path.join(chapters_dir, volume_name)
-                    if os.path.isdir(volume_path):
-                        for chapter_file in os.listdir(volume_path):
-                            if chapter_file.endswith('.md'):
-                                chapter_path = os.path.join(volume_path, chapter_file)
-                                try:
-                                    with open(chapter_path, 'r', encoding='utf-8') as f:
-                                        content = f.read()
-                                        total_words += len(content)
-                                except:
-                                    pass
-            
-            project['actual_words'] = total_words
+            try:
+                project['actual_words'] = scan_chapter_words(project_dir)["total_words"]
+            except Exception:
+                project['actual_words'] = 0
     
     return {"projects": projects}
 
@@ -260,6 +247,20 @@ async def get_project_resources(project_id: str, user: dict = Depends(require_au
     if not has_characters and os.path.exists(os.path.join(project_dir, "设定库", "角色.md")):
         has_characters = True
         character_count = 1
+
+    # 角色数口径统一：档案卡只覆盖主要角色（本项目 2 个），世界状态里有 16 个。
+    # 概览若只数档案，就会和角色面板（16）对不上，这里取两者较大者。
+    try:
+        truth = get_truth_manager(project_id)
+        ws_chars = len([
+            n for n, v in (truth.world_state.characters or {}).items()
+            if str((v.get("kind") if isinstance(v, dict) else "") or "").strip() != "职务"
+        ])
+        if ws_chars > character_count:
+            character_count = ws_chars
+            has_characters = True
+    except Exception:
+        logging.getLogger(__name__).warning("resources: 角色数合并失败", exc_info=True)
     
     # 检查世界观设定（兼容 设定库/世界观.md 与 创作资料/世界观手册.md）
     worldview_file = os.path.join(project_dir, "设定库", "世界观.md")
@@ -390,6 +391,31 @@ async def get_characters_list(project_id: str, user: dict = Depends(require_auth
                 "content": content,
             })
     
+    # 角色档案只覆盖少数角色（本项目 2 个），而世界状态里有 16 个。面板按档案渲染，
+    # 就会和概览上的角色数对不上（2 vs 16）。这里把未建档的动态角色补进来，
+    # 标 source=world_state、type=dynamic，档案卡字段留空以保持前端结构兼容。
+    try:
+        from src.api.deps import get_truth_manager
+        truth = get_truth_manager(project_id)
+        existing = {c.get("name") for c in characters}
+        for name, v in (truth.world_state.characters or {}).items():
+            kind = str((v.get("kind") if isinstance(v, dict) else "") or "").strip()
+            if name in existing or kind == "职务":
+                continue
+            status = v.get("status") if isinstance(v, dict) else ""
+            characters.append({
+                "filename": "",
+                "name": name,
+                "type": "dynamic",
+                "type_label": "角色（世界状态）",
+                "summary": str(status or "")[:200],
+                "word_count": 0,
+                "content": "",
+                "source": "world_state",
+            })
+    except Exception:
+        logging.getLogger(__name__).warning("characters/list: 世界状态合并失败", exc_info=True)
+
     return {"success": True, "characters": characters}
 
 @router.get("/projects/{project_id}/worldview")

@@ -42,6 +42,7 @@ router = APIRouter(tags=["扩展功能"])
 
 from src.core.output_manager import OutputManager
 from src.core.genre_manager import get_genre_manager
+from src.utils.output_cleaner import count_effective_chars
 
 class ExportRequest(BaseModel):
     """导出请求"""
@@ -1453,7 +1454,7 @@ async def list_project_versions(project_id: str, user: dict = Depends(require_au
                     "volume": volume,
                     "chapter": chapter,
                     "title": title,
-                    "current_word_count": len(cur_content),
+                    "current_word_count": count_effective_chars(cur_content),
                     "total_versions": len(versions),
                     "versions": versions,
                 })
@@ -1925,51 +1926,29 @@ async def save_chats(project_id: str, request: ChatsSaveRequest, user: dict = De
 
 @router.get("/projects/{project_id}/dashboard")
 async def get_dashboard(project_id: str, user: dict = Depends(require_auth)):
-    """创作数据看板：字数/章节统计、更新日历、金句统计"""
+    """创作数据看板：字数/章节统计、更新日历、金句统计
+
+    字数统一由 `scan_chapter_words` 计算（有效字数口径），与 /progress 同源。
+    """
     import collections
+    from src.utils.word_stats import scan_chapter_words
     project_id = _validate_project_id(project_id)
     proj_root = os.path.join(project_manager.projects_root, project_id)
-    chapters_dir = os.path.join(proj_root, "章节")
-    chapter_stats = []      # 每章：{volume, chapter, title, words}
     daily_words = collections.Counter()   # 日期 -> 字数（按版本记录 mtime）
     daily_chapters = collections.Counter()  # 日期 -> 章节数
 
-    if os.path.isdir(chapters_dir):
-        for vol_name in sorted(os.listdir(chapters_dir)):
-            vol_dir = os.path.join(chapters_dir, vol_name)
-            if not os.path.isdir(vol_dir):
-                continue
-            for fname in sorted(os.listdir(vol_dir)):
-                if not fname.endswith(".md"):
-                    continue
-                fpath = os.path.join(vol_dir, fname)
-                try:
-                    with open(fpath, "r", encoding="utf-8") as f:
-                        content = f.read()
-                except Exception:
-                    continue
-                words = len(re.sub(r"\s+", "", content))
-                try:
-                    vol_num = int(re.sub(r"\D", "", vol_name)) if re.search(r"\d", vol_name) else 0
-                except Exception:
-                    vol_num = 0
-                try:
-                    chap_num = int(re.sub(r"\D", "", fname))
-                except Exception:
-                    chap_num = 0
-                title = re.sub(r"^#+\s*", "", content.splitlines()[0]).strip() if content.splitlines() else fname
-                chapter_stats.append({
-                    "volume": vol_num, "chapter": chap_num, "title": title,
-                    "words": words, "file": fname,
-                })
-                # 更新日历：按修改时间统计
-                mtime = os.path.getmtime(fpath)
-                day = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
-                daily_words[day] += words
-                daily_chapters[day] += 1
+    stats = scan_chapter_words(proj_root)
+    for c in stats["chapters"]:
+        day = datetime.fromtimestamp(c["mtime"]).strftime("%Y-%m-%d")
+        daily_words[day] += c["words"]
+        daily_chapters[day] += 1
 
-    chapter_stats.sort(key=lambda x: (x["volume"], x["chapter"]))
-    total_words = sum(c["words"] for c in chapter_stats)
+    chapter_stats = [
+        {"volume": c["volume"], "chapter": c["chapter"], "title": c["title"],
+         "words": c["words"], "file": c["file"]}
+        for c in stats["chapters"]
+    ]
+    total_words = stats["total_words"]
 
     # 金句统计
     quotes_path = os.path.join(proj_root, "金句收藏", "quotes.json")

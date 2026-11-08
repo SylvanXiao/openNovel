@@ -139,8 +139,8 @@ class JiaoshenAgent(BaseAgent):
             return self.ask_missing_info("chapter_content", "需要提供章节内容进行审核")
         
         # 获取主角名字（从input_data或档案中获取）
-        protagonist_name = input_data.get("protagonist_name", "萧远行")
-        heroine_name = input_data.get("heroine_name", "苏晚晴")
+        protagonist_name = input_data.get("protagonist_name", "林渊")
+        heroine_name = input_data.get("heroine_name", "苏雨柔")
         
         # ========== 2. 检索所有角色档案 ==========
         character_reference = "暂无角色档案"
@@ -214,8 +214,8 @@ class JiaoshenAgent(BaseAgent):
             "chapter_content": chapter_content,
             "character_reference": character_reference,
             "world_reference": world_reference,
-            "protagonist_name": input_data.get("protagonist_name", "萧远行"),
-            "heroine_name": input_data.get("heroine_name", "苏晚晴")
+            "protagonist_name": input_data.get("protagonist_name", "林渊"),
+            "heroine_name": input_data.get("heroine_name", "苏雨柔")
         }
         
         # ========== 5. 调用模型审核 ==========
@@ -445,9 +445,11 @@ class JiaoshenAgent(BaseAgent):
         
         # 常见的名字错误模式（可扩展）
         # 格式：{正确名字: [可能的错误变体]}
+        # P0-1：以运行时传入的真实主角名为主键；历史笔名「萧远行」/旧默认「苏晚晴」
+        #       及其常见变体列入错误变体，命中即报错。
         name_variants = {
-            "萧远行": ["萧远航", "萧元行", "萧源行", "萧渊行", "远行", "萧远"],
-            "苏晚晴": ["苏婉晴", "苏晚情", "苏婉清", "晚晴", "苏晚"],
+            protagonist_name: ["萧远行", "萧远航", "萧元行", "萧源行", "萧渊行", "远行", "萧远"],
+            heroine_name: ["苏晚晴", "苏婉晴", "苏晚情", "苏婉清", "晚晴", "苏晚"],
         }
         
         # 1. 检查主角名字是否出现

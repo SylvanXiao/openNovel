@@ -3,6 +3,8 @@
 写作助手侧边栏路由
 为章节编辑器提供侧边栏辅助信息：角色、世界观、大纲、伏笔、敏感词等
 """
+import json
+import logging
 import os
 import re
 from typing import Optional, List, Dict
@@ -10,8 +12,12 @@ from typing import Optional, List, Dict
 from fastapi import APIRouter, HTTPException, Depends
 
 from src.api.deps import project_manager, _validate_project_id, require_auth
+from src.utils.chapter_titles import extract_chapter_title
+from src.utils.output_cleaner import count_effective_chars
+from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["写作助手"])
+logger = logging.getLogger(__name__)
 
 
 def _read_file(path: str) -> str:
@@ -158,25 +164,15 @@ async def get_writing_sidebar(project_id: str,
     except:
         pass
     
-    # 6. 写作进度
+    # 6. 写作进度（统一走 scan_chapter_words，与 /progress、/dashboard 同源）
+    from src.utils.word_stats import scan_chapter_words
+    scan = scan_chapter_words(project_dir)
     progress = {
-        "total_chapters": 0,
-        "total_words": 0,
+        "total_chapters": len(scan["chapters"]),
+        "total_words": scan["total_words"],
         "current_volume": volume or 1,
         "current_chapter": chapter or 1,
     }
-    
-    chapters_dir = os.path.join(project_dir, "章节")
-    if os.path.exists(chapters_dir):
-        for vol_name in os.listdir(chapters_dir):
-            vol_path = os.path.join(chapters_dir, vol_name)
-            if os.path.isdir(vol_path):
-                for chap_file in os.listdir(vol_path):
-                    if chap_file.endswith('.md'):
-                        progress["total_chapters"] += 1
-                        chap_path = os.path.join(vol_path, chap_file)
-                        content = _read_file(chap_path)
-                        progress["total_words"] += len(content)
     
     return {
         "success": True,
@@ -217,11 +213,37 @@ async def get_chapter_context(project_id: str,
     if not os.path.exists(project_dir):
         raise HTTPException(status_code=404, detail="Project not found")
     
-    # 1. 前一章内容摘要
+    # 1. 前一章摘要：优先用章节摘要的 key_events（真正的"摘要"），
+    #    没有摘要记录时才回退到正文尾部 500 字（原行为，但语义上只是"衔接文本"）
     previous_summary = ""
+    previous_source = "none"
     volume_dir = os.path.join(project_dir, "章节", f"卷{volume}")
-    if os.path.exists(volume_dir):
-        prev_chapter = chapter - 1
+    prev_chapter = chapter - 1
+    summary_file = os.path.join(project_dir, "tracking", "chapter_summaries.json")
+    if os.path.exists(summary_file):
+        try:
+            with open(summary_file, "r", encoding="utf-8") as f:
+                _sums = json.load(f).get("summaries", [])
+            for s in _sums:
+                if (int(s.get("chapter", -1)) == prev_chapter
+                        and int(s.get("volume", volume)) == volume):
+                    events = s.get("key_events") or []
+                    hooks = s.get("hooks_planted") or []
+                    if events:
+                        previous_summary = "；".join(str(e) for e in events)
+                        if hooks:
+                            previous_summary += "。埋下的钩子：" + "；".join(str(h) for h in hooks)
+                        previous_source = "summary"
+                    break
+        except Exception as e:
+            # 不静默吞异常：这里失败会表现为"没有摘要、退回正文尾部"，
+            # 排查时分不清是数据缺失还是代码报错（曾因函数内 import json 遮蔽全局名而长期失败）
+            logger.warning("chapter-context 读取章节摘要失败 prev=%s err=%s: %s",
+                           prev_chapter, type(e).__name__, e)
+            previous_summary = ""
+            previous_source = "none"
+
+    if not previous_summary and os.path.exists(volume_dir):
         for filename in os.listdir(volume_dir):
             if not filename.endswith('.md'):
                 continue
@@ -234,6 +256,7 @@ async def get_chapter_context(project_id: str,
                     previous_summary = "...\n" + content[-500:]
                 else:
                     previous_summary = content
+                previous_source = "tail"
                 break
     
     # 2. 本卷已写章节列表（快速回顾）
@@ -245,20 +268,22 @@ async def get_chapter_context(project_id: str,
             match = re.match(r'第(\d+)章(?:_(.+))?\.md', filename)
             if match:
                 chap_num = int(match.group(1))
-                chap_title = match.group(2) or ""
                 filepath = os.path.join(volume_dir, filename)
                 content = _read_file(filepath)
+                # 文件名带标题只在「第023章_标题.md」这类旧命名下成立；
+                # 新版统一为「第023章.md」+ 首行标题，标题必须从正文取，否则全是空串
+                chap_title = match.group(2) or extract_chapter_title(content) or ""
                 written_chapters.append({
                     "chapter": chap_num,
                     "title": chap_title,
-                    "word_count": len(content),
+                    # 字数与详情/列表同一口径：剥离标题行后的有效字数
+                    "word_count": count_effective_chars(strip_chapter_title_line(content)),
                 })
     
     # 3. 项目基本信息
     project_info = {}
     project_file = os.path.join(project_dir, "project.json")
     if os.path.exists(project_file):
-        import json
         try:
             with open(project_file, 'r', encoding='utf-8') as f:
                 project_info = json.load(f)
@@ -271,6 +296,7 @@ async def get_chapter_context(project_id: str,
         "volume": volume,
         "chapter": chapter,
         "previous_summary": previous_summary,
+        "previous_source": previous_source,
         "written_chapters": written_chapters,
         "project_info": {
             "name": project_info.get("name", ""),

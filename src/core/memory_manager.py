@@ -664,8 +664,8 @@ class MemoryManager:
         }
         
         # 常见角色名（可以从names.json加载）
-        # 这里简单处理，实际可以用NLP
-        character_keywords = ["萧远行", "苏晚晴", "涅墨西斯", "主角", "女主", "反派"]
+        # P0-1：去除硬编码的具体旧名，保留通用角色位，具体名字由项目 names.json 提供
+        character_keywords = ["主角", "女主", "反派", "男主角", "女主角", "重要配角"]
         topic_keywords = ["时代", "势力", "力量", "世界观", "设定", "AI", "科技"]
         
         query_lower = query.lower()

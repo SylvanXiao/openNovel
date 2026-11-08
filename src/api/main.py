@@ -319,7 +319,10 @@ app.include_router(character_tracking_router)
 app.include_router(foreshadowing_router)
 app.include_router(title_generator_router)
 app.include_router(sensitive_words_router)
-app.include_router(writing_stats_router)
+# writing_stats_router 与 story_tools_router 重复注册 /projects/{id}/writing-stats，
+# 生效者恒为上方 story_tools_router（先注册），本实现从未被调用；前端依赖 story_tools 版字段。
+# 停用注册以消除"改一个、生效另一个"的隐患，文件保留备查。
+# app.include_router(writing_stats_router)
 app.include_router(intro_title_router)
 app.include_router(novel_design_tools_router)
 app.include_router(writing_assist_tools_router)

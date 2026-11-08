@@ -6,6 +6,7 @@ import sys
 import os
 import json
 import re
+import time
 import asyncio
 import logging
 from collections import OrderedDict
@@ -38,6 +39,16 @@ from src.agents import (
 
 router = APIRouter(tags=["基础"])
 
+# F15：进程身份（供重启脚本与运维核对，避免"重启了但加载的是旧代码"）
+_PROCESS_STARTED_TS = time.time()
+
+def _app_version() -> str:
+    try:
+        from src import __version__
+        return __version__
+    except Exception:
+        return "unknown"
+
 @router.get("/")
 async def root():
     """API根路径"""
@@ -49,5 +60,12 @@ async def root():
 
 @router.get("/health")
 async def health_check():
-    """健康检查"""
-    return {"status": "healthy", "agents_loaded": len(agents)}
+    """健康检查：含进程身份，可用于确认代码是否已加载"""
+    return {
+        "status": "healthy",
+        "agents_loaded": len(agents),
+        "pid": os.getpid(),
+        "started_at": datetime.fromtimestamp(_PROCESS_STARTED_TS).isoformat(timespec="seconds"),
+        "uptime_seconds": int(time.time() - _PROCESS_STARTED_TS),
+        "version": _app_version(),
+    }

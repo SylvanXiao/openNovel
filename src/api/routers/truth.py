@@ -35,6 +35,9 @@ from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
+from src.agents.bimo_agent import _SUMMARY_PLACEHOLDER_ITEMS
+from src.core.truth_rebuild import rebuild_chapter_summary
+from src.utils.output_cleaner import count_effective_chars
 
 router = APIRouter(tags=["设定一致性"])
 
@@ -306,10 +309,28 @@ async def restore_snapshot(project_id: str, chapter: int, volume: int = 1, user:
 
 @router.get("/projects/{project_id}/truth/status")
 async def get_truth_status(project_id: str, user: dict = Depends(require_auth)):
-    """获取完整的真相文件状态"""
+    """获取完整的真相文件状态。
+
+    world_state.characters 里混着 kind="职务" 的条目（掌教、长老），
+    前端把整张表当"角色"渲染，于是两个职位出现在人物列表里。
+    这里按 kind 拆成 characters / roles 两组，角色数只统计真正的角色。
+    """
     project_id = _validate_project_id(project_id)
     tm = get_truth_manager(project_id)
-    return tm.get_full_status()
+    status = tm.get_full_status()
+
+    ws = status.get("world_state") or {}
+    entries = ws.get("characters") or {}
+    chars, roles = {}, {}
+    for name, v in entries.items():
+        kind = str((v.get("kind") if isinstance(v, dict) else "") or "").strip()
+        (roles if kind == "职务" else chars)[name] = v
+    ws["characters"] = chars
+    ws["roles"] = roles
+    status["world_state"] = ws
+    status["characters"] = {"total": len(chars), "names": list(chars.keys())}
+    status["roles"] = {"total": len(roles), "names": list(roles.keys())}
+    return status
 
 @router.post("/projects/{project_id}/truth/regenerate")
 async def regenerate_truth_files(project_id: str, request: RegenerateTruthRequest, user: dict = Depends(require_auth)):
@@ -373,47 +394,14 @@ async def regenerate_truth_files(project_id: str, request: RegenerateTruthReques
             if request.max_chapters > 0 and processed >= request.max_chapters:
                 break
             
-            # 读取章节内容
-            chapter_path = os.path.join(volume_path, chapter_file)
+            # 单章重建统一走 truth_rebuild：批量与"改稿后单章重建"共用一份实现
             try:
-                with open(chapter_path, "r", encoding="utf-8") as f:
-                    content = f.read()
-                
-                # 提取正文（去除元信息）
-                if "## 正文" in content:
-                    content = content.split("## 正文")[1]
-                if "---" in content:
-                    content = content.split("---")[0]
-                content = content.strip()
-                
-                # 生成摘要
-                summary_data = await bimo_agent.generate_chapter_summary(
-                    content=content,
-                    chapter=chapter_num,
-                    volume=volume_num,
-                    word_count=len(content)
+                result = await rebuild_chapter_summary(
+                    project_dir, volume_num, chapter_num, bimo_agent, tm
                 )
-                
-                # 保存到真相文件
-                from src.core.tracking_manager import ChapterSummary
-                summary = ChapterSummary(
-                    chapter=chapter_num,
-                    volume=volume_num,
-                    title=summary_data.get("title", f"第{chapter_num}章"),
-                    characters_appeared=summary_data.get("characters_appeared", []),
-                    key_events=summary_data.get("key_events", []),
-                    state_changes=summary_data.get("state_changes", []),
-                    hooks_planted=summary_data.get("hooks_planted", []),
-                    hooks_resolved=summary_data.get("hooks_resolved", []),
-                    word_count=len(content)
-                )
-                tm.add_chapter_summary(summary)
-                
-                # 更新角色在世界中的状态
-                for char_name in summary_data.get("characters_appeared", []):
-                    if char_name not in tm.world_state.characters:
-                        tm.update_character_state(char_name, status="已出场")
-                
+                if not result.get("ok"):
+                    errors.append(f"卷{volume_num}第{chapter_num}章: {result.get('error')}")
+                    continue
                 processed += 1
                 
             except Exception as e:
@@ -424,13 +412,15 @@ async def regenerate_truth_files(project_id: str, request: RegenerateTruthReques
     
     # 更新世界状态
     if processed > 0:
-        # 获取最后一章的信息
-        latest_summary = tm.chapter_summaries[-1] if tm.chapter_summaries else None
+        # 取最大章节号（不能依赖列表末尾：重建时内存顺序/缓存可能导致 [-1] 不是最新章）
+        latest_summary = max(tm.chapter_summaries, key=lambda s: s.chapter) if tm.chapter_summaries else None
         if latest_summary:
-            tm.update_world_state(
-                current_chapter=latest_summary.chapter,
-                current_volume=latest_summary.volume
-            )
+            # 只前进不后退：重建历史章节时不能把“当前章节”倒退
+            if latest_summary.chapter >= (tm.world_state.current_chapter or 0):
+                tm.update_world_state(
+                    current_chapter=latest_summary.chapter,
+                    current_volume=latest_summary.volume
+                )
             tm.create_snapshot(latest_summary.chapter, latest_summary.volume)
     
     return {

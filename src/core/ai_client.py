@@ -231,13 +231,16 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
     """
     调用AI，按当前可用性顺序（NVIDIA 直连可用 → DeepSeek → WorkBuddy[已登录时]），
     全部失败后降级到模板。
-    
+
+    顺序说明：2026-11-06 曾按要求把 WorkBuddy 提到最前，作者评估后决定保持现状回滚至此，
+    以稳定通道优先、WorkBuddy 只做兜底。
+
     Args:
         prompt: AI提示词
         fallback_func: 降级函数（同步或异步）
         max_tokens: 最大token
         temperature: 温度
-    
+
     Returns:
         AI生成结果 或 fallback结果
     """
@@ -247,15 +250,15 @@ async def call_ai_with_fallback(prompt: str, fallback_func, max_tokens: int = 80
         return result, True  # (结果, 是否AI生成)
     except Exception as e:
         logger.warning(f"NVIDIA调用失败，尝试DeepSeek: {e}")
-    
+
     # 2) DeepSeek（端点已修复，余额充足时可用）
     try:
         result = await call_deepseek_ai(prompt, max_tokens, temperature)
         return result, True  # (结果, 是否AI生成)
     except Exception as e:
         logger.warning(f"DeepSeek调用失败，尝试WorkBuddy: {e}")
-    
-    # 3) WorkBuddy（免费，本机凭据导入 / OAuth 登录后可用；无凭据时快速跳过）
+
+    # 3) WorkBuddy（免费兜底；本机凭据导入 / OAuth 登录后可用，无凭据时快速跳过）
     try:
         from src.core.secret_store import load_workbuddy_cred
         api_key = (load_workbuddy_cred() or {}).get("access_token") or ""

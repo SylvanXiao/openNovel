@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """网文增强工具"""
-import os, json
+import os, json, re
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from src.api.deps import project_manager, require_auth
@@ -62,6 +62,38 @@ class HookCheckReq(BaseModel):
     volume: int
     chapter: int
 
+
+def _hook_features(ending: str) -> dict:
+    """章末钩子的可解释判定。
+
+    旧实现只认「？ 竟然 居然 难道 到底 究竟」6 个字面词，像「它记住你了」
+    这种最典型的"未解信息"式钩子一个都不命中，被误判成弱钩子。
+    这里补上未解实体一类（声音/目光/记住/等着…），并把命中依据一起返回，
+    让每一条判定都能被人工复核，而不是只给一个真假。
+    """
+    text = ending or ""
+    patterns = {
+        "suspense": r"[？?…]|竟然|居然|难道|到底|究竟|怎么|为什么|是谁|谁在|还没|尚未|没有回答|沉默",
+        "reversal": r"原来|竟然|居然|没想到|谁知|反转|却是|并不是|反而",
+        "conflict": r"杀|战|打|怒|仇|敌|冲|撞|死|血|拼|斗|剑|刀|掌|轰|碎|裂",
+        "emotion": r"泪|哭|笑|痛|爱|恨|心|情|感|颤|抖|喘|热|冷",
+        "unresolved": r"声音|呼吸|目光|影子|脚步|气息|记住|等着|来了|响起|传来|凝望|回头|睁眼|名字|忘了|认得",
+    }
+    hits = {k: bool(re.search(v, text)) for k, v in patterns.items()}
+    # "一个不该出现的东西出现/被提到"本身就是悬念，归入 suspense 计分
+    suspense = hits["suspense"] or hits["unresolved"]
+    score = sum([suspense * 25, hits["reversal"] * 25, hits["conflict"] * 25, hits["emotion"] * 25])
+    return {
+        "suspense": suspense,
+        "reversal": hits["reversal"],
+        "conflict": hits["conflict"],
+        "emotion": hits["emotion"],
+        "unresolved": hits["unresolved"],
+        "hit": [k for k, v in hits.items() if v],
+        "score": score,
+    }
+
+
 @router.post("/projects/{project_id}/hook-check")
 async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(require_auth)):
     pdir = os.path.join(project_manager.projects_root, project_id)
@@ -71,12 +103,12 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
     with open(cf, "r", encoding="utf-8") as f:
         content = f.read()
     ending = content[-500:] if len(content) > 500 else content
-    import re
-    has_suspense = bool(re.search(r"[？?]|竟然|居然|难道|到底|究竟", ending))
-    has_reversal = bool(re.search(r"原来|竟然|居然|没想到|谁知|反转", ending))
-    has_conflict = bool(re.search(r"杀|战|打|怒|仇|敌|冲|撞|死|血|拼|斗", ending))
-    has_emotion = bool(re.search(r"泪|哭|笑|痛|爱|恨|心|情|感", ending))
-    score = sum([has_suspense * 25, has_reversal * 25, has_conflict * 25, has_emotion * 25])
+    feats = _hook_features(ending)
+    has_suspense = feats["suspense"]
+    has_reversal = feats["reversal"]
+    has_conflict = feats["conflict"]
+    has_emotion = feats["emotion"]
+    score = feats["score"]
     level = "strong" if score >= 75 else ("medium" if score >= 50 else "weak")
     
     # 先尝试调用 AI 模型生成改进建议
@@ -111,41 +143,14 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
         "has_reversal": has_reversal,
         "has_conflict": has_conflict,
         "has_emotion": has_emotion,
+        "hook_signals": feats["hit"],
         "ai_suggestion": ai_suggestion,
         "is_ai": ai_suggestion is not None,
     }
 
-@router.get("/projects/{project_id}/foreshadows")
-async def list_foreshadows(project_id: str, user: dict = Depends(require_auth)):
-    pdir = os.path.join(project_manager.projects_root, project_id)
-    fs_file = os.path.join(pdir, "foreshadows.json")
-    if not os.path.exists(fs_file):
-        return {"foreshadows": [], "open_count": 0, "resolved_count": 0, "abandoned_count": 0}
-    with open(fs_file, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    fs = data.get("foreshadows", [])
-    return {"foreshadows": fs, "open_count": sum(1 for x in fs if x.get("status") == "open"), "resolved_count": sum(1 for x in fs if x.get("status") == "resolved"), "abandoned_count": sum(1 for x in fs if x.get("status") == "abandoned")}
-
-class ForeshadowCreate(BaseModel):
-    chapter: int
-    description: str
-
-@router.post("/projects/{project_id}/foreshadows")
-async def add_foreshadow(project_id: str, req: ForeshadowCreate, user: dict = Depends(require_auth)):
-    pdir = os.path.join(project_manager.projects_root, project_id)
-    fs_file = os.path.join(pdir, "foreshadows.json")
-    if os.path.exists(fs_file):
-        with open(fs_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    else:
-        data = {"foreshadows": []}
-    import uuid
-    from datetime import datetime
-    new_fs = {"id": str(uuid.uuid4())[:8], "chapter": req.chapter, "description": req.description, "status": "open", "created_at": datetime.now().isoformat()}
-    data["foreshadows"].append(new_fs)
-    with open(fs_file, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    return {"ok": True, "foreshadow": new_fs}
+# 伏笔的读写统一由 tracking.py 的 /foreshadows + ForeshadowingTracker 提供。
+# 这里原来的 GET/POST 读的是项目根 foreshadows.json（该文件从不生成，恒为空表），
+# 且被先注册的 tracking 路由遮蔽；PUT 未被遮蔽却会写进空表，属于幽灵写入，已一并删除。
 
 class StuckRescueReq(BaseModel):
     volume: int
@@ -226,28 +231,8 @@ async def add_word(req: AddWordReq, user: dict = Depends(require_auth)):
         SENSITIVE_WORDS[req.category].append(req.word)
     return {'ok': True}
 
-# 伏笔更新 API
-class ForeshadowUpdateReq(BaseModel):
-    status: str
-    resolved_chapter: int = None
-
-@router.put('/projects/{project_id}/foreshadows/{fid}')
-async def update_foreshadow(project_id: str, fid: str, req: ForeshadowUpdateReq, user: dict = Depends(require_auth)):
-    pdir = os.path.join(project_manager.projects_root, project_id)
-    fs_file = os.path.join(pdir, 'foreshadows.json')
-    if not os.path.exists(fs_file):
-        return {'foreshadows': []}
-    with open(fs_file, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-    for fs in data.get('foreshadows', []):
-        if fs.get('id') == fid:
-            fs['status'] = req.status
-            if req.resolved_chapter:
-                fs['resolved_chapter'] = req.resolved_chapter
-            break
-    with open(fs_file, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    return {'ok': True}
+# 伏笔更新 API 已删除：原 PUT 写项目根 foreshadows.json（空表），状态改不动还把
+# 幽灵写入坐实。回收改走 POST /projects/{id}/foreshadows/resolve（tracking.py）。
 
 # 爽点密度分析 API
 SHUANG_WORDS = {
@@ -784,8 +769,12 @@ async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', u
     with open(cf, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    total = len(content)
-    rule = PLATFORM_WORD_RULES.get(platform, PLATFORM_WORD_RULES['qidian'])
+    from src.utils.output_cleaner import count_effective_chars
+    raw_chars = len(content)
+    total = count_effective_chars(content)   # 有效字数：汉字 + 中文标点 + 英文/数字 token
+    rule = PLATFORM_WORD_RULES.get(platform)
+    if rule is None:
+        raise HTTPException(400, f"未知平台 {platform}，可选: {', '.join(PLATFORM_WORD_RULES)}")
 
     # 状态判断
     if total < rule['min']:
@@ -808,7 +797,7 @@ async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', u
     cumulative = 0
     best_para_idx = len(paragraphs) - 1
     for i, p in enumerate(paragraphs):
-        cumulative += len(p) + 1
+        cumulative += count_effective_chars(p) + 1
         if cumulative >= best_end_chars:
             best_para_idx = i
             break
@@ -817,6 +806,8 @@ async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', u
         'platform': rule['name'],
         'platform_id': platform,
         'current_words': total,
+        'raw_chars': raw_chars,
+        'effective_chars': total,
         'min_words': rule['min'],
         'max_words': rule['max'],
         'best_words': rule['best'],
@@ -1068,6 +1059,8 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
 @router.get('/projects/{project_id}/health-dashboard')
 async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
     pdir = os.path.join(project_manager.projects_root, project_id)
+    from src.utils.output_cleaner import count_effective_chars
+    from src.utils.word_stats import strip_chapter_title_line
     
     # 1. 遍历所有章节，统计基本数据
     total_chapters = 0
@@ -1076,8 +1069,20 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
     foreshadow_list = []
     character_counts = {}
     
-    # 常见角色名（简化版，后续可以从角色卡读取）
-    common_chars = ['林默', '陈凡', '苏宇', '主角', '老王', '老李', '张姐', '李姐']
+    # 角色候选来自 TruthManager 角色表（权威源），不再用硬编码示例名
+    try:
+        from src.api.deps import get_truth_manager
+        truth = get_truth_manager(project_id)
+        truth_chars = dict(getattr(truth.world_state, "characters", {}) or {})
+        current_chapter_no = int(getattr(truth.world_state, "current_chapter", 0) or 0)
+    except Exception:
+        truth_chars = {}
+        current_chapter_no = 0
+    common_chars = list(truth_chars.keys())
+    title_chars = [
+        n for n, v in truth_chars.items()
+        if isinstance(v, dict) and (v.get("kind") or "").strip() == "职务"
+    ]
     
     chapters_dir = os.path.join(pdir, '章节')
     if os.path.exists(chapters_dir):
@@ -1092,7 +1097,7 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
                 try:
                     with open(fpath, 'r', encoding='utf-8') as f:
                         content = f.read()
-                    words = len(content)
+                    words = count_effective_chars(strip_chapter_title_line(content))
                     total_chapters += 1
                     total_words += words
                     chapter_list.append({'file': fname, 'words': words})
@@ -1113,26 +1118,45 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
                     continue
     
     # 2. 计算健康度指标
-    # 伏笔健康度（简化版）
-    total_foreshadow = len(foreshadow_list)
-    resolved_foreshadow = int(total_foreshadow * 0.6)  # 假设 60% 已回收
-    overdue_foreshadow = total_foreshadow - resolved_foreshadow
-    
-    # 角色活跃度
+    # 伏笔：以 ForeshadowingTracker 为准（与 /foreshadowing 同源）
+    fs_items = []
+    try:
+        from src.api.routers.foreshadowing import _get_tracker
+        _tr = _get_tracker(project_id)
+        _tr._load()
+        fs_items = list(getattr(_tr, "items", []) or [])
+    except Exception:
+        fs_items = []
+
+    total_foreshadow = len(fs_items)
+    resolved_foreshadow = len([i for i in fs_items if getattr(i, "status", "") == "payoff"])
+
+    def _fs_chapter(item):
+        digits = re.sub(r"\D", "", str(getattr(item, "planted_chapter", "") or ""))
+        return int(digits) if digits else 0
+
+    # 逾期口径：仍为 planted 且距埋设章 >= 10 章未回收
+    overdue_foreshadow = len([
+        i for i in fs_items
+        if getattr(i, "status", "") == "planted" and current_chapter_no - _fs_chapter(i) >= 10
+    ])
+
+    # 角色活跃度：名字来自角色表，活跃度按正文实际出现次数
     active_chars = sorted(character_counts.items(), key=lambda x: x[1], reverse=True)
+    active_names = [c for c, _n in active_chars]
     inactive_chars = [c for c in common_chars if c not in character_counts]
-    
+
     # 存稿数（字数 > 1000 的章节）
     draft_count = sum(1 for c in chapter_list if c['words'] > 1000)
     buffer_days = draft_count // 2  # 按日更 2 章算
-    
-    # 健康度评分（简化版）
+
+    # 健康度评分（基于真实伏笔与角色数据）
     health_score = 85  # 基础分
     if total_foreshadow > 10 and overdue_foreshadow > 5:
         health_score -= 10  # 伏笔逾期太多扣分
     if len(inactive_chars) > 3:
         health_score -= 5  # 太久没出场的角色太多扣分
-    
+
     return {
         'overview': {
             'total_chapters': total_chapters,
@@ -1144,11 +1168,12 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
             'total': total_foreshadow,
             'resolved': resolved_foreshadow,
             'overdue': overdue_foreshadow,
-            'status': '健康' if overdue_foreshadow < total_foreshadow * 0.4 else '需要关注',
+            'status': '健康' if total_foreshadow == 0 or overdue_foreshadow < total_foreshadow * 0.4 else '需要关注',
         },
         'characters': {
-            'active': active_chars[:5],  # top 5 活跃角色
-            'inactive': inactive_chars[:5],  # 太久没出场的角色
+            'active': active_names,      # 正文有出场的角色（完整列表，前端取 length）
+            'inactive': inactive_chars,  # 角色表内但正文 0 出场
+            'roles': title_chars,        # 职务泛称（掌教/长老），不计入具体角色数
         },
         'update': {
             'draft_count': draft_count,
@@ -1478,11 +1503,12 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
     # 2. 章末钩子检查
     import re
     ending = content[-500:] if len(content) > 500 else content
-    has_suspense = bool(re.search(r'[？?]|竟然|居然|难道|到底|究竟', ending))
-    has_reversal = bool(re.search(r'原来|竟然|居然|没想到|谁知|反转', ending))
-    has_conflict = bool(re.search(r'杀|战|打|怒|仇|敌|冲|撞|死|血|拼|斗', ending))
-    has_emotion = bool(re.search(r'泪|哭|笑|痛|爱|恨|心|情|感', ending))
-    hook_score = sum([has_suspense * 25, has_reversal * 25, has_conflict * 25, has_emotion * 25])
+    feats = _hook_features(ending)
+    has_suspense = feats["suspense"]
+    has_reversal = feats["reversal"]
+    has_conflict = feats["conflict"]
+    has_emotion = feats["emotion"]
+    hook_score = feats["score"]
     if hook_score < 50:
         issues_summary.append({'type': '章末钩子', 'level': 'warn', 'desc': '钩子太弱，可能留不住读者'})
         total_score -= 15
@@ -1767,7 +1793,9 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
             'avg_daily': 0,
         }
     
-    # 收集所有章节文件
+    # 收集所有章节文件（字数口径统一为"去标题行"，与 scan_chapter_words / 摘要同源）
+    from src.utils.output_cleaner import count_effective_chars as _count_eff
+    from src.utils.word_stats import strip_chapter_title_line as _strip_title
     chapter_files = []
     for root, dirs, files in os.walk(chapters_dir):
         for f in files:
@@ -1776,7 +1804,7 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
                 mtime = os.path.getmtime(fpath)
                 with open(fpath, 'r', encoding='utf-8') as fh:
                     content = fh.read()
-                words = len(content)
+                words = _count_eff(_strip_title(content))
                 chapter_files.append({
                     'path': fpath,
                     'mtime': mtime,

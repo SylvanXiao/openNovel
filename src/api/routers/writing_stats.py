@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Depends
 
 from src.api.deps import project_manager, _validate_project_id, require_auth
+from src.utils.output_cleaner import count_effective_chars
+from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["写作数据"])
 
@@ -53,7 +55,7 @@ async def get_writing_stats(project_id: str, user: dict = Depends(require_auth))
                 with open(chap_path, 'r', encoding='utf-8') as f:
                     content = f.read()
                 
-                words = len(content)
+                words = count_effective_chars(strip_chapter_title_line(content))
                 vol_chapters += 1
                 vol_words += words
                 

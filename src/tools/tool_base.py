@@ -155,7 +155,7 @@ class ToolRegistry:
     registry.register(RecallTool(memory_manager=mm))
     
     # 调用工具
-    result = await registry.call("recall", query="萧远行的性格")
+    result = await registry.call("recall", query="主角的性格")
     ```
     """
     

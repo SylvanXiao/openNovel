@@ -1608,7 +1608,8 @@ class ApiClient {
     return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/reissue`, { method: 'POST' });
   }
 
-  async publishChapter(bookId: string, vol: number, ch: number, data: { title?: string; word_count?: number }): Promise<any> {
+  // 字数由服务端按章节正文计算，前端不再传 word_count
+  async publishChapter(bookId: string, vol: number, ch: number, data: { title?: string; content?: string }): Promise<any> {
     return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/publish`, {
       method: 'POST',
       body: JSON.stringify(data),

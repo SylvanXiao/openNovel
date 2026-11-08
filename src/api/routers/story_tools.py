@@ -403,10 +403,14 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
     }
 
 # 平台规则适配 API
+# 字数口径统一由 src.core.platform_rules 提供，避免同一平台出现两套数字
+from src.core.platform_rules import PLATFORM_WORD_LIMITS
+
+_PLATFORM_SHORT_NAMES = {'qidian': '起点', 'fanqie': '番茄', 'jjwxc': '晋江'}
 PLATFORM_RULES = {
-    'qidian': {'min_words': 2000, 'max_words': 6000, 'name': '起点'},
-    'fanqie': {'min_words': 2000, 'max_words': 4000, 'name': '番茄'},
-    'jjwxc': {'min_words': 3000, 'max_words': 8000, 'name': '晋江'}
+    k: {'min_words': v['min'], 'max_words': v['max'], 'name': _PLATFORM_SHORT_NAMES[k]}
+    for k, v in PLATFORM_WORD_LIMITS.items()
+    if k in _PLATFORM_SHORT_NAMES
 }
 
 @router.post('/projects/{project_id}/platform-check')
@@ -417,14 +421,16 @@ async def platform_check(project_id: str, req: SensCheckReq, platform: str = 'qi
         raise HTTPException(404, 'Chapter not found')
     with open(cf, 'r', encoding='utf-8') as f:
         content = f.read()
-    total = len(content)
+    from src.utils.output_cleaner import count_effective_chars
+    raw_chars = len(content)
+    total = count_effective_chars(content)  # 平台按有效字数计，原始字符数只作参考
     rule = PLATFORM_RULES.get(platform, PLATFORM_RULES['qidian'])
     issues = []
     if total < rule['min_words']:
         issues.append({'type': '字数不足', 'desc': '字数不够'})
     if total > rule['max_words']:
         issues.append({'type': '字数超标', 'desc': '字数太多'})
-    return {'platform': rule['name'], 'total_words': total, 'issues': issues}
+    return {'platform': rule['name'], 'total_words': total, 'raw_chars': raw_chars, 'issues': issues}
 
 # 角色对话风格一致性检查 API
 @router.post('/projects/{project_id}/dialogue-check')
@@ -749,12 +755,8 @@ async def cliff_recommend(project_id: str, req: CliffReq, user: dict = Depends(r
     }
 
 # F05 - 章节字数自适应推荐 API
-PLATFORM_WORD_RULES = {
-    'qidian': {'name': '起点中文网', 'min': 2000, 'max': 4000, 'best': 3000},
-    'fanqie': {'name': '番茄小说', 'min': 2000, 'max': 3000, 'best': 2500},
-    'jjwxc': {'name': '晋江文学城', 'min': 3000, 'max': 6000, 'best': 4000},
-    'zhihu': {'name': '知乎盐选', 'min': 3000, 'max': 5000, 'best': 4000},
-}
+# 与 platform-check 共用同一份口径，不再各自维护一套数字
+PLATFORM_WORD_RULES = PLATFORM_WORD_LIMITS
 
 @router.get('/word-rules')
 async def get_word_rules(user: dict = Depends(require_auth)):

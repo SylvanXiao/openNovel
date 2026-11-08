@@ -214,8 +214,9 @@ def _seed_events() -> None:
         if live and not platform_store.get(NS, f"book_{bid}_publish"):
             last = live[-1]
             platform_store.put(NS, f"book_{bid}_publish", {
-                "type": TYPE_PUBLISH, "title": "发布预检通过",
-                "body": f"《{b.get('title','')}》{last.get('vol','1')}-{last.get('ch','1')} 章节预检通过（完成度 100% · 无敏感词），可发布",
+                "type": TYPE_PUBLISH, "title": "章节已上线",
+                "body": f"《{b.get('title','')}》{last.get('vol','1')}-{last.get('ch','1')} 已上线；"
+                        f"本地预检只覆盖内置词表与字数规则（不含政治敏感词），平台审核结果以平台为准",
                 "time": last.get("published_at") or now, "read": False,
                 "target": "/market",
                 **dm,

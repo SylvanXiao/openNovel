@@ -8,6 +8,7 @@
 from typing import Optional, Dict, Any, List
 from datetime import datetime, date
 from enum import Enum
+import os
 import uuid
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -15,6 +16,8 @@ from pydantic import BaseModel, Field
 
 from src.api.deps import require_auth, project_manager
 from src.core import platform_store
+from src.core.platform_rules import chapter_path
+from src.utils.output_cleaner import count_effective_chars
 
 router = APIRouter(tags=["发布与市场"])
 
@@ -85,6 +88,18 @@ class ReviewUpdate(BaseModel):
 
 
 # ── 存储：platform_store（namespace=books / follows / stars / reviews） ──
+
+
+def _read_chapter_body(project_id: Optional[str], vol: int, ch: int) -> Optional[str]:
+    """读项目内真实章节正文；找不到返回 None（不返回空串，便于区分「没有文件」）。
+    路径解析统一走 platform_rules.chapter_path，与预检同源。"""
+    if not project_id:
+        return None
+    path = chapter_path(os.path.join(project_manager.projects_root, project_id), vol, ch)
+    if not path:
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
 
 
 def _books() -> dict:
@@ -303,7 +318,7 @@ async def publish_book(payload: BookCreate, user: dict = Depends(require_auth)):
                 author=author, genre=payload.genre, tags=payload.tags, intro=payload.intro,
                 cover=payload.cover, status=BookStatus.LIVE, owner_id=user.get("id"),
                 stats={"followers": 0, "stars": 0, "rating": 0, "readers": 0},
-                updated_at=datetime.utcnow(), chapters=[])
+                updated_at=datetime.utcnow(), created_at=datetime.utcnow(), chapters=[])
     platform_store.put(NS_BOOKS, bid, b.model_dump(mode="json"))
     platform_store.put(NS_FOLLOWS, bid, [])
     platform_store.put(NS_STARS, bid, [])
@@ -365,6 +380,10 @@ async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(
         if c["vol"] == vol and c["ch"] == ch:
             c["status"] = ChapterStatus.LIVE.value
             c["published_at"] = datetime.utcnow().isoformat()
+            # 重发时若正文已改，字数跟着正文走，避免目录沿用旧值
+            body = _read_chapter_body(b.get("project_id"), vol, ch)
+            if body and body.strip():
+                c["word_count"] = count_effective_chars(body)
             platform_store.put(NS_BOOKS, book_id, b)
             return c
     raise HTTPException(404, "章节不存在")
@@ -374,6 +393,48 @@ class ChapterPublishRequest(BaseModel):
     title: str = ""
     word_count: int = 0
     content: Optional[str] = None  # 章节正文（可选，用于发布时内容审核；不传则读项目文件）
+
+
+class PrecheckRequest(BaseModel):
+    project_id: str
+    vol: int
+    ch: int
+    platform: str = "fanqie"
+    title: str = ""
+    content: Optional[str] = None
+    book_id: Optional[str] = None
+
+
+@router.post("/publish/precheck")
+async def publish_precheck(payload: PrecheckRequest, user: dict = Depends(require_auth)):
+    """发布前内部预检：平台字数口径、内置违规词表、标题、序号连续性、重复章。
+
+    结论只代表“本地预检通过”，不覆盖平台专属审核项（词表不含政治敏感词），
+    不代表平台审核结果，也不承诺过审。
+    """
+    import os
+    from src.core.platform_rules import check_publish_readiness
+
+    project_dir = os.path.join(project_manager.projects_root, payload.project_id)
+    if not os.path.isdir(project_dir):
+        raise HTTPException(404, "项目不存在")
+
+    existing = None
+    if payload.book_id:
+        b = platform_store.get(NS_BOOKS, payload.book_id)
+        if b:
+            _ensure_owner(b, user)
+            existing = b.get("chapters") or []
+
+    return check_publish_readiness(
+        project_dir=project_dir,
+        vol=payload.vol,
+        ch=payload.ch,
+        platform=payload.platform,
+        title=payload.title,
+        content=payload.content,
+        existing_chapters=existing,
+    )
 
 
 @router.post("/publish/chapters/{book_id}/{vol}/{ch}/publish")
@@ -388,19 +449,14 @@ async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPubli
     for c in b.get("chapters", []):
         if c["vol"] == vol and c["ch"] == ch:
             raise HTTPException(400, "章节已发布，请使用重发")
-    # ---- 内容审核：标题 + 正文 ----
+    # ---- 正文来源：调用方传入优先，缺省读项目章节文件 ----
     from src.core.content_review import review_chapter
     body = payload.content
-    if body is None and b.get("project_id"):
-        import os
-        project_dir = os.path.join(project_manager.projects_root, b["project_id"])
-        for cand in (os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch:03d}章.md"),
-                     os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch}章.md")):
-            if os.path.exists(cand):
-                with open(cand, "r", encoding="utf-8") as f:
-                    body = f.read()
-                break
-    ok, hits = review_chapter(payload.title, body or "")
+    if body is None:
+        body = _read_chapter_body(b.get("project_id"), vol, ch)
+    if not (body or "").strip():
+        raise HTTPException(422, f"章节正文为空，无法发布：第 {vol} 卷第 {ch} 章在项目内没有正文内容")
+    ok, hits = review_chapter(payload.title, body)
     if not ok:
         raise HTTPException(422, f"章节未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
     b.setdefault("chapters", []).append({
@@ -408,7 +464,8 @@ async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPubli
         "title": payload.title or f"第 {ch} 章",
         "status": ChapterStatus.LIVE.value,
         "published_at": datetime.utcnow().isoformat(),
-        "word_count": payload.word_count,
+        # 字数由服务端按正文重算（有效字口径），不采信调用方传入值，避免"作者自报"与正文脱节
+        "word_count": count_effective_chars(body),
     })
     b["updated_at"] = datetime.utcnow().isoformat()
     platform_store.put(NS_BOOKS, book_id, b)
@@ -524,23 +581,18 @@ async def chapter_content(book_id: str, vol: int, ch: int, user: dict = Depends(
         raise HTTPException(404, "章节不存在")
     if c["status"] == ChapterStatus.WITHDRAWN.value:
         raise HTTPException(410, "该章节已撤回")
-    # 读项目内真实章节正文
-    import os
+    # 读项目内真实章节正文（与发布同一读取路径，避免"发布找得到、阅读找不到"）
     project_id = b.get("project_id")
-    content = None
-    if project_id:
-        project_dir = os.path.join(project_manager.projects_root, project_id)
-        for cand in (os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch:03d}章.md"),
-                     os.path.join(project_dir, "章节", f"第{vol}卷", f"第{ch:03d}章.md"),
-                     os.path.join(project_dir, "章节", f"卷{vol}", f"第{ch}章.md")):
-            if os.path.exists(cand):
-                with open(cand, "r", encoding="utf-8") as f:
-                    content = f.read()
-                break
-    if content is None:
+    content = _read_chapter_body(project_id, vol, ch)
+    placeholder = content is None
+    if placeholder:
         content = f"（第 {vol} 卷 · 第 {ch} 章 · {c['title']} 正文占位：项目内章节文件未找到，待创作该章后自动接入）"
+    # 字数以章节记录为准（发布/重发时由服务端按有效字算出），与详情页同源；旧记录缺值才按正文兜底
+    words = c.get("word_count") or 0
+    if words <= 0 and not placeholder:
+        words = count_effective_chars(content)
     return {"book_id": book_id, "vol": vol, "ch": ch, "title": c["title"],
-            "content": content, "word_count": len(content)}
+            "content": content, "word_count": words}
 
 
 @router.post("/market/books/{book_id}/follow")

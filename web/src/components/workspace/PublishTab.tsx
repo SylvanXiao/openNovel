@@ -171,9 +171,9 @@ export default function PublishTab({
     setBusy(true);
     try {
       if (kind === "publish") {
+        // 字数由服务端按正文重算，前端只提交标题，避免本地口径与服务端口径打架
         await api.publishChapter(b.id, vol, ch, {
           title: local?.title || `第 ${ch} 章`,
-          word_count: local?.word_count || 0,
         });
         flash(`第 ${ch} 章已发布`);
       } else if (kind === "withdraw") {

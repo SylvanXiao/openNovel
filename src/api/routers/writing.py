@@ -2670,7 +2670,8 @@ async def _check_ending_semantic(agent, text: str, ending_at: str) -> Dict[str, 
                         # 300 会被推理型模型的自省段吃光，只剩围栏「```」，判据无法解析（实测两次）
                         prefer, prompt, max_tokens=1500, temperature=0.0
                     ),
-                    timeout=30,
+                    # 30s 会让部分模型正好卡在边界超时（实测每 4 次尝试约 2 次），放到 45s
+                    timeout=45,
                 )
             except Exception as e:
                 err = f"{type(e).__name__}: {e}"

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { ChapterCardEditor } from './ChapterCardEditor';
 
 interface StoryToolsPanelProps {
   projectId: string;
@@ -9,7 +10,7 @@ interface StoryToolsPanelProps {
   chapter: number;
 }
 
-type TabKey = 'fullCheck' | 'commentAnalysis' | 'writingStats' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations';
+type TabKey = 'fullCheck' | 'commentAnalysis' | 'writingStats' | 'sensitive' | 'hook' | 'foreshadow' | 'stuck' | 'shuang' | 'dropout' | 'platform' | 'preview' | 'dialogue' | 'titleAnalysis' | 'sensitiveManage' | 'outlineSplit' | 'characterCheck' | 'cliff' | 'wordCheck' | 'repeatCheck' | 'immersiveCheck' | 'rewrite' | 'continuityCheck' | 'characterRelations' | 'chapterCard';
 
 const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = [
   {
@@ -53,6 +54,7 @@ const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = 
   {
     label: '创作工具',
     tabs: [
+      { key: 'chapterCard', label: '章节卡' },
       { key: 'titleAnalysis', label: '书名分析' },
       { key: 'outlineSplit', label: '拆章' },
       { key: 'characterRelations', label: '关系图' },
@@ -168,6 +170,11 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           </div>
         ))}
       </div>
+
+      {/* 章节卡：本章该写什么 / 不许写什么 */}
+      {activeTab === 'chapterCard' && (
+        <ChapterCardEditor projectId={projectId} volume={volume} chapter={chapter} />
+      )}
 
       {/* 🚀 一键综合检查 */}
       {activeTab === 'fullCheck' && (

@@ -220,7 +220,7 @@ class ApiClient {
         if (!response.ok) {
           const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
           if (response.status === 401 && !endpoint.startsWith('/auth/')) this._handleUnauthorized();
-          throw new Error(error.detail || `HTTP ${response.status}`);
+          throw this._apiError(error, response.status);
         }
         return response.json();
       } catch (e: any) {
@@ -235,10 +235,28 @@ class ApiClient {
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
       if (response.status === 401 && !endpoint.startsWith('/auth/')) this._handleUnauthorized();
-      throw new Error(error.detail || `HTTP ${response.status}`);
+      throw this._apiError(error, response.status);
     }
 
     return response.json();
+  }
+
+  /**
+   * 后端 422 的 detail 是对象（{message, attempts, card_issues}），直接塞进 Error
+   * 会变成 "[object Object]"，界面上看不到具体原因。这里转成可读 message，
+   * 同时把原始 detail 挂在 err.detail 上，供调用方取 card_issues / ending_check。
+   */
+  private _apiError(error: any, status: number): Error {
+    const detail = error?.detail;
+    const text = typeof detail === 'string'
+      ? detail
+      : detail && typeof detail === 'object'
+        ? (detail.message || JSON.stringify(detail))
+        : `HTTP ${status}`;
+    const err: any = new Error(text);
+    err.detail = detail;
+    err.status = status;
+    return err;
   }
 
   /** 快捷 POST 方法 */

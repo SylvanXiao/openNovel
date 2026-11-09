@@ -91,6 +91,9 @@ async def create_foreshadowing(project_id: str, body: ForeshadowingCreate,
     """手动添加伏笔"""
     project_id = _validate_project_id(project_id)
     tracker = _get_tracker(project_id)
+    # 必须先把已有记录读进来再追加：tracker 每次请求都是新实例、items 初值为空，
+    # 漏掉这一行就会用「只有新条目」的列表整体覆盖历史（本轮实测把 3 条伏笔清成了 1 条）。
+    tracker._load()
     
     import uuid
     from datetime import datetime

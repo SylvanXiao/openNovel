@@ -80,14 +80,14 @@ class TaskOut(BaseModel):
     status: str
     brief: str
     assign_type: str
-    assign_to: Optional[str]
-    assign_to_display: Optional[str]    # 小队整队 → "创作小队 · 全体成员"
+    assign_to: Optional[str] = None
+    assign_to_display: Optional[str] = None    # 小队整队 → "创作小队 · 全体成员"
     model: str
     tier: str
     created_at: datetime
     updated_at: datetime
-    due_at: Optional[datetime]
-    schedule_id: Optional[str]
+    due_at: Optional[datetime] = None
+    schedule_id: Optional[str] = None
     outputs: List[str] = []             # 产物引用（章节/设定/灵感卡 id）
 
 

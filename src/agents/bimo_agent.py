@@ -118,6 +118,7 @@ class BimoAgent(BaseAgent):
 
 ## 本章硬指标（逐条对照，不满足即不合格）
 - 字数：正文不少于 {min_words} 字。字数不足时不许提前收尾，但也不许靠「继续往下写剧情」凑字数，只能在既定场景内把戏写足。
+- 篇幅分配：按大纲的每个场景节拍各写一段，每段不少于 {seg_words} 字，段间空一行；写满一段再进下一段，不许把两个节拍并成一段。
 {ending_block}
 
 ## 撰写要求
@@ -164,10 +165,12 @@ class BimoAgent(BaseAgent):
 {suggestions}
 
 ## 重写硬指标（务必重新对照）
-- 字数：正文不少于 {min_words} 字。
+- 上稿实际 {actual_words} 字，要求不少于 {min_words} 字。
+- 字数不够时只做扩写：保留上稿已有的场景、对话和段落顺序，逐段补环境、动作、心理和对话回合；
+  禁止压缩、删除已有段落，禁止另起一版重写。
 {ending_block}
 
-请根据以上反馈，重新撰写本章（保持原有优点，修正问题）：
+请在上稿基础上扩写补足，输出完整正文（从第一段到结尾落点），不少于 {min_words} 字：
 """
 
     REVISE_PROMPT = """你是笔墨，需要根据校审意见修订章节。
@@ -379,6 +382,8 @@ class BimoAgent(BaseAgent):
         # 实测：模型常在门槛附近收笔，出现 1987 字被自检判死、3 次重试全废（差 13 字），
         # 给 100 字缓冲后重试才有意义，且不改变对外验收口径。
         prompt_min_words = min_words + 100
+        # 按节拍分配字数：只给总字数时模型会把 6 个节拍压成 2 段、写到 2251 字就收笔。
+        seg_words = max(300, prompt_min_words // 6)
         ending_at = (input_data.get("ending_at") or "").strip()
         if ending_at:
             ending_block = (
@@ -403,6 +408,7 @@ class BimoAgent(BaseAgent):
                     protagonist_name=input_data.get("protagonist_name", self._default_names()["protagonist"]),
                     heroine_name=input_data.get("heroine_name", self._default_names()["heroine"]),
                     min_words=prompt_min_words,
+                    seg_words=seg_words,
                     ending_block=ending_block,
                 )
             else:
@@ -414,6 +420,7 @@ class BimoAgent(BaseAgent):
                     protagonist_name=input_data.get("protagonist_name", self._default_names()["protagonist"]),
                     heroine_name=input_data.get("heroine_name", self._default_names()["heroine"]),
                     min_words=prompt_min_words,
+                    actual_words=len(content or ""),
                     ending_block=ending_block,
                 )
             

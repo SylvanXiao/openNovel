@@ -46,6 +46,16 @@ from src.utils.relationships import (
 )
 from src.utils.chapter_titles import extract_chapter_title
 from src.utils.word_stats import strip_chapter_title_line
+from src.core.chapter_card import (
+    load_card as load_chapter_card,
+    save_card as save_chapter_card,
+    normalize_card as normalize_chapter_card,
+    validate_card as validate_chapter_card,
+    compose_outline as compose_card_outline,
+    forbidden_block,
+    load_known_names,
+    check_forbidden_words, check_unknown_named_titles,
+)
 
 router = APIRouter(tags=["写作"])
 logger = logging.getLogger(__name__)
@@ -2501,14 +2511,16 @@ class AutoChapterRequest(BaseModel):
     overwrite: bool = False           # 章节已存在且非空时默认拒绝覆盖
     score: bool = True                # 是否调用校审 Agent 评分
     summarize: bool = True            # 落盘后是否生成章节摘要并写真相文件
-    min_words: int = 1200
+    min_words: Optional[int] = None   # 不传时：有章节卡就取卡的 target_words，否则 1200
     ending_at: Optional[str] = ""     # 结尾落点：正文必须写到这个画面即止（结构化约束）
 
 
-# 落点前不该出现的"收束/离场"过渡词：出现即视为"先离场、再把落点句贴到最后"
+# 落点前不该出现的"收束/离场"词：出现即视为"先离场、再把落点句贴到最后"
+# 只留强信号。「转身/迈步/走向/前往」这类是普通动作（转身递给协理执事、转身回到账房），
+# 在落点前出现不等于离场收场（实测 028 第 4 稿就因此被误判）。
 ENDING_EXIT_WORDS = (
-    "转身", "迈步", "迈开", "走向", "走去", "离开", "背影", "渐行渐远",
-    "新的篇章", "新的故事", "才刚刚开始", "明日", "来日", "踏上", "踏出", "退出", "前往", "告辞",
+    "离开", "离去", "背影", "渐行渐远", "告辞", "退出", "走出",
+    "新的篇章", "新的故事", "才刚刚开始", "踏出",
 )
 
 # 落点前 40 字内的场景硬切换词：说明落点句是从另一个画面"切"过去的，不是停在那里
@@ -2521,7 +2533,8 @@ def _check_ending(text: str, ending_at: str) -> Dict[str, Any]:
     旧判据只看落点二元组是否出现在末 400 字——对"先写转身/走向新篇章，再把落点句
     贴到最后一行"是宽容的，hit=True 并不代表落点收住。这里补两条硬判据，三条全满足才算 hit：
       1) tail_ok：落点句末端之后不得再有实质内容（允许 ≤10 个标点/空白）；
-      2) exit_words：落点句起点前 150 字内不得出现离场/预告词。
+      2) exit_words：落点句起点前 60 字（约 1 句）内不得出现离场/预告词。
+         留 150 字会把上一段里的动作也算进来（"转身递给协理执事"距落点两段），误判成离场。
     """
     tail = (text or "").strip()[-400:]
     grams = [ending_at[i:i + 2] for i in range(max(0, len(ending_at) - 1))]
@@ -2542,7 +2555,7 @@ def _check_ending(text: str, ending_at: str) -> Dict[str, Any]:
 
     # 落点句起点（按声明长度回退），检查它之前是否已在收场
     start = max(0, last_pos - max(0, len(ending_at) - 2)) if last_pos >= 0 else 0
-    before = tail[max(0, start - 150):start]
+    before = tail[max(0, start - 60):start]
     exit_words = [w for w in ENDING_EXIT_WORDS if w in before]
     near = tail[max(0, start - 40):start]
     switch_words = [w for w in ENDING_SWITCH_WORDS if w in near]
@@ -2593,6 +2606,24 @@ SEMANTIC_ENDING_PROMPT = """你在做小说结尾判定。只判断，不改写�
 其中 stops_at_ending 只有在「previous_is_same_scene 为 true」且「画面之后没有别的内容」时才为 true。"""
 
 
+def _salvage_verdict(raw: str) -> Dict[str, Any]:
+    """从被截断的 JSON 里按字段捞结论。
+
+    语义复核要求模型回抄前一句，长句 + 模型输出上限（部分模型 4096 tokens）会把 JSON
+    断在中间，`_extract_json_object` 因此拿不到平衡对象、整段判为「输出无法解析」而转人工。
+    这里只捞已经明确输出的布尔字段，不改判定语义；两个字段不齐仍按未核实处理。
+    """
+    out: Dict[str, Any] = {}
+    for key in ("stops_at_ending", "previous_is_same_scene"):
+        m = re.search(rf'"{key}"\s*:\s*(true|false)', raw or "", re.I)
+        if m:
+            out[key] = m.group(1).lower() == "true"
+    exec_ = re.search(r'"reason"\s*:\s*"([^"]{0,60})', raw or "")
+    if exec_:
+        out["reason"] = exec_.group(1)
+    return out
+
+
 async def _check_ending_semantic(agent, text: str, ending_at: str) -> Dict[str, Any]:
     """一次轻量 LLM 判定：正文是否停在该画面。只标记，不改写。
 
@@ -2608,6 +2639,7 @@ async def _check_ending_semantic(agent, text: str, ending_at: str) -> Dict[str, 
     # 两次调用之间落到不同模型（实测 nemotron / agnes），结论天然不一致 → 每次都只能转人工。
     # 先把「自动调度」解析成具体模型并固化，再以 temperature=0 调两次做一致性校验。
     fixed_model = (getattr(getattr(agent, "config", None), "model_name", "") or "").strip()
+    router = None
     try:
         router = getattr(agent.model_manager, "router", None)
         if router is not None and fixed_model in ("", "自动调度", "auto"):
@@ -2618,82 +2650,111 @@ async def _check_ending_semantic(agent, text: str, ending_at: str) -> Dict[str, 
     except Exception as e:  # noqa: BLE001  解析失败不阻塞，退回自动调度
         logger.warning("语义复核固化模型失败，退回自动调度：%s", e)
 
-    verdicts = []
-    details = []
-    models_used = []
-    last_err = ""
-    first_model_used = ""
-    for attempt in range(2):
-        # 第二次锁定第一次实际使用的模型，避免路由 fallback 让两次落在不同模型上
-        prefer = first_model_used or fixed_model
+    attempts_all: List[Dict[str, Any]] = []
+    models_seen: List[str] = []
+    errors: List[str] = []
+
+    async def _probe(model_name: str) -> Optional[Dict[str, Any]]:
+        """同一个模型连跑两次：两次都拿到结论且一致，才算这个模型给出了判定。"""
+        verdicts: List[bool] = []
+        details: List[Dict[str, Any]] = []
+        used: List[str] = []
+        first_used = ""
+        err = ""
+        for attempt in range(2):
+            # 第二次锁定第一次实际使用的模型，避免路由 fallback 让两次落在不同模型上
+            prefer = first_used or model_name
+            try:
+                resp = await asyncio.wait_for(
+                    agent.model_manager.call_model(
+                        # 300 会被推理型模型的自省段吃光，只剩围栏「```」，判据无法解析（实测两次）
+                        prefer, prompt, max_tokens=1500, temperature=0.0
+                    ),
+                    timeout=30,
+                )
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+                continue
+            if not resp or not resp.get("success"):
+                err = (resp or {}).get("error") or "模型调用失败"
+                continue
+
+            # ModelManager 返回 {"success", "response", ...}；兼容 content 键
+            raw = resp.get("response") or resp.get("content") or ""
+            used_name = resp.get("model_used") or prefer
+            if attempt == 0:
+                first_used = used_name
+            used.append(used_name)
+            data = _extract_json_object(raw)
+            salvaged = False
+            if not isinstance(data.get("stops_at_ending"), bool):
+                salv = _salvage_verdict(raw)
+                if isinstance(salv.get("stops_at_ending"), bool):
+                    data = salv
+                    salvaged = True
+            stops = data.get("stops_at_ending")
+            same_scene = data.get("previous_is_same_scene")
+            if not isinstance(stops, bool):
+                err = "输出无法解析"
+                details.append({"attempt": attempt + 1, "raw": raw[:120]})
+                continue
+
+            verdicts.append(stops)
+            details.append({
+                "attempt": attempt + 1,
+                "stops_at_ending": stops,
+                "previous_is_same_scene": same_scene if isinstance(same_scene, bool) else None,
+                "prev_line": str(data.get("prev_line") or "")[:120],
+                "reason": str(data.get("reason") or "")[:60],
+                "model_used": resp.get("model_used") or "",
+                "truncated_salvaged": salvaged,
+            })
+
+        attempts_all.extend(details)
+        models_seen.extend(used)
+        if err:
+            errors.append(err)
+        if len(verdicts) == 2 and verdicts[0] != verdicts[1]:
+            errors.append("两次判定结论不一致")
+            return None
+        if len(verdicts) != 2 or len(set(used)) != 1:
+            # 只拿到一次结论（或两次落到不同模型）→ 不构成一致性校验
+            return None
+        return details[-1]
+
+    verdict = await _probe(fixed_model)
+    if verdict is None and router is not None:
+        # 主模型持续给不出可用结论时（实测 glm-5.2 两次只回围栏「```」），换一个模型再试两次；
+        # 一致性仍在同一模型内部校验，不拿两个模型的判断互相背书。
+        fallback = ""
         try:
-            resp = await asyncio.wait_for(
-                agent.model_manager.call_model(
-                    # 300 会被推理型模型的自省段吃光，只剩围栏「```」，判据无法解析（实测两次）
-                    prefer, prompt, max_tokens=1500, temperature=0.0
-                ),
-                timeout=30,
+            fallback = router.select_model(
+                task_type="chapter_write",
+                exclude_models=sorted(set(models_seen)) or [fixed_model],
             )
-        except Exception as e:
-            last_err = f"{type(e).__name__}: {e}"
-            continue
-        if not resp or not resp.get("success"):
-            last_err = (resp or {}).get("error") or "模型调用失败"
-            continue
+        except Exception as e:  # noqa: BLE001
+            logger.warning("语义复核挑选备用模型失败：%s", e)
+        if fallback and fallback not in set(models_seen):
+            logger.warning("语义复核 %s 未给出可用结论，换 %s 重试", fixed_model, fallback)
+            verdict = await _probe(fallback)
 
-        # ModelManager 返回 {"success", "response", ...}；兼容 content 键
-        raw = resp.get("response") or resp.get("content") or ""
-        used = resp.get("model_used") or prefer
-        if attempt == 0:
-            first_model_used = used
-        models_used.append(used)
-        data = _extract_json_object(raw)
-        stops = data.get("stops_at_ending")
-        same_scene = data.get("previous_is_same_scene")
-        if not isinstance(stops, bool):
-            last_err = "输出无法解析"
-            details.append({"attempt": attempt + 1, "raw": raw[:120]})
-            continue
-
-        verdicts.append(stops)
-        details.append({
-            "attempt": attempt + 1,
-            "stops_at_ending": stops,
-            "previous_is_same_scene": same_scene if isinstance(same_scene, bool) else None,
-            "prev_line": str(data.get("prev_line") or "")[:120],
-            "reason": str(data.get("reason") or "")[:60],
-            "model_used": resp.get("model_used") or "",
-        })
-
-    # 模型不同 → 结论不可比，直接按不确定处理（不能拿两个模型的判断当一致性校验）
-    if len(models_used) >= 2 and models_used[0] != models_used[1]:
+    if verdict is None:
         return {
             "checked": False,
-            "error": f"两次判定落到不同模型（{models_used[0]} / {models_used[1]}），按不确定处理（退回规则结果）",
-            "models_used": models_used,
-            "attempts": details,
+            "error": errors[-1] if errors else "语义判定失败",
+            "models_used": sorted(set(models_seen)),
+            "attempts": attempts_all,
         }
-    if len(verdicts) == 2 and verdicts[0] != verdicts[1]:
-        return {
-            "checked": False,
-            "error": "两次判定结论不一致，按不确定处理（退回规则结果）",
-            "attempts": details,
-        }
-    if not verdicts:
-        out = {"checked": False, "error": last_err or "语义判定失败",
-               "models_used": models_used, "attempts": details}
-        return out
 
-    d = details[-1]
     return {
         "checked": True,
-        "stops_at_ending": d["stops_at_ending"],
-        "previous_is_same_scene": d.get("previous_is_same_scene"),
-        "prev_line": d.get("prev_line", ""),
-        "reason": d.get("reason", ""),
-        "model_used": d.get("model_used", ""),
-        "attempts": len(details),
-        "samples": len(verdicts),
+        "stops_at_ending": verdict["stops_at_ending"],
+        "previous_is_same_scene": verdict.get("previous_is_same_scene"),
+        "prev_line": verdict.get("prev_line", ""),
+        "reason": verdict.get("reason", ""),
+        "model_used": verdict.get("model_used", ""),
+        "attempts": len(attempts_all),
+        "samples": 2,
     }
 
 
@@ -3013,11 +3074,46 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
         logger.warning("写前摘要重建失败：%s", e)
         stale_rebuilt.append({"chapter": None, "ok": False, "error": str(e)})
 
+    # 章节卡：项目内持久化的章纲 + 禁写项。优先级低于显式请求参数，但禁写项始终生效。
+    card = None
+    card_error = None
+    card_source = "none"
+    try:
+        card = load_chapter_card(project_dir, volume, chapter)
+    except Exception as e:
+        card_error = f"{type(e).__name__}: {e}"
+        logger.warning("读取章节卡失败 ch=%s：%s", chapter, e)
+
+    known_names = set(load_known_names(project_dir))
+    for v in (default_names or {}).values():
+        if isinstance(v, str) and v:
+            known_names.add(v)
+    if card:
+        for b in card.get("beats") or []:
+            known_names.update(b.get("who") or [])
+
+    # 篇幅：请求显式给了就用请求的，否则用卡里的 target_words，再退回 1200。
+    # 上一轮 028 卡渲染成 2500-4000、实际却只写了 1701 字，根因就是这里恒用请求默认值。
+    effective_min = int(request.min_words or 0)
+    if not effective_min and card:
+        effective_min = int(card.get("target_words") or 0)
+    if not effective_min:
+        effective_min = 1200
+
     outline = (request.outline or "").strip()
-    if not outline:
+    if outline:
+        card_source = "request"
+        if card:
+            block = forbidden_block(card)
+            if block:
+                outline += "\n\n" + block
+    elif card:
+        outline = compose_card_outline(card, effective_min)
+        card_source = "card"
+    else:
         outline = (
             f"请撰写第{volume}卷第{chapter}章完整正文，承接前文情节自然推进，"
-            f"本章需有明确冲突与结尾钩子，约 {request.min_words}-{int(request.min_words * 1.6)} 字。"
+            f"本章需有明确冲突与结尾钩子，约 {effective_min}-{int(effective_min * 1.6)} 字。"
         )
     if request.instruction:
         outline += f"\n\n补充要求：{request.instruction}"
@@ -3025,6 +3121,9 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
     # 结尾落点交给笔墨 Agent 渲染成独立硬指标段：
     # 实测只塞进 outline 时模型当参考，写到落点后继续铺（出塔/黄昏/誓言），1263 字即收尾。
     ending_at = (request.ending_at or "").strip()
+    if not ending_at and card:
+        ending_at = (card.get("ending_at") or "").strip()
+
 
     BLOCKING_TYPES = {
         "json_residue", "json_braces", "english_line", "reasoning_line",
@@ -3046,7 +3145,7 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
         "world_info": request.world_info or ctx["world_info"],
         "previous_summary": ctx["previous_summary"],
         "foreshadows": ctx["foreshadows"],
-        "min_words": request.min_words,
+        "min_words": effective_min,
         "ending_at": ending_at,
         "skip_missing_check": True,
     }
@@ -3058,6 +3157,7 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
     attempts_used = 0
     result = None
     title = ""
+    card_issues: List[dict] = []
     for attempt in range(2):
         payload = dict(base_payload, outline=outline)
         if attempt == 1:
@@ -3083,7 +3183,7 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
         issues = check_structural_issues(clean_text)
         # 字数下限只标记不重试：bimo 自检按原始字符数、这里按有效字（番茄口径），
         # 实测三稿都偏短（1240/1719/1718 字符），重试只会把能落盘的稿子拖成 502。
-        _min = int(request.min_words or 0)
+        _min = int(effective_min or 0)
         _wc = count_effective_chars(clean_text)
         if _min > 0 and _wc < _min:
             issues.append({
@@ -3092,6 +3192,15 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
                 "context": "",
             })
         blocking = [i for i in issues if i["type"] in BLOCKING_TYPES]
+        # 章节卡硬校验：禁写词 + 未登记角色名。命中即废稿，不让它覆盖已有正文。
+        card_hits: List[dict] = []
+        if card:
+            card_hits += check_forbidden_words(clean_text, card)
+            if (card.get("forbidden") or {}).get("new_characters") is False:
+                card_hits += check_unknown_named_titles(clean_text, known_names)
+        if card_hits:
+            card_issues.extend(card_hits)
+            blocking = blocking + card_hits
         if not blocking:
             break
     gen_ms = int((time.perf_counter() - t_gen) * 1000)
@@ -3110,12 +3219,13 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
     effective_words = count_effective_chars(clean_text)
     raw_chars = len(clean_text)
 
-    # R9：结尾落点检查（有声明才查；只标记，不改写正文）
-    ending_check = _check_ending(clean_text, request.ending_at.strip()) if (request.ending_at or "").strip() else None
+    # R9：结尾落点检查。用回落后的 ending_at（卡里的落点也要查），
+    # 上一版只查 request.ending_at，卡里写了落点却从不校验，等于没约束。
+    ending_check = _check_ending(clean_text, ending_at) if ending_at else None
     # 规则判过之后再用一次 LLM 语义判定：词表抓不到"纯描写但仍是另一个画面"。
     # 只在规则命中时调用，省一次开销；判定失败退回规则结果，不影响主流程。
     if ending_check is not None and ending_check.get("hit"):
-        await _run_ending_semantic(agent, ending_check, clean_text, request.ending_at.strip())
+        await _run_ending_semantic(agent, ending_check, clean_text, ending_at)
     # 保底：模型没复核成功、或语义存疑，都转人工复核并落一条通知
     if ending_check is not None and ending_check.get("manual_review_required"):
         _notify_manual_review(project_id, volume, chapter, ending_check)
@@ -3171,6 +3281,7 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
             "issues": blocking,
             "record": os.path.join("审校记录", f"卷{volume}", f"第{chapter:03d}章.json") if record_saved else None,
             "attempts": attempts_used,
+            "card_issues": card_issues,
         })
 
     # 落盘（或仅返回）
@@ -3279,6 +3390,23 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
                      "hooks_resolved": summary_result.get("hooks_resolved")}
                     if summary_result.get("saved") else None),
         "truth_error": summary_result.get("error"),
+        # needs_review 为 True 时必须能看出为什么：落点检查的判据与结论都回给调用方，
+        # 否则前端只显示「需人工复核」而没有任何可核对的依据。
+        "ending_check": ({
+            "declared": ending_check.get("declared"),
+            "hit": ending_check.get("hit"),
+            "ratio": ending_check.get("ratio"),
+            "tail_ok": ending_check.get("tail_ok"),
+            "residual_chars": ending_check.get("residual_chars"),
+            "exit_words": ending_check.get("exit_words"),
+            "switch_words": ending_check.get("switch_words"),
+            "reason": ending_check.get("reason"),
+            "semantic": ending_check.get("semantic"),
+            "manual_review_required": ending_check.get("manual_review_required"),
+            "semantic_note": ending_check.get("semantic_note"),
+            "suggested_cut": ending_check.get("suggested_cut"),
+            "tail": ending_check.get("tail"),
+        } if ending_check else None),
         "quality_warnings": [
             i for i in issues
             if i["type"] in ("double_punct", "duplicate_word", "missing_predicate", "below_min_words")
@@ -3288,6 +3416,15 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
                          or (ending_check is not None and ending_check.get("hit") is False)
                          or (ending_check is not None and bool(ending_check.get("manual_review_required")))),
         "stale_rebuilt": stale_rebuilt,
+        "chapter_card": ({
+            "source": card_source,
+            "path": (os.path.join("章节卡", f"卷{volume}", f"第{chapter:03d}章.json")
+                     if card else None),
+            "forbidden_words": (card.get("forbidden") or {}).get("words") or [],
+            "continuity_refs": card.get("continuity_refs") or [],
+            "error": card_error,
+        } if (card or card_error) else None),
+        "card_issues": card_issues,
         "ending_check": ending_check,
         "score": score_data.get("score"),
         "score_issues": score_data.get("issues", []),

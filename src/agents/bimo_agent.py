@@ -15,6 +15,7 @@ import json
 import os
 import re
 from .base_agent import BaseAgent, AgentConfig, AgentResponse
+from src.utils.output_cleaner import count_effective_chars
 
 _FENCE_RE = re.compile(r"^\s*```[a-zA-Z0-9_-]*\s*\n(.*?)\n```\s*$", re.S)
 _REVISION_NOTE_RE = re.compile(
@@ -509,22 +510,35 @@ class BimoAgent(BaseAgent):
         hard_issues = []   # 只有硬伤才阻断；软问题记录但不重试
         score = 100.0
         
-        # 1. 字数检查（硬）
-        word_count = len(content)
+        # 1. 字数检查（硬）——与前端/列表同一口径（有效字数，不计标点空白），
+        # 用裸 len() 会比界面少 600–800 字，导致明明显示 2500+ 仍被判「字数不足」
+        word_count = count_effective_chars(content)
         min_words = context.get("min_words", self.MIN_WORDS) if context else self.MIN_WORDS
         if word_count < min_words:
             msg = f"字数不足：当前{word_count}字，要求至少{min_words}字"
             issues.append(msg)
+            score -= 20
+            # 只有不足下限一半才算生成失败（152 字的残稿不能当章节返回）；
+            # 差一点（如 2000/2500）只标 below_min_words，交给上层与人工决定，不再 502 吞掉整篇。
+            if word_count * 2 < min_words:
+                hard_issues.append(msg + "（不足下限一半，判定为生成失败）")
+
+        # 2. 结尾完整性（硬）：末句没有句末标点，说明输出被 max_tokens 截断（实测 3153 字稿断在“却已然”）
+        last_line = next((ln.strip() for ln in reversed(content.splitlines()) if ln.strip()), "")
+        last_line = last_line.rstrip("*_`~ ")
+        if last_line and last_line[-1] not in "。！？…\"'”’）】」』.!?～":
+            msg = f"结尾疑似截断：末句「{last_line[-14:]}」缺少句末标点"
+            issues.append(msg)
             hard_issues.append(msg)
             score -= 20
         
-        # 2. 结构检查（软）：章节节奏紧的时候段少，属风格差异，不该判整章失败
+        # 3. 结构检查（软）：章节节奏紧的时候段少，属风格差异，不该判整章失败
         paragraphs = [p.strip() for p in content.split('\n\n') if p.strip()]
         if len(paragraphs) < 5:
             issues.append(f"段落过少（{len(paragraphs)}段），可能结构不完整（软问题）")
             score -= 10
         
-        # 3. 角色出现检查（如果提供了主角名）
+        # 4. 角色出现检查（如果提供了主角名）
         if context:
             protagonist = context.get("protagonist_name", self._default_names()["protagonist"])
             heroine = context.get("heroine_name", self._default_names()["heroine"])
@@ -548,7 +562,7 @@ class BimoAgent(BaseAgent):
                     hard_issues.append(msg)
                     score -= 15
         
-        # 4. 基本完整性检查（硬）
+        # 5. 基本完整性检查（硬）
         if len(content) < 100:
             msg = "内容过短，可能生成不完整"
             issues.append(msg)

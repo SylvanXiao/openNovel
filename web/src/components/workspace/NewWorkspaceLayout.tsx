@@ -861,7 +861,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             <div className="relative">
               <button
                 onClick={() => setGenOpen(!genOpen)}
-                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1 shrink-0"
+                className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] flex items-center gap-1 shrink-0 whitespace-nowrap"
               >
                 <Sparkles size={14} />
                 生成
@@ -1411,6 +1411,19 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
           </button>
         </div>
 
+        {rightPanelCollapsed && (
+          <button
+            onClick={() => {
+              setRightPanelCollapsed(false);
+              window.dispatchEvent(new CustomEvent("novel:right-panel-opened"));
+            }}
+            className="flex-1 flex items-center justify-center text-sm hover:bg-[var(--muted)]"
+            style={{ writingMode: "vertical-rl", letterSpacing: "0.35em", color: "var(--muted-foreground)" }}
+            title="展开对话栏"
+          >
+            对话
+          </button>
+        )}
         {!rightPanelCollapsed && (
           <>
             <div className="flex-1 overflow-y-auto p-3">

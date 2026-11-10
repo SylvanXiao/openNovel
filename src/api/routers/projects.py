@@ -1000,8 +1000,10 @@ def _local_cover_fallback(project_dir: str, name: str, genre: str, style: str) -
         except Exception:  # noqa: BLE001
             f_tag = f_title = f_sub = ImageFont.load_default()
         tag = f"{genre} · {style}".strip(" ·") or "小说"
-        d.rounded_rectangle([36, 40, 36 + len(tag) * 30 + 40, 92], radius=26, fill=(255, 255, 255, 30))
-        d.text((56, 52), tag, fill=(240, 240, 255), font=f_tag)
+        # 注意：ImageDraw 在 RGB 图上会丢弃 fill 的 alpha，写 (255,255,255,30) 会变成实心纯白，
+        # 白底配近白文字等于白字压白底。这里直接用实色底 + 深色字保证可读。
+        d.rounded_rectangle([36, 40, 36 + len(tag) * 30 + 40, 92], radius=26, fill=(255, 255, 255))
+        d.text((56, 52), tag, fill=(74, 47, 108), font=f_tag)
         # 书名（自动换行，最多 2 行）
         name = name or "未命名小说"
         line = ""
@@ -1020,7 +1022,11 @@ def _local_cover_fallback(project_dir: str, name: str, genre: str, style: str) -
         # 分隔线 + 占位插画区示意
         d.line([60, cy + 40, w - 60, cy + 40], fill=(255, 255, 255, 60), width=2)
         d.rounded_rectangle([120, cy + 70, w - 120, h - 180], radius=16, outline=(255, 255, 255, 90), width=3)
-        d.text((150, cy + 100), "OpenNovel · AI 小说创作", fill=(235, 235, 255, 220), font=f_sub)
+        # 文案居中：原来固定 x=150，长文案会压出边框右侧。
+        caption = "OpenNovel · AI 小说创作"
+        tw = d.textlength(caption, font=f_sub)
+        box_top, box_bottom = cy + 70, h - 180
+        d.text(((w - tw) / 2, (box_top + box_bottom) / 2 - 16), caption, fill=(235, 235, 255), font=f_sub)
         os.makedirs(os.path.join(project_dir, _COVER_DIR), exist_ok=True)
         dest = os.path.join(project_dir, _COVER_DIR, "cover.png")
         img.save(dest, "PNG")

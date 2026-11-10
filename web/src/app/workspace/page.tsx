@@ -144,14 +144,23 @@ export default function WorkspacePage() {
       try { await loadProject(currentProject.project_id); } catch { /* 忽略 */ }
     }
   };
+  const [coverToast, setCoverToast] = useState<string>('');
+  const showCoverToast = (t: string, ms = 2500) => {
+    setCoverToast(t);
+    if (ms > 0) window.setTimeout(() => setCoverToast(''), ms);
+  };
   const doGenerateCover = async () => {
     if (!currentProject?.project_id) return;
     setCoverBusy(true); setCoverMenu(false);
+    showCoverToast('正在生成封面…', 0);
     try {
       const r = await api.generateCover(currentProject.project_id);
       await refreshProject();
-      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `🎨 封面已生成（${r.source === 'ai' ? 'AI 文生图' : '本地排版'}）：${r.cover}`, timestamp: new Date(), type: 'notification' });
+      const note = `封面已生成（${r.source === 'ai' ? 'AI 文生图' : '本地排版'}）`;
+      showCoverToast(note);
+      addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `🎨 ${note}：${r.cover}`, timestamp: new Date(), type: 'notification' });
     } catch (e: any) {
+      showCoverToast(`封面生成失败：${e.message || e}`);
       addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `❌ 封面生成失败：${e.message || e}`, timestamp: new Date(), type: 'notification' });
     } finally { setCoverBusy(false); }
   };
@@ -161,7 +170,9 @@ export default function WorkspacePage() {
     try {
       await api.setCoverUrl(currentProject.project_id, '');
       await refreshProject();
+      showCoverToast('封面已移除');
     } catch (e: any) {
+      showCoverToast(`移除封面失败：${e.message || e}`);
       addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `❌ 移除封面失败：${e.message || e}`, timestamp: new Date(), type: 'notification' });
     }
   };
@@ -171,8 +182,10 @@ export default function WorkspacePage() {
     try {
       await api.uploadCover(currentProject.project_id, f);
       await refreshProject();
+      showCoverToast('封面已更换为上传图片');
       addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `🖼️ 封面已更换为上传图片`, timestamp: new Date(), type: 'notification' });
     } catch (e: any) {
+      showCoverToast(`上传封面失败：${e.message || e}`);
       addMessage({ id: generateMessageId(), fromAgent: COORDINATOR.name, content: `❌ 上传封面失败：${e.message || e}`, timestamp: new Date(), type: 'notification' });
     } finally { setCoverBusy(false); }
   };
@@ -3667,6 +3680,11 @@ export default function WorkspacePage() {
                         移除封面
                       </button>
                     )}
+                  </div>
+                )}
+                {coverToast && (
+                  <div className="absolute top-full left-0 mt-1 px-2.5 py-1.5 rounded-md text-[12px] z-[60] whitespace-nowrap shadow-md" style={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)' }}>
+                    {coverToast}
                   </div>
                 )}
               </div>

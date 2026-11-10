@@ -6,6 +6,7 @@ import sys
 import os
 import json
 import re
+import hashlib
 import asyncio
 import logging
 from collections import OrderedDict
@@ -648,6 +649,7 @@ class ChapterReviewRequest(BaseModel):
     volume: int
     chapter: int
     review_type: str = "all"  # all, character, plot, style, consistency
+    force: bool = False  # True = 忽略缓存强制重跑（"重新审校"按钮）
 
 def _norm_cmp(s: str) -> str:
     """比较用归一：去空白 + 全角标点转半角，只用于判断"建议是否等于原句"。"""
@@ -702,7 +704,28 @@ async def review_chapter(project_id: str, request: ChapterReviewRequest, user: d
     if "---" in body_content:
         body_content = body_content.split("---")[0]
     body_content = body_content.strip()
-    
+
+    # 正文指纹：正文没变时直接复用上次审校结果。
+    # 反复点"审校"是常见动作（哪怕只改一个字也要重看一次），每次重跑 12–25 秒纯属浪费。
+    body_hash = hashlib.sha256(body_content.encode("utf-8")).hexdigest()[:16]
+    review_dir = os.path.join(project_dir, "审核记录")
+    review_file = os.path.join(review_dir, f"卷{request.volume}_第{request.chapter:03d}章_{request.review_type}.json")
+    if not request.force and os.path.exists(review_file):
+        try:
+            with open(review_file, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if cached.get("body_hash") == body_hash:
+                return {
+                    "success": True,
+                    "cached": True,
+                    "review_time": cached.get("review_time"),
+                    "score": cached.get("score", 0),
+                    "issues": cached.get("issues", []),
+                    "summary": cached.get("summary", ""),
+                }
+        except Exception as e:
+            logging.getLogger(__name__).warning(f"审校缓存不可用，改为重跑：{e}")
+
     # 加载记忆和真相数据
     get_memory_manager(project_id)
     tm = get_truth_manager(project_id)
@@ -759,6 +782,12 @@ async def review_chapter(project_id: str, request: ChapterReviewRequest, user: d
 3. **文风问题**：重复用词、句式单一、AI痕迹
 4. **一致性问题**：与已有设定冲突
 
+## 数量与长度（直接决定本次审核耗时，请严格遵守）
+- issues 最多 8 条：error 不限；warning 最多 4 条；suggestion 最多 2 条
+- 每条 original / suggested 不超过 60 字，reason 不超过 40 字
+- summary 不超过 80 字
+- 只报确实需要改的问题，不要为凑数复述情节
+
 ## 输出格式
 请按以下JSON格式输出：
 {{
@@ -792,22 +821,23 @@ async def review_chapter(project_id: str, request: ChapterReviewRequest, user: d
             raw_issues = review_data.get("issues") or []
             review_data["issues"] = _sanitize_review_issues(raw_issues, body_content)
 
-            # 保存审核记录
-            review_dir = os.path.join(project_dir, "审核记录")
+            # 保存审核记录（写正文指纹，下次正文未变可直接复用）
             os.makedirs(review_dir, exist_ok=True)
-            review_file = os.path.join(review_dir, f"卷{request.volume}_第{request.chapter:03d}章_{request.review_type}.json")
-            
+            review_time = datetime.now().isoformat()
             with open(review_file, "w", encoding="utf-8") as f:
                 json.dump({
                     "volume": request.volume,
                     "chapter": request.chapter,
                     "review_type": request.review_type,
-                    "review_time": datetime.now().isoformat(),
+                    "review_time": review_time,
+                    "body_hash": body_hash,
                     **review_data
                 }, f, ensure_ascii=False, indent=2)
-            
+
             return {
                 "success": True,
+                "cached": False,
+                "review_time": review_time,
                 **review_data
             }
         else:

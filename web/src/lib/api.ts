@@ -1142,8 +1142,8 @@ class ApiClient {
 
   async chapterReview(
     projectId: string,
-    data: { volume: number; chapter: number; review_type?: string }
-  ): Promise<{ success: boolean; score?: number; issues?: Array<{ id?: string; type: string; category: string; location: string; original: string; suggested: string; reason: string }>; summary?: string; error?: string }> {
+    data: { volume: number; chapter: number; review_type?: string; force?: boolean }
+  ): Promise<{ success: boolean; score?: number; issues?: Array<{ id?: string; type: string; category: string; location: string; original: string; suggested: string; reason: string; applyable?: boolean }>; summary?: string; cached?: boolean; review_time?: string; error?: string }> {
     return this.request(`/projects/${projectId}/chapter-review`, {
       method: 'POST',
       body: JSON.stringify(data),

@@ -3816,9 +3816,9 @@ export default function WorkspacePage() {
               onSendTeamMessage={(content) => {
                 console.log('Team message:', content);
               }}
-              onChapterReview={async (volume, chapter) => {
+              onChapterReview={async (volume, chapter, force) => {
                 try {
-                  const data = await api.chapterReview(currentProject.project_id, { volume, chapter, review_type: 'all' });
+                  const data = await api.chapterReview(currentProject.project_id, { volume, chapter, review_type: 'all', force: !!force });
                   if (data.success) {
                     return {
                       score: data.score || 0,
@@ -3838,6 +3838,8 @@ export default function WorkspacePage() {
                           (issue.original || '').replace(/\s+/g, '') !== (issue.suggested || '').replace(/\s+/g, ''),
                       })),
                       summary: data.summary || '',
+                      cached: !!data.cached,
+                      review_time: data.review_time,
                     };
                   }
                   return null;

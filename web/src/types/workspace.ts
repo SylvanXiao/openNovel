@@ -31,6 +31,10 @@ export interface ReviewData {
   score: number;
   issues: ReviewIssue[];
   summary: string;
+  /** 正文未改动、直接复用了上次审校结果 */
+  cached?: boolean;
+  /** 这次结果对应的审校时间（ISO） */
+  review_time?: string;
 }
 
 export interface ReviewResult {

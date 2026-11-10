@@ -17,7 +17,7 @@ interface NewWorkspaceLayoutProps {
   onSendChat?: (content: string, chapterId?: string) => void;
   onSendTeamMessage?: (content: string) => void;
   onChapterChat?: (chapterId: string, message: string) => Promise<string>;
-  onChapterReview?: (volume: number, chapter: number) => Promise<ReviewData | null>;
+  onChapterReview?: (volume: number, chapter: number, force?: boolean) => Promise<ReviewData | null>;
   onApplySuggestion?: (chapterId: string, suggestion: string, original: string) => Promise<boolean>;
   /** v1.46：生成设定 / 大纲 / 章节后刷新章节与设定数据 */
   onChaptersChanged?: () => void;
@@ -343,7 +343,8 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     setReviewLoading(true);
     setReviewError(null);
     try {
-      const result = await onChapterReview(selectedChapter.volume, selectedChapter.chapter);
+      // 已经看过报告再点 = 想重跑（正文可能改了）；首次点先吃缓存，正文没变就秒回
+      const result = await onChapterReview(selectedChapter.volume, selectedChapter.chapter, !!currentReview);
       if (result) {
         setCurrentReview(result);
       } else {
@@ -355,7 +356,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     } finally {
       setReviewLoading(false);
     }
-  }, [selectedChapter, onChapterReview]);
+  }, [selectedChapter, onChapterReview, currentReview]);
 
   // 审校计时：1–3 分钟的长请求，界面要有可见的进展依据
   useEffect(() => {
@@ -1824,11 +1825,19 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
 
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center gap-3 mb-4">
         <h2 className="text-lg font-medium">AI审核报告</h2>
+        {review.cached && (
+          <span
+            className="text-xs px-2 py-0.5 rounded"
+            style={{ color: "var(--muted-foreground)", border: "1px solid var(--border)" }}
+          >
+            正文未改动 · 复用上次结果
+          </span>
+        )}
         <button
           onClick={onDismiss}
-          className="px-3 py-1 text-sm rounded-lg hover:bg-[var(--muted)]"
+          className="ml-auto px-3 py-1 text-sm rounded-lg hover:bg-[var(--muted)]"
         >
           关闭
         </button>

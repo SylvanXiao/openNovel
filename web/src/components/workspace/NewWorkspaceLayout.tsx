@@ -43,6 +43,27 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   externalRequest,
 }) => {
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState<boolean>(false);
+  // 窄窗口（1280 笔记本全屏即是）下三栏并排会把右侧「章节对话」面板挤出视口：
+  // 正文有 400px 最小宽度、面板不会被压缩，结果面板整个被裁在屏幕外，还滚不到。
+  // 这里在窄窗口把右栏改成「浮层贴右边缘」，默认折叠成 40px 竖条，点箭头展开但不挤压正文。
+  const [narrowViewport, setNarrowViewport] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sync = () => setNarrowViewport(window.innerWidth < 1280);
+    sync();
+    if (window.innerWidth < 1280) setRightPanelCollapsed(true);
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  // 窄窗下工具面板（固定在右侧）与右栏浮层会互相叠压，对话被压成竖排。
+  // 工具面板一打开就把右栏收起来，两者互斥。
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onToolsOpened = () => setRightPanelCollapsed(true);
+    window.addEventListener("novel:tools-opened", onToolsOpened);
+    return () => window.removeEventListener("novel:tools-opened", onToolsOpened);
+  }, []);
   const [activeTab, setActiveTab] = useState<RightTab>("chapter");
   // 审校是一次 1–3 分钟的长请求，原先按钮只有"审核中…"三个点，作者不知道是不是卡死了。
   // 这里本地计时，把已等多久直接显示出来。
@@ -303,7 +324,9 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [chatInput, selectedChapter, onSendChat, onChapterChat]);
 
-  // 团队对话：本地管理 + 后端持久化（AI 回复 1s 后模拟）
+  // 团队对话：本地管理 + 后端持久化
+  // 之前这里用 setTimeout 在 1s 后塞一句「收到您的消息：「…」作为团队助手…」的固定模板，
+  // 看起来像 AI 回复，实际跟问题毫无关系——作者问什么都是这一句。改成真的调后端对话接口。
   const handleSendTeamMessage = useCallback(() => {
     if (!teamInput.trim()) return;
     const content = teamInput.trim();
@@ -321,21 +344,40 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       return next;
     });
     onSendTeamMessage?.(content);
-    setTimeout(() => {
-      const aiMsg: ChatMessage = {
-        id: `team_${Date.now() + 1}`,
-        type: "assistant",
-        role: "AI助手",
-        content: `收到您的消息：「${content}」\n\n作为团队助手，我可以帮您协调AI创作团队、查询项目状态、管理章节等。请问有什么可以帮您？`,
-        timestamp: Date.now(),
-      };
+
+    const assistantId = `team_ai_${Date.now()}`;
+    setChatLoading(true);
+    // 注意：不能在 setState updater 里改外部变量（StrictMode 会把 updater 跑两遍，
+    // 第一遍置位、结果被丢弃，第二遍就只剩 map 找不到目标 → 消息凭空消失）。
+    // 这里改成就地判断「是否存在该 id」，天然幂等。
+    const upsertAssistant = (text: string) => {
       setTeamMessagesLocal((prev) => {
-        const next = [...prev, aiMsg];
-        api.saveChats(projectId, "team", next).catch(() => {});
-        return next;
+        const msg: ChatMessage = {
+          id: assistantId,
+          type: "assistant",
+          role: "团队助手",
+          content: text,
+          timestamp: Date.now(),
+        };
+        if (!prev.some((m) => m.id === assistantId)) {
+          return [...prev, msg];
+        }
+        return prev.map((m) => (m.id === assistantId ? msg : m));
       });
-    }, 1000);
-  }, [teamInput, teamMessagesLocal, onSendTeamMessage, projectId]);
+    };
+    api
+      .chapterChatStream(projectId, { chapter_id: "", message: content }, {
+        onDelta: (_delta, full) => upsertAssistant(full),
+      })
+      .catch(() => upsertAssistant("（AI 暂时不可用，请稍后再试）"))
+      .finally(() => {
+        setChatLoading(false);
+        setTeamMessagesLocal((prev) => {
+          api.saveChats(projectId, "team", prev).catch(() => {});
+          return prev;
+        });
+      });
+  }, [teamInput, onSendTeamMessage, projectId]);
 
   const handleStartReview = useCallback(async () => {
     if (!selectedChapter || !onChapterReview) return;
@@ -639,6 +681,19 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   }, [selectedChapter, onApplySuggestion]);
 
+  // 章节对话一次要 40–60s，原先气泡只有三个跳动圆点，作者看不出是在生成还是卡死。
+  // 这里本地计时，气泡上直接写出已等多少秒。
+  const [waitElapsed, setWaitElapsed] = useState(0);
+  useEffect(() => {
+    if (!(chatLoading || reviewLoading)) {
+      setWaitElapsed(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => setWaitElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [chatLoading, reviewLoading]);
+
   const loading = chatLoading || reviewLoading;
 
   // ============== 版本对比 / 采纳（章节编辑面板内） ==============
@@ -760,10 +815,10 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   }, [dragging, handleMouseMove, handleMouseUp]);
 
   return (
-    <div className="flex h-full flex-1 min-w-0">
+    <div className="flex h-full flex-1 min-w-0 relative">
       {/* 章节列表已并入左侧目录栏（Sidebar） */}
 
-      <main className="flex-1 flex flex-col overflow-x-auto overflow-y-hidden" style={{ minWidth: 400 }}>
+      <main className="flex-1 flex flex-col overflow-x-auto overflow-y-hidden" style={{ minWidth: 320 }}>
         <div className="p-3 border-b space-y-2" style={{ borderColor: "var(--border)" }}>
           <div className="flex items-center gap-2 min-w-0">
             {/* 对齐原型 nbhd：第 N 章 · 标题 + 状态 tag + 字数 */}
@@ -813,7 +868,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               </button>
               {genOpen && (
                 <div
-                  className="absolute right-0 top-full mt-1 z-50 w-44 rounded-lg border shadow-lg bg-background overflow-hidden"
+                  className="absolute left-0 top-full mt-1 z-50 w-44 rounded-lg border shadow-lg bg-[var(--card)] overflow-hidden"
                   style={{ borderColor: "var(--border)" }}
                 >
                   {([
@@ -876,7 +931,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               </button>
               {toolMoreOpen && (
                 <div
-                  className="absolute right-0 top-full mt-1 z-50 w-52 rounded-lg border shadow-lg bg-background overflow-hidden py-1"
+                  className="absolute right-0 top-full mt-1 z-50 w-52 rounded-lg border shadow-lg bg-[var(--card)] overflow-hidden py-1"
                   style={{ borderColor: "var(--border)" }}
                 >
                   <button onClick={() => { setToolMoreOpen(false); setIdeasOpen(true); setIdeasError(null); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--muted)]">
@@ -1112,7 +1167,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                 <p className="text-sm py-6 text-center" style={{ color: "var(--muted-foreground)" }}>版本加载中...</p>
               ) : versionsList.length === 0 ? (
                 <p className="text-sm py-6 text-center" style={{ color: "var(--muted-foreground)" }}>
-                  暂无版本记录（写入章节 / 采纳版本时会自动备份）
+                  暂无版本记录（编辑保存 / 写入章节 / 采纳建议 / 恢复时会自动备份；同一章节 5 分钟内的连续保存合并为一个版本）
                 </p>
               ) : (
                 <>
@@ -1319,8 +1374,8 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       />
 
       <aside
-        className="border-l flex flex-col flex-shrink-0"
-        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)", width: rightPanelCollapsed ? 40 : rightWidth }}
+        className={`border-l flex flex-col flex-shrink-0 ${narrowViewport ? "absolute right-0 top-0 h-full z-30 shadow-xl" : ""}`}
+        style={{ borderColor: "var(--border)", backgroundColor: "var(--card)", width: rightPanelCollapsed ? 40 : `min(${rightWidth}px, 38%)` }}
       >
         <div className="flex items-center border-b" style={{ borderColor: "var(--border)" }}>
           {!rightPanelCollapsed && (
@@ -1344,7 +1399,12 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             </div>
           )}
           <button
-            onClick={() => setRightPanelCollapsed(!rightPanelCollapsed)}
+            onClick={() => {
+              const next = !rightPanelCollapsed;
+              setRightPanelCollapsed(next);
+              // 展开右栏时通知工具面板收起，避免两个右侧浮层叠压
+              if (!next) window.dispatchEvent(new CustomEvent("novel:right-panel-opened"));
+            }}
             className="ml-auto p-2 hover:bg-[var(--muted)]"
           >
             {rightPanelCollapsed ? "‹" : "›"}
@@ -1378,12 +1438,16 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                   <ChapterChatView
                     messages={externalChatMessages || []}
                     loading={loading}
+                    elapsed={waitElapsed}
+                    loadingLabel={chatLoading ? "AI 正在回复" : "审校进行中"}
                   />
                 </>
               ) : (
                 <TeamChatView
                   messages={teamMessagesLocal}
                   loading={loading}
+                  elapsed={waitElapsed}
+                  loadingLabel={chatLoading ? "AI 正在回复" : "处理中"}
                 />
               )}
             </div>
@@ -1405,7 +1469,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                       </button>
                       {chatModelOpen && (
                         <div
-                          className="absolute bottom-full left-0 mb-1 z-50 w-44 rounded-lg border shadow-lg bg-background overflow-hidden py-1"
+                          className="absolute bottom-full left-0 mb-1 z-50 w-44 rounded-lg border shadow-lg bg-[var(--card)] overflow-hidden py-1"
                           style={{ borderColor: "var(--border)" }}
                         >
                           {["自动调度", "DeepSeek-V3", "DeepSeek-R1", "GPT-4o", "Gemini-2.5 Flash"].map((m) => (
@@ -1536,7 +1600,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       {genDialog && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40" onClick={() => { if (!genLoading) setGenDialog(null); }}>
           <div
-            className="w-[420px] rounded-xl border shadow-xl p-5 bg-background"
+            className="w-[420px] rounded-xl border shadow-xl p-5 bg-[var(--card)]"
             style={{ borderColor: "var(--border)" }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1779,7 +1843,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
       {/* v1.60：正文划词浮动工具条 —— 选中文字自动出现（润色 / 收藏选中 / 取消收藏） */}
       {selToolbar && (
         <div
-          className="fixed z-[90] flex items-center gap-1 px-1.5 py-1 rounded-lg border shadow-xl bg-background"
+          className="fixed z-[90] flex items-center gap-1 px-1.5 py-1 rounded-lg border shadow-xl bg-[var(--card)]"
           style={{ top: selToolbar.y, left: selToolbar.x, borderColor: "var(--border)" }}
           onMouseDown={(e) => e.preventDefault()}
         >
@@ -1938,9 +2002,12 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
 interface ChatViewProps {
   messages: ChatMessage[];
   loading: boolean;
+  /** 已等待秒数：一次回复要 40–60s，只给三个跳动圆点作者看不出是生成还是卡死 */
+  elapsed?: number;
+  loadingLabel?: string;
 }
 
-const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
+const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading, elapsed = 0, loadingLabel = "AI 正在回复" }) => {
   if (messages.length === 0) {
     return (
       <div className="text-center py-8 text-[var(--muted-foreground)]">
@@ -1987,10 +2054,16 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
       {loading && (
         <div className="flex justify-start">
           <div className="bg-[var(--muted)] rounded-lg px-3 py-2">
-            <div className="flex items-center gap-1">
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.4s]" />
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
+                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
+                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
+                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.4s]" />
+              </div>
+              <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
+                {loadingLabel}
+                {elapsed > 0 ? ` · 已等 ${elapsed}s` : ""}…
+              </span>
             </div>
           </div>
         </div>
@@ -1999,7 +2072,7 @@ const ChapterChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
   );
 };
 
-const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
+const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading, elapsed = 0, loadingLabel = "AI 正在回复" }) => {
   if (messages.length === 0) {
     return (
       <div className="text-center py-8 text-[var(--muted-foreground)]">
@@ -2041,10 +2114,16 @@ const TeamChatView: React.FC<ChatViewProps> = ({ messages, loading }) => {
       {loading && (
         <div className="flex justify-start">
           <div className="bg-[var(--muted)] rounded-lg px-3 py-2">
-            <div className="flex items-center gap-1">
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.4s]" />
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
+                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
+                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
+                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.4s]" />
+              </div>
+              <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
+                {loadingLabel}
+                {elapsed > 0 ? ` · 已等 ${elapsed}s` : ""}…
+              </span>
             </div>
           </div>
         </div>

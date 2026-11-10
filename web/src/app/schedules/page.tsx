@@ -39,6 +39,9 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<{ title: string; detail: string } | null>(null);
+  // 立即执行是同步真实跑模型，可能几十秒到几分钟；不给反馈的话作者会以为按钮没生效，
+  // 于是反复点，后端就重复创建任务。这里按调度 id 记录执行中状态。
+  const [runningId, setRunningId] = useState<string | null>(null);
 
   // 项目内 Tab 跳转带 ?project=：自动预填并只显示本项目 + 平台级任务（不跳转平台页语义）
   useEffect(() => {
@@ -81,6 +84,10 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
   useEffect(() => { load(); }, [load]);
 
   const runNow = async (s: Schedule) => {
+    if (runningId) return; // 同一时间只跑一个，避免连点重复触发
+    setRunningId(s.id);
+    setError(null);
+    setLastResult({ title: `「${s.title}」正在执行`, detail: '已提交，等待执行结果（模型慢时可能需要几十秒）' });
     try {
       const r: any = await api.runScheduleNow(s.id);
       const res = r?.result || {};
@@ -94,6 +101,8 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
       await load();
     } catch (e: any) {
       setError(e.message || '触发失败');
+    } finally {
+      setRunningId(null);
     }
   };
 
@@ -183,8 +192,8 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button onClick={() => runNow(s)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <Play size={12} /> 立即执行
+                    <button onClick={() => runNow(s)} disabled={!!runningId} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: 12, cursor: runningId ? 'not-allowed' : 'pointer', opacity: runningId ? 0.6 : 1, display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <Play size={12} /> {runningId === s.id ? '执行中…' : '立即执行'}
                     </button>
                     <button onClick={() => remove(s.id)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: 'var(--card)', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                       <Trash2 size={12} /> 删除

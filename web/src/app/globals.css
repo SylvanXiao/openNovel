@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* 深色变体只跟 [data-theme] 走，不跟系统的 prefers-color-scheme：
+   全站配色由 CSS 变量 + [data-theme] 控制，而组件里 170+ 处 dark: 是 Tailwind 默认跟系统的——
+   系统开着深色模式时只有这些组件突然变黑，与米色基底割裂，灰字对比度掉到看不清
+   （工具面板、章节卡编辑器、审校报告都中招）。 */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 /* ============================================================
    OpenNovel 设计系统 v2 — 沉浸式写作工作室
    设计语言：暖纸基底 · 书卷靛蓝 · 衬线标题 · 纸张编辑区

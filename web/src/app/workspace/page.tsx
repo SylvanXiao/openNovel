@@ -215,6 +215,25 @@ export default function WorkspacePage() {
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [activeWorkTab, setActiveWorkTab] = useState<'workbench' | 'content' | 'tasks' | 'publish' | 'schedules'>('workbench');
   const [showToolsPanel, setShowToolsPanel] = useState(false); // 默认隐藏工具面板，对话驱动
+
+  // 窄窗（<1280）下左栏 240 + 章节目录 224 + 工具面板 288 会把正文挤到 200px 左右，
+  // 文字整列被裁。窄窗里把工具面板改成贴右浮层，不再挤占正文宽度。
+  const [isNarrowViewport, setIsNarrowViewport] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sync = () => setIsNarrowViewport(window.innerWidth < 1280);
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  // 窄窗下「工具面板」与右栏「章节/团队对话」都是贴右边的浮层，同时开会互相叠压，
+  // 对话消息被压成一列竖排、无法阅读。这里做互斥：右栏展开时自动收起工具面板。
+  useEffect(() => {
+    const onRightPanelOpened = () => setShowToolsPanel(false);
+    window.addEventListener("novel:right-panel-opened", onRightPanelOpened);
+    return () => window.removeEventListener("novel:right-panel-opened", onRightPanelOpened);
+  }, []);
   // v1.53：章节目录点击 → 通知编辑区切换章节
   const [externalChapterRequest, setExternalChapterRequest] = useState<{ volume: number; chapter: number; seq: number } | null>(null);
   // v1.54：目录高亮跟随实际编辑章节（编辑区/目录点击都会更新）
@@ -330,6 +349,11 @@ export default function WorkspacePage() {
   }, [rehydrate]);
 
   // 对话历史持久化 - 保存到 localStorage
+  // 进入章节时 messages 会连续变化（加载历史、插入「设定注入」提示、AI 流式增量），
+  // 原实现每次变化都把最近 100 条全量 POST 一次，一次进页面能连发十几条同内容请求。
+  // 这里 800ms 防抖 + 内容指纹去重，只在内容稳定后同步一次。
+  const chatsSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastChatsFingerprint = useRef<string>("");
   useEffect(() => {
     if (typeof window !== 'undefined' && currentProject?.project_id && messages.length > 0) {
       const key = `chat_history_${currentProject.project_id}`;
@@ -339,14 +363,21 @@ export default function WorkspacePage() {
         timestamp: m.timestamp.toISOString(),
       }));
       localStorage.setItem(key, JSON.stringify(savedMessages));
-      api.saveChats(currentProject.project_id, 'chapter', savedMessages.map((m: any) => ({
+      const payload = savedMessages.map((m: any) => ({
         id: m.id,
         type: m.type === 'notification' ? 'system' : m.type,
         role: m.fromAgent || '',
         content: m.content || '',
         timestamp: new Date(m.timestamp).getTime() || Date.now(),
         chapter_id: m.chapterId || '',
-      }))).catch(() => {});
+      }));
+      const fingerprint = JSON.stringify(payload);
+      if (chatsSyncTimer.current) clearTimeout(chatsSyncTimer.current);
+      chatsSyncTimer.current = setTimeout(() => {
+        if (fingerprint === lastChatsFingerprint.current) return;
+        lastChatsFingerprint.current = fingerprint;
+        api.saveChats(currentProject.project_id, 'chapter', payload).catch(() => {});
+      }, 800);
     }
   }, [messages, currentProject?.project_id]);
 
@@ -3698,7 +3729,7 @@ export default function WorkspacePage() {
         )}
         
         {currentProject ? (
-          <div className="flex-1 flex overflow-hidden min-w-0">
+          <div className="flex-1 flex overflow-hidden min-w-0 relative">
             {activeWorkTab === 'workbench' ? (
               <WorkspaceDashboard
                 projectId={currentProject.project_id}
@@ -3876,20 +3907,28 @@ export default function WorkspacePage() {
             {activeWorkTab === 'content' && (
               <>
                 <button 
-                  onClick={() => setShowToolsPanel(!showToolsPanel)}
+                  onClick={() => {
+                    const next = !showToolsPanel;
+                    setShowToolsPanel(next);
+                    // 打开工具面板时通知右栏收起，避免两个右侧浮层叠压
+                    if (next) window.dispatchEvent(new CustomEvent("novel:tools-opened"));
+                  }}
                   style={{ 
-                    position: 'fixed', right: 0, top: '50%', 
+                    alignSelf: 'center', flexShrink: 0,
                     width: 24, height: 80, 
                     background: 'var(--primary)', color: 'white',
                     border: 'none', borderRadius: '8px 0 0 8px',
-                    cursor: 'pointer', zIndex: 100,
+                    cursor: 'pointer', zIndex: 50,
                     writingMode: 'vertical-rl', fontSize: 12,
                   }}
                 >
                   {showToolsPanel ? '◀ 收起工具' : '工具面板 ▶'}
                 </button>
                 {showToolsPanel && (
-                  <div className="w-72 border-l shrink-0 overflow-y-auto p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
+                  <div
+                    className={`w-72 border-l shrink-0 overflow-y-auto p-3 ${isNarrowViewport ? "absolute right-0 top-0 h-full z-40 shadow-xl" : ""}`}
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
+                  >
                     <StoryToolsPanel
                       projectId={currentProject.project_id}
                       volume={editingChapter?.volume || 1}

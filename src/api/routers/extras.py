@@ -601,8 +601,20 @@ def _build_chapter_chat_prompt(body_content: str, message: str, abilities: Optio
         persona = _partner_persona(routed) if routed else _partner_persona(None)
     else:
         persona = _partner_persona(partner)
+    # 原先是 body_content[:3000] 硬截断：028 章 3,798 字，结尾 800 字根本没进提示词，
+    # 作者问「结尾悬念够不够」，AI 看到的是断在句子中间的残稿，只能答「句子未完成」。
+    # 改成：8000 字以内全量给；超过则保前 6000 + 后 2000（结尾必须完整），并显式标注省略。
+    if len(body_content) <= 8000:
+        body_for_prompt = body_content
+    else:
+        omitted = len(body_content) - 8000
+        body_for_prompt = (
+            body_content[:6000]
+            + f"\n\n……（此处省略约 {omitted} 字中段，以下为本章结尾原文）……\n\n"
+            + body_content[-2000:]
+        )
     prompt = f"""## 章节内容
-{body_content[:3000]}
+{body_for_prompt}
 
 ## 用户问题
 {message}
@@ -805,6 +817,33 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
         
         # 通用对话模式：没有章节信息时，走通用对话逻辑
         if not volume or not chapter_num:
+            # 通用对话也要知道项目现状：作者问「写到第几章、还差多少字」时，
+            # 不注入项目数据，模型只能反问「请提供章节数和字数」——等于没回答。
+            project_brief = ""
+            try:
+                meta = {}
+                meta_path = os.path.join(project_dir, "project.json")
+                if os.path.exists(meta_path):
+                    with open(meta_path, "r", encoding="utf-8") as mf:
+                        meta = json.load(mf) or {}
+                n_chapters = 0
+                chap_dir = os.path.join(project_dir, "章节")
+                if os.path.isdir(chap_dir):
+                    for vol in sorted(os.listdir(chap_dir)):
+                        vdir = os.path.join(chap_dir, vol)
+                        if os.path.isdir(vdir):
+                            n_chapters += len([f for f in os.listdir(vdir) if f.endswith(".md")])
+                cur = meta.get("current_words") or 0
+                tgt = meta.get("target_words") or 0
+                pct = f"{(cur / tgt * 100):.1f}%" if tgt else "未知"
+                project_brief = (
+                    f"书名《{meta.get('name') or ''}》，题材{meta.get('genre') or ''}/{meta.get('style') or ''}；"
+                    f"已写 {n_chapters} 章、约 {cur} 字；目标 {tgt} 字，进度 {pct}；"
+                    f"规划 {meta.get('volume_count') or 0} 卷。"
+                )
+            except Exception:  # noqa: BLE001
+                project_brief = ""
+
             # 识别意图
             detected = detect_intent(request.message)
             
@@ -812,12 +851,15 @@ async def chapter_chat_stream(project_id: str, request: ChapterChatRequest, user
             if detected:
                 intent_name = detected["name"]
                 prompt = f"""你是一位专业的网文创作助手。用户想要：{intent_name}。
+当前项目情况：{project_brief}
 用户的具体需求是：{request.message}
 
+请结合上面的项目实际数据回答，不要反问用户「请提供章节数/字数」这类已经在项目里的事实。
 请直接给出专业的结果，不要废话，格式清晰。
 """
             else:
                 prompt = f"""你是一位专业的网文创作助手。
+当前项目情况：{project_brief}
 用户说：{request.message}
 
 请友好地回复，帮助用户进行小说创作。

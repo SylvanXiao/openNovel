@@ -173,8 +173,23 @@ async def create_task(payload: TaskCreate, user: dict = Depends(require_auth)):
 @router.get("/projects/{project_id}/tasks", response_model=List[TaskOut])
 async def list_tasks(project_id: str, user: dict = Depends(require_auth)):
     """项目内任务列表（项目内上下文感知，不含其他项目）。"""
-    return [TaskOut(**v) for v in platform_store.list_all(NS_TASKS).values()
-            if v.get("project_id") == project_id]
+    items = [v for v in platform_store.list_all(NS_TASKS).values()
+             if v.get("project_id") == project_id]
+    # 同一个定时调度的多次触发会各留一条历史记录；列表只呈现该调度最新一条，
+    # 否则「待验收 10 / 阻塞 4」其实是同一个每日任务刷了几次，真实待办被淹没。
+    latest: Dict[str, Any] = {}
+    plain: List[dict] = []
+    for v in items:
+        sid = v.get("schedule_id")
+        if not sid:
+            plain.append(v)
+            continue
+        cur = latest.get(sid)
+        if cur is None or str(v.get("updated_at") or "") > str(cur.get("updated_at") or ""):
+            latest[sid] = v
+    out = plain + list(latest.values())
+    out.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+    return [TaskOut(**v) for v in out]
 
 
 # ── 定时任务归属（项目级：只显示本项目相关；平台级：跨项目生效） ──

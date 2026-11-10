@@ -17,7 +17,9 @@ type ChapterVer = {
 type DiffLine = { type: 'same' | 'added' | 'removed'; line: string };
 
 export default function VersionsPage() {
-  const [projectId, setProjectId] = useState('34c603d4');
+  // 这里原来是写死的 '34c603d4'（一个不存在的项目），打开 /versions 必然报
+  // "Project not found"；带 ?project= 进来也没用——首次 load 拿的还是那个假 id。
+  const [projectId, setProjectId] = useState('');
   const [data, setData] = useState<{ chapters: ChapterVer[]; total_versions: number; total_words: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +39,7 @@ export default function VersionsPage() {
   }, []);
 
   const load = async () => {
+    if (!projectId) { setError(null); setData(null); return; }
     setLoading(true); setError(null); setDiff(null);
     try {
       const r = await api.listProjectVersions(projectId);
@@ -50,7 +53,9 @@ export default function VersionsPage() {
     }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // 等 URL 里的 ?project= 落到 state 之后再加载：否则首次 load 拿的是空 id，
+  // 带参数进来也会空跑一次。
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId]);
 
   const toggleChapter = (key: number) => {
     if (expanded === key) { setExpanded(null); setFromSel(null); setToSel(null); setDiff(null); return; }
@@ -119,6 +124,11 @@ export default function VersionsPage() {
       </div>
 
       {error && <p style={{ color: '#dc2626', background: '#fee2e2', padding: 10, borderRadius: 8, fontSize: 13 }}>{error}</p>}
+      {!projectId && !loading && (
+        <p style={{ color: '#666', fontSize: 13 }}>
+          请填写项目 ID，或从工作台「版本」入口进来（那条链接会自动带上 project 参数）。
+        </p>
+      )}
       {loading && <p style={{ color: '#666', fontSize: 13 }}>加载中…</p>}
 
       {data && (

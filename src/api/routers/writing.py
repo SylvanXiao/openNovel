@@ -2118,11 +2118,23 @@ async def update_chapter_content(
                 "message": "内容无变化"}
 
     # 创建版本备份
+    # 同一章节 5 分钟内的连续保存合并为一个版本：光标停顿 2s 自动保存会反复触发，
+    # 若每次都落一份完整正文，版本列表会被大量几十秒的快照淹没，作者反而找不到可回退的节点。
     version_dir = os.path.join(project_dir, "版本记录", f"卷{volume}", f"第{chapter:03d}章")
     os.makedirs(version_dir, exist_ok=True)
-    version_file = os.path.join(version_dir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
-    with open(version_file, "w", encoding="utf-8") as f:
-        f.write(original)
+    existing_versions = sorted(
+        (p for p in os.listdir(version_dir) if p.startswith("v_") and p.endswith(".md")),
+        key=lambda p: os.path.getmtime(os.path.join(version_dir, p)),
+    )
+    last_version = os.path.join(version_dir, existing_versions[-1]) if existing_versions else None
+    # 窗口内沿用既有版本文件（本次改动并入该版本），窗口外才新建。
+    # 注意 version_file 必须在两个分支都有值：返回值里要用它，之前只在新建分支赋值，
+    # 二次保存走合并分支时直接 UnboundLocalError → 500。
+    version_file = last_version
+    if not version_file or (time.time() - os.path.getmtime(version_file)) >= 300:
+        version_file = os.path.join(version_dir, f"v_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+        with open(version_file, "w", encoding="utf-8") as f:
+            f.write(original)
 
     # 写回章节文件（原子写入）
     from src.utils.atomic_io import atomic_write_text

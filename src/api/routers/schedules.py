@@ -205,11 +205,17 @@ async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
     if not data:
         raise HTTPException(404, "定时任务不存在")
     _ensure_owner(data, user)
+    # 注意：不能先写 last_run 再执行。之前就是这么做的——模型不可用（429 重试）时
+    # 接口长时间不返回，作者看到「上次：刚刚」，实际没有任何产出，会误以为今天已经跑过。
+    # 现在改成执行返回之后再记，失败不留执行痕迹。
+    try:
+        exec_result = await execute_action(schedule_id, data)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"执行失败：{e}")
     data["last_run"] = datetime.now().isoformat()
     data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
     data["updated_at"] = datetime.now().isoformat()
     platform_store.put(NS, schedule_id, data)
-    exec_result = await execute_action(schedule_id, data)
     return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）", "result": exec_result}
 
 
@@ -413,6 +419,30 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
             outputs.append(f"真实产出失败：{str(e)}；任务仍落库")
         # 执行在同一请求内已完成，状态按结果落库：失败→阻塞（需人工介入），成功→待验收
         failed = any(("失败" in o) or ("未返回" in o) or ("未落盘" in o) for o in outputs)
+        # 同一调度已有未收敛的任务时更新该条，而不是每触发一次就新增一条：
+        # 否则一个每日任务会把任务中心刷满重复的「待验收 / 阻塞」，真实待办被淹没。
+        prev_task = None
+        try:
+            for _tid, _t in platform_store.list_all("tasks").items():
+                if not isinstance(_t, dict) or _t.get("schedule_id") != schedule_id:
+                    continue
+                if _t.get("status") not in ("待验收", "阻塞"):
+                    continue
+                if prev_task is None or str(_t.get("updated_at") or "") > str(prev_task.get("updated_at") or ""):
+                    prev_task = _t
+        except Exception:  # noqa: BLE001
+            prev_task = None
+        prev_runs: list = []
+        created_at = now
+        if prev_task:
+            tid = str(prev_task.get("id") or tid)
+            created_at = prev_task.get("created_at") or now
+            prev_runs = list(prev_task.get("previous_runs") or [])[:4]
+            prev_runs.insert(0, {
+                "at": prev_task.get("updated_at"),
+                "status": prev_task.get("status"),
+                "summary": str(((prev_task.get("outputs") or [""])[0]))[:160],
+            })
         task = {
             "id": tid,
             "project_id": pid,
@@ -424,8 +454,9 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
             "assign_to": data.get("partner", "自动调度"),
             "assign_to_display": data.get("partner", "自动调度"),
             "model": "自动调度", "tier": "均衡",
-            "created_at": now, "updated_at": now, "due_at": None,
+            "created_at": created_at, "updated_at": now, "due_at": None,
             "schedule_id": schedule_id,
+            "previous_runs": prev_runs,
             "outputs": outputs or [f"执行阶段：{phase_cfg.name}｜主导：{phase_cfg.leader}｜协作：{('、'.join(phase_cfg.collaborators)) or '无'}｜目标产出：{('、'.join(phase_cfg.outputs))}"],
         }
         platform_store.put("tasks", tid, task)

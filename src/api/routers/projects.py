@@ -597,6 +597,18 @@ async def get_setting_archive(project_id: str, user: dict = Depends(require_auth
         read_if_exists(os.path.join(project_dir, "设定库", "大纲.md"))
         or read_if_exists(os.path.join(project_dir, "大纲", "总大纲.md"))
     )
+    # 兼容章节级大纲：大纲/卷N_第NNN章_大纲.md（与 _project_status 的 has_outline 判定一致）
+    if not outline:
+        outline_dir = os.path.join(project_dir, "大纲")
+        if os.path.isdir(outline_dir):
+            parts = []
+            for fn in sorted(os.listdir(outline_dir)):
+                if fn.endswith(".md"):
+                    body = read_if_exists(os.path.join(outline_dir, fn))
+                    if body:
+                        parts.append(body.rstrip())
+            if parts:
+                outline = "\n\n---\n\n".join(parts)
 
     characters = []
     chars_md = read_if_exists(os.path.join(project_dir, "设定库", "角色.md"))

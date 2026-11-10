@@ -210,7 +210,7 @@ export default function ProjectsPage() {
                 ? `删除后保留 90 天，到期自动清空 · 共 ${recycleList.length} 个项目`
                 : tab === 'import'
                   ? '从备份恢复项目到本平台'
-                  : projects.length > 0 ? `共 ${projects.length} 个项目 · 继续您的创作旅程` : '还没有项目'}
+                  : projects.length > 0 ? `共 ${projects.length} 个项目 · 继续您的创作旅程` : error ? '项目列表暂时读不到' : '还没有项目'}
             </p>
           </div>
           {tab !== 'recycle' && (

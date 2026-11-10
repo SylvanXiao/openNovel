@@ -152,7 +152,7 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   };
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+    <div className="bg-[var(--card)] rounded-lg border border-[var(--border)] p-4">
       <h3 className="text-sm font-semibold mb-3">网文工具</h3>
       
       {/* 分组标签页 */}
@@ -205,8 +205,8 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
 
               {/* 基本信息 */}
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="bg-gray-50 dark:bg-gray-800 rounded p-2">
-                  <p className="text-gray-500">字数</p>
+                <div className="bg-[var(--muted)] rounded p-2">
+                  <p className="text-[var(--muted-foreground)]">字符数</p>
                   <p className="font-medium">{result.total_chars || 0}</p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-800 rounded p-2">

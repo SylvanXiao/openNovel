@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """网文增强工具"""
-import os, json, re
+import asyncio, os, json, re
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from src.api.deps import project_manager, require_auth
@@ -1283,6 +1283,7 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
     
     # 先尝试调用 AI 模型生成连贯性分析
     ai_analysis = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -1303,12 +1304,35 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        # 40s 硬超时：这个接口要挂在界面上同步等待，不能让请求无限拖住
+        result = await asyncio.wait_for(
+            mm.call_model(mm.default_model, prompt, max_tokens=600), timeout=40
+        )
         if result.get('success') and result.get('response'):
             ai_analysis = result['response'].strip()
+        else:
+            # 单次失败（常见是 429 限流）再换一个有凭证的模型试一次，
+            # 不能让作者看到"未返回"却不知道是限流。总耗时由下面的 wait_for 兜住。
+            alt = next(
+                (m for m in ('glm-5.2', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'deepseek-v4-flash')
+                 if m in mm.credentials and m != mm.default_model),
+                None,
+            )
+            first_err = result.get('error') or '模型未返回内容'
+            if alt:
+                retry = await asyncio.wait_for(mm.call_model(alt, prompt, max_tokens=600), timeout=30)
+                if retry.get('success') and retry.get('response'):
+                    ai_analysis = retry['response'].strip()
+                    ai_error = None
+                else:
+                    ai_error = f'{mm.default_model} 失败（{first_err}）；换 {alt} 也失败（{retry.get("error") or "空响应"}）'
+            else:
+                ai_error = first_err
+    except asyncio.TimeoutError:
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        # 不再静默吞掉：把原因带回界面，作者才知道是模型没配上而不是"没问题"
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'current_chapter': req.chapter,
@@ -1316,6 +1340,7 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
         'total_issues': len(issues),
         'issues': issues,
         'ai_analysis': ai_analysis,
+        'ai_error': ai_error,
         'is_ai': ai_analysis is not None,
     }
 

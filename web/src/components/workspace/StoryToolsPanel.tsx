@@ -86,14 +86,19 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
     setLoading(true);
     setResult(null);
     try {
-      const res = method === "GET"
-        ? await api.request<any>(url)
-        : await api.post<any>(url, body);
+      // 90 秒超时：模型类工具会等模型返回，限流时可能很久不响应；
+      // 不设超时就会永远停在"检查中..."，作者以为功能坏了。
+      const res = await api.request<any>(url, {
+        method,
+        ...(method === "POST" ? { body: JSON.stringify(body || {}) } : {}),
+        timeout: 90000,
+      } as any);
       setResult(res);
     } catch (e: any) {
       setResult({ error: e?.message || '请求失败' });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   // 自动运行综合检查
@@ -174,6 +179,13 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           </div>
         ))}
       </div>
+
+      {/* 工具请求失败统一提示：以前只有少数 tab 自己判断 error，其余失败就是一片空白 */}
+      {result && result.error && (
+        <div className="px-2 py-1.5 rounded text-xs bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-300">
+          ❌ {result.error}
+        </div>
+      )}
 
       {/* 章节卡：本章该写什么 / 不许写什么 */}
       {activeTab === 'chapterCard' && (
@@ -311,9 +323,6 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 </div>
               )}
             </div>
-          )}
-          {result && result.error && (
-            <p className="mt-3 text-xs text-red-500">❌ {result.error}</p>
           )}
         </div>
       )}
@@ -1037,6 +1046,14 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 </div>
               ) : (
                 <p className="text-green-600">✅ 连贯性良好，未发现明显问题</p>
+              )}
+              {result.ai_analysis ? (
+                <div className="p-2 rounded bg-amber-50 dark:bg-amber-900/20">
+                  <p className="font-medium text-amber-800 dark:text-amber-300">编辑视角建议</p>
+                  <p className="text-gray-700 dark:text-gray-300 mt-1 whitespace-pre-wrap">{result.ai_analysis}</p>
+                </div>
+              ) : (
+                <p className="text-red-500">编辑视角建议未返回：{result.ai_error || '模型本轮没有输出'}</p>
               )}
             </div>
           )}

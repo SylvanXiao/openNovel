@@ -101,8 +101,18 @@ class ModelManager:
             self.credentials = {c["model_name"]: c for c in creds}
             self.role_model_map = self.config.get("role_model_mapping", {})
             
-            # 默认模型
-            self.default_model = "gpt-4o-mini"
+            # 默认模型：显式声明的 default_model > 常用优先表里有凭证的 > 第一个有凭证的 > 兜底
+            # 曾经写死 "gpt-4o-mini"，而该模型在默认配置里没有凭证，
+            # 导致所有用 default_model 的功能（连贯性检查等）静默失败。
+            declared = str(self.config.get("default_model") or "").strip()
+            preferred = ["glm-5.3", "glm-5.2", "deepseek-v4-flash"]
+            if declared and declared in self.credentials:
+                self.default_model = declared
+            else:
+                pick = next((m for m in preferred if m in self.credentials), None)
+                if not pick and self.credentials:
+                    pick = next(iter(self.credentials))
+                self.default_model = pick or "gpt-4o-mini"
         except Exception as e:
             # 用 logger 而非 print：启动日志结构化，便于排查「无任何可用模型」的根因
             logging.getLogger(__name__).warning("加载模型配置失败 (%s)：%s", config_path, e)
@@ -140,9 +150,12 @@ class ModelManager:
         cred = self.credentials.get(model_name)
         if not cred:
             return {"success": False, "error": f"No credentials for {model_name}"}
-        provider = cred.get("provider", "openai")
+        provider = str(cred.get("provider", "openai") or "openai").strip()
         try:
-            if provider in ["openai", "iflow", "nvidia", "deepseek", "tencent", "agnes"]:
+            # 除 anthropic / gemini / zhipu 外，配置里出现的 provider 都走 OpenAI 兼容格式；
+            # 「日日新」承接了 glm-5.x、deepseek-v4-flash、kimi-k3 等一大批可用模型，
+            # 早前不在白名单里，导致非路由调用一律 Unknown provider。
+            if provider.lower() in ["openai", "iflow", "nvidia", "deepseek", "tencent", "agnes", "日日新"]:
                 # 这些 provider 都是 OpenAI 兼容格式
                 return await self._call_openai(cred, prompt, **kwargs)
             elif provider == "zhipu":

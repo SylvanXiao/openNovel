@@ -383,7 +383,7 @@ export default function AbilitiesPage() {
               style={{
                 padding: '8px 16px', borderRadius: 8, fontSize: 14, fontWeight: tab === t.key ? 600 : 400, cursor: 'pointer',
                 background: tab === t.key ? 'var(--primary)' : 'transparent', color: tab === t.key ? 'var(--primary-foreground)' : 'var(--foreground)',
-                border: '1px solid', borderColor: tab === t.key ? 'var(--primary)' : 'var(--border)', display: 'flex', alignItems: 'center', gap: 6,
+                border: '1px solid', borderColor: tab === t.key ? 'var(--primary)' : 'var(--border)', display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', flexShrink: 0,
               }}
             >
               {t.icon} {t.label} <span className="text-[11px]" style={{ opacity: .75 }}>{t.count}</span>
@@ -438,7 +438,7 @@ export default function AbilitiesPage() {
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
                 <b style={{ color: 'var(--foreground)' }}>伙伴</b><span className="ml-2">归属平台 · 各项目按需调用 · 每个伙伴可从已有模型选择，默认「自动调配」= 按 token 费用从低到高 + 角色能力匹配度自动选择</span>
               </p>
-              <button onClick={() => { setNp({ name: '', role: '', model: '', tier: '均衡' }); setShowPartnerModal(true); }} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
+              <button onClick={() => { setNp({ name: '', role: '', model: '', tier: '均衡' }); setShowPartnerModal(true); }} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)] whitespace-nowrap shrink-0" style={{ backgroundColor: 'var(--primary)' }}>
                 ＋ 新增伙伴
               </button>
             </div>
@@ -449,11 +449,11 @@ export default function AbilitiesPage() {
                 <div key={name} className="rounded-xl border p-3.5 flex items-center gap-3" style={{ borderColor: isMain ? 'color-mix(in srgb, var(--primary) 45%, transparent)' : 'var(--border)', backgroundColor: 'var(--card)' }}>
                   <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold shrink-0" style={{ backgroundColor: avatarColor(name) }}>{name.slice(0, 1)}</span>
                   <div className="min-w-0 flex-1">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <b style={{ fontSize: 14 }}>{name}</b>
-                      <span className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>{p.role}</span>
+                      <span className="text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>{p.role}</span>
                       {isMain && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded" title="平台主智能体：唯一且不可修改，负责调配各伙伴响应；对话默认绑定" style={{ background: 'color-mix(in srgb, #f59e0b 14%, transparent)', color: '#b45309', fontWeight: 600 }}>
+                        <span className="text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap" title="平台主智能体：唯一且不可修改，负责调配各伙伴响应；对话默认绑定" style={{ background: 'color-mix(in srgb, #f59e0b 14%, transparent)', color: '#b45309', fontWeight: 600 }}>
                           ★ 主智能体
                         </span>
                       )}
@@ -497,7 +497,7 @@ export default function AbilitiesPage() {
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
                 <b style={{ color: 'var(--foreground)' }}>小队</b><span className="ml-2">成员从伙伴中选择 · 组织架构可配置（队长 / 成员 / 汇报线）</span>
               </p>
-              <button onClick={openSquadModal} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
+              <button onClick={openSquadModal} className="ml-auto px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)] whitespace-nowrap shrink-0" style={{ backgroundColor: 'var(--primary)' }}>
                 ＋ 新增小队
               </button>
             </div>
@@ -511,8 +511,8 @@ export default function AbilitiesPage() {
                   </p>
                 </div>
                 <span className="text-[11px] px-2 py-0.5 rounded shrink-0" style={{ background: 'color-mix(in srgb, #22c55e 14%, transparent)', color: '#22c55e' }}>启用中</span>
-                <button onClick={() => openOrg(sname)} className="px-3 py-1.5 rounded-lg text-[12.5px] shrink-0" style={{ border: '1px solid var(--border)' }}>
-                  <GitBranch size={12} style={{ verticalAlign: -1 }} /> 组织架构
+                <button onClick={() => openOrg(sname)} className="px-3 py-1.5 rounded-lg text-[12.5px] shrink-0 whitespace-nowrap flex items-center gap-1" style={{ border: '1px solid var(--border)' }}>
+                  <GitBranch size={12} /> 组织架构
                 </button>
                 {sname !== '创作小队' && (
                   <button onClick={() => removeSquad(sname)} title="删除小队" className="shrink-0" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--muted-foreground)' }}>

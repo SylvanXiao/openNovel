@@ -687,9 +687,13 @@ async def cliff_recommend(project_id: str, req: CliffReq, user: dict = Depends(r
     with open(cf, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    total = len(content)
+    # 与全站唯一口径一致（src/utils/word_stats.py）：有效字数，且不含首部标题行
+    from src.utils.word_stats import strip_chapter_title_line
+    from src.utils.output_cleaner import count_effective_chars
+    body = strip_chapter_title_line(content)
+    total = count_effective_chars(body)
     # 按段落拆分
-    paragraphs = [p.strip() for p in content.split('\n') if p.strip()]
+    paragraphs = [p.strip() for p in body.split('\n') if p.strip()]
     n = len(paragraphs)
 
     # 识别断章点候选：
@@ -772,8 +776,10 @@ async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', u
         content = f.read()
 
     from src.utils.output_cleaner import count_effective_chars
+    from src.utils.word_stats import strip_chapter_title_line
     raw_chars = len(content)
-    total = count_effective_chars(content)   # 有效字数：汉字 + 中文标点 + 英文/数字 token
+    body = strip_chapter_title_line(content)
+    total = count_effective_chars(body)   # 有效字数：汉字 + 中文标点 + 英文/数字 token，不含首部标题行
     rule = PLATFORM_WORD_RULES.get(platform)
     if rule is None:
         raise HTTPException(400, f"未知平台 {platform}，可选: {', '.join(PLATFORM_WORD_RULES)}")
@@ -793,7 +799,7 @@ async def word_check(project_id: str, req: CliffReq, platform: str = 'qidian', u
         suggestion = f'字数在合理范围，建议在 {rule["best"]} 字附近找一个断章点结束'
 
     # 最佳结束位置提醒（按段落定位）
-    paragraphs = [p.strip() for p in content.split('\n') if p.strip()]
+    paragraphs = [p.strip() for p in body.split('\n') if p.strip()]
     best_end_chars = rule['best']
     # 找最接近最佳字数的段落末尾
     cumulative = 0

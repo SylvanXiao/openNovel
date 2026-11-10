@@ -63,7 +63,13 @@ export function ChapterCatalog({ onOpenChapter, current }: ChapterCatalogProps) 
           sorted.map((c) => {
             const cur = isCurrent(c);
             const hasContent = c.word_count > 0;
-            const status = cur ? '初稿中' : hasContent ? '已完成' : '待写';
+            // 状态由后端按真实产物给出（reviewed / draft / empty）。
+            // 原先"选中=初稿中、切走=已完成"只是前端按当前章节推测，同一章会来回跳。
+            const status =
+              (c as any).status === 'reviewed' ? '已审校'
+                : (c as any).status === 'draft' ? '初稿'
+                  : (c as any).status === 'empty' ? '待写'
+                    : hasContent ? '初稿' : '待写';
             const dim = !hasContent && !cur;
             return (
               <button

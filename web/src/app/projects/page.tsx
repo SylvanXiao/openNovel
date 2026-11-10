@@ -404,7 +404,14 @@ export default function ProjectsPage() {
                             </span>
                           </div>
                           <div className="text-sm mt-1.5" style={{ color: 'var(--muted-foreground)' }}>
-                            {project.genre} · {project.style} · {words.toLocaleString()} 字 · {project.volume_count || '?'} 卷
+                            {project.genre} · {project.style} · {words.toLocaleString()} 字 · {(() => {
+                              // 卷数有两个口径：project.json 的规划卷数 vs 磁盘上真有章节的卷数。
+                              // 只显示一个数会让作者把"13 卷"当成已写进度，实际只有 1 卷有内容。
+                              const actual = (project as any).actual_volume_count as number | undefined;
+                              const planned = (project as any).volume_count as number | undefined;
+                              if (actual && planned && actual !== planned) return `${actual} 卷（规划 ${planned} 卷）`;
+                              return `${actual || planned || '?'} 卷`;
+                            })()}
                           </div>
                           <div className="flex items-center gap-3 mt-4">
                             <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--muted)' }}>

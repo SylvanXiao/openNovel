@@ -4,6 +4,7 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, BookmarkCheck, Trash2, LayoutDashboard, BarChart3, Volume2, Square, GitCompareArrows, X, MoreHorizontal, FileText } from "lucide-react";
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
+import { countEffectiveChars } from "@/components/workspace/workspaceUtils";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
 
 interface NewWorkspaceLayoutProps {
@@ -43,6 +44,9 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
 }) => {
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<RightTab>("chapter");
+  // 审校是一次 1–3 分钟的长请求，原先按钮只有"审核中…"三个点，作者不知道是不是卡死了。
+  // 这里本地计时，把已等多久直接显示出来。
+  const [reviewElapsed, setReviewElapsed] = useState(0);
   const [rightWidth, setRightWidth] = useState(320);
   const [dragging, setDragging] = useState<"right" | null>(null);
 
@@ -60,6 +64,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
   const [teamMessagesLocal, setTeamMessagesLocal] = useState<ChatMessage[]>([]);
   const [currentReview, setCurrentReview] = useState<ReviewData | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [toolMoreOpen, setToolMoreOpen] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
   const [assistResult, setAssistResult] = useState<{ mode: "continue" | "polish"; text: string; saved?: boolean } | null>(null);
@@ -336,17 +341,31 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     if (!selectedChapter || !onChapterReview) return;
 
     setReviewLoading(true);
+    setReviewError(null);
     try {
       const result = await onChapterReview(selectedChapter.volume, selectedChapter.chapter);
       if (result) {
         setCurrentReview(result);
+      } else {
+        setReviewError("审校没有返回结果（可能超时或模型不可用），可稍后重试。");
       }
-    } catch (error) {
-      console.error("Review error:", error);
+    } catch (error: any) {
+      // 长请求失败必须落到界面：原先只 console.error，作者看到"审核中…"结束后什么都没有
+      setReviewError(`审校失败：${error?.message || "请求失败"}`);
     } finally {
       setReviewLoading(false);
     }
   }, [selectedChapter, onChapterReview]);
+
+  // 审校计时：1–3 分钟的长请求，界面要有可见的进展依据
+  useEffect(() => {
+    if (!reviewLoading) {
+      setReviewElapsed(0);
+      return;
+    }
+    const timer = setInterval(() => setReviewElapsed((v) => v + 1), 1000);
+    return () => clearInterval(timer);
+  }, [reviewLoading]);
 
   // v1.60：统一读取正文选区（textarea 优先，兼容非 textarea 场景）
   const getEditorSelection = useCallback((): string => {
@@ -759,7 +778,9 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                     color: "var(--primary)",
                   }}
                 >
-                  {selectedChapter.word_count > 0 ? "初稿中" : "待写"}
+                  {selectedChapter.status === 'reviewed' ? "已审校"
+                    : selectedChapter.status === 'empty' ? "待写"
+                      : selectedChapter.word_count > 0 ? "初稿" : "待写"}
                 </span>
                 <span className="text-xs opacity-60 shrink-0">
                   {selectedChapter.word_count.toLocaleString()} 字
@@ -829,9 +850,10 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
               onClick={handleStartReview}
               disabled={!selectedChapter || reviewLoading}
               className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] disabled:opacity-50 flex items-center gap-1 shrink-0"
+              title="全面审校：通常需要 1–3 分钟"
             >
               <Sparkles size={14} />
-              {reviewLoading ? "审核中..." : "审校"}
+              {reviewLoading ? `审核中 ${reviewElapsed}s` : "审校"}
             </button>
             <button
               onClick={openVersionsPanel}
@@ -893,6 +915,13 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
             </div>
           </div>
         </div>
+
+        {reviewError && (
+          <div className="mx-4 mt-3 px-3 py-2 rounded-lg text-xs flex items-center gap-2" style={{ backgroundColor: "#fee2e2", color: "#dc2626" }}>
+            <span>{reviewError}</span>
+            <button onClick={() => setReviewError(null)} className="ml-auto underline shrink-0">关闭</button>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4">
           {!selectedChapter ? (
@@ -976,7 +1005,7 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                 </span>
                 <span>输入停顿 2s 自动保存{lastSavedAt ? ` · 最近保存 ${fmtClock(lastSavedAt)}` : ""}</span>
                 <span className="px-1.5 py-0.5 rounded text-[11px] font-medium" style={{ backgroundColor: "color-mix(in srgb, var(--primary) 10%, transparent)", color: "var(--primary)" }}>
-                  {(chapterContent || "").replace(/\s/g, "").length.toLocaleString()} 字
+                  {countEffectiveChars(chapterContent || "").toLocaleString()} 字
                 </span>
                 <span className="ml-auto">本章修改可被章节对话引用</span>
               </div>
@@ -1877,12 +1906,18 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({ review, onApply, onDismiss })
             )}
 
             <div className="flex justify-end gap-2 mt-3">
-              <button
-                onClick={() => onApply(issue)}
-                className="px-3 py-1 text-xs rounded bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
-              >
-                应用修改
-              </button>
+              {(issue as any).applyable === false ? (
+                // 后端标记：这条建议在正文里找不到原句，或本身就是创作指导，不是可替换文本。
+                // 给它一个点了也没反应的"应用修改"按钮，只会让作者以为功能坏了。
+                <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>此条为整体建议，需按说明自行改写</span>
+              ) : (
+                <button
+                  onClick={() => onApply(issue)}
+                  className="px-3 py-1 text-xs rounded bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
+                >
+                  应用修改
+                </button>
+              )}
             </div>
           </div>
         ))}

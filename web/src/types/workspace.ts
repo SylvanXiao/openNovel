@@ -98,5 +98,7 @@ export interface WorkspaceChapter {
   title: string;
   word_count: number;
   has_title: boolean;
+  /** 后端按真实产物给出的状态：有审核记录 reviewed / 有正文 draft / 无正文 empty */
+  status?: 'reviewed' | 'draft' | 'empty';
   modified_at?: string | number;
 }

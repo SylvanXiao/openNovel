@@ -649,11 +649,36 @@ class ChapterReviewRequest(BaseModel):
     chapter: int
     review_type: str = "all"  # all, character, plot, style, consistency
 
+def _norm_cmp(s: str) -> str:
+    """比较用归一：去空白 + 全角标点转半角，只用于判断"建议是否等于原句"。"""
+    return re.sub(r"\s+", "", (s or "").replace("，", ",").replace("。", ".").replace("“", '"').replace("”", '"'))
+
+
+def _sanitize_review_issues(issues: List[Any], body: str) -> List[Dict[str, Any]]:
+    """标记每条建议是否真能应用，并丢掉"改了等于没改"的空转建议。
+
+    - original 与 suggested 归一后完全相同 → 不是修改，直接丢弃（否则界面挂一个点了没反应的"应用修改"）
+    - original 在正文中找不到 → 无处可替换，applyable=False（展示保留，供作者参考）
+    - 其余 applyable=True
+    """
+    cleaned: List[Dict[str, Any]] = []
+    for it in issues or []:
+        if not isinstance(it, dict):
+            continue
+        orig = (it.get("original") or "").strip()
+        sug = (it.get("suggested") or "").strip()
+        if orig and sug and _norm_cmp(orig) == _norm_cmp(sug):
+            continue
+        it["applyable"] = bool(orig and sug and orig in (body or ""))
+        cleaned.append(it)
+    return cleaned
+
+
 @router.post("/projects/{project_id}/chapter-review")
 async def review_chapter(project_id: str, request: ChapterReviewRequest, user: dict = Depends(require_auth)):
     """
     章节AI审核
-    
+
     对章节进行全面或专项审核，返回问题列表和改进建议
     """
     project_id = _validate_project_id(project_id)
@@ -761,7 +786,12 @@ async def review_chapter(project_id: str, request: ChapterReviewRequest, user: d
         json_match = re.search(r'\{[\s\S]*\}', response_text)
         if json_match:
             review_data = json.loads(json_match.group())
-            
+
+            # 建议先过一遍有效性检查：空转建议（原句=建议）不落盘也不返回，
+            # 找不到原文的建议保留展示但不给"应用修改"按钮。
+            raw_issues = review_data.get("issues") or []
+            review_data["issues"] = _sanitize_review_issues(raw_issues, body_content)
+
             # 保存审核记录
             review_dir = os.path.join(project_dir, "审核记录")
             os.makedirs(review_dir, exist_ok=True)

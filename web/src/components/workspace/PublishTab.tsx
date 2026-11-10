@@ -307,13 +307,25 @@ export default function PublishTab({
         <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
           <h2 className="text-sm font-semibold serif" style={{ color: "var(--foreground)" }}>连载计划</h2>
           <span className="ml-auto text-[11px]" style={{ color: "var(--muted-foreground)" }}>
-            每日 1 章 · 21:00 自动发布{ schedules.length ? ` · 关联 ${schedules.length} 个定时任务` : "" }
+            每日 1 章 · 手动发布{ schedules.length ? ` · 关联 ${schedules.length} 个定时任务` : "" }
           </span>
         </div>
         <div className="p-4 flex gap-6 flex-wrap">
           {stat("更新频率", "每日 1 章 · 周一至周日")}
-          {stat("自动发布", "新章节完成后自动预检并发布（已开启）")}
-          {stat("预检规则", "敏感词 / 格式 / 字数下限 · 未通过则挂起等待确认")}
+          {/* 这三行以前是写死的常量：明明没有自动发布，也照样显示"已开启"，
+              作者会以为不点按钮也会发出去。这里改成由真实数据驱动的状态。 */}
+          {stat("自动发布", "未开启 · 本产品不做无人值守发布，每章由你手动点发布")}
+          {stat("发布前检查", "会标出未审校的章节，是否继续发布由你决定")}
+          {(() => {
+            const unreviewed = chapters.filter((c: any) => c.status === "draft").length;
+            if (!unreviewed) return null;
+            return (
+              <div className="flex-1 min-w-[200px]">
+                <b className="block text-xs" style={{ color: "var(--muted-foreground)" }}>未审校章节</b>
+                <span className="block text-sm mt-1" style={{ color: "#b45309" }}>{unreviewed} 章（有正文但还没跑审校）</span>
+              </div>
+            );
+          })()}
           {schedules.length > 0 && (
             <div className="flex-1 min-w-[200px]">
               <b className="block text-xs" style={{ color: "var(--muted-foreground)" }}>关联定时任务</b>

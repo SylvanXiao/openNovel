@@ -214,9 +214,20 @@ async def list_projects(scope: str = "active", user: dict = Depends(require_auth
         if project_id:
             project_dir = os.path.join(project_manager.projects_root, project_id)
             try:
-                project['actual_words'] = scan_chapter_words(project_dir)["total_words"]
+                scan = scan_chapter_words(project_dir)
+                project['actual_words'] = scan["total_words"]
+                chapters = scan.get("chapters") or []
+                # 真实进度：章数与实际有内容的卷数都从磁盘算，不用 project.json 的静态配置
+                project['actual_chapter_count'] = len(chapters)
+                project['actual_volume_count'] = len({c.get("volume") for c in chapters if c.get("volume")})
+                # project.json 的 status 从创建后就没人更新过（永远 init），
+                # 导致写了几十万字仍显示"待初始化"。这里按真实产物给出可核验状态。
+                if scan["total_words"] > 0 and (project.get('status') or 'init') == 'init':
+                    project['status'] = 'writing'
             except Exception:
                 project['actual_words'] = 0
+                project['actual_chapter_count'] = 0
+                project['actual_volume_count'] = 0
     
     return {"projects": projects}
 
@@ -227,7 +238,21 @@ async def get_project(project_id: str, user: dict = Depends(require_auth)):
     result = project_manager.load_project(project_id)
     if not result:
         raise HTTPException(status_code=404, detail="Project not found")
-    return {"project": result.to_dict()}
+    data = result.to_dict()
+    # 与 /projects 列表同一口径：project.json 的 status 从创建后不再更新，
+    # 详情也要按真实产物派生，否则列表显示"写作中"、工作台仍显示"待初始化"。
+    try:
+        from src.utils.word_stats import scan_chapter_words
+        scan = scan_chapter_words(os.path.join(project_manager.projects_root, project_id))
+        chapters = scan.get("chapters") or []
+        data['actual_words'] = scan["total_words"]
+        data['actual_chapter_count'] = len(chapters)
+        data['actual_volume_count'] = len({c.get("volume") for c in chapters if c.get("volume")})
+        if scan["total_words"] > 0 and (data.get('status') or 'init') == 'init':
+            data['status'] = 'writing'
+    except Exception:
+        pass
+    return {"project": data}
 
 @router.get("/projects/{project_id}/resources")
 async def get_project_resources(project_id: str, user: dict = Depends(require_auth)):

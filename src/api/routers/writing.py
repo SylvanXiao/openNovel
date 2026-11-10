@@ -381,7 +381,18 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
     total_words = 0
     missing_title_chapters = []  # 无标题章节列表
     import re
-    
+
+    # 章节状态以真实产物为准，不再让前端按"是否当前章节"去猜：
+    # 有审核记录 → reviewed；有正文 → draft；没有正文 → empty。
+    # 这解决了"同一章选中时显示初稿中、切走后变已完成"的抖动。
+    reviewed_chapters = set()
+    review_dir = os.path.join(project_dir, "审核记录")
+    if os.path.isdir(review_dir):
+        for fn in os.listdir(review_dir):
+            m = re.match(r"^卷(\d+)_第(\d+)章_.+\.json$", fn)
+            if m:
+                reviewed_chapters.add((int(m.group(1)), int(m.group(2))))
+
     # 遍历所有卷目录
     for volume_name in sorted(os.listdir(chapters_dir)):
         volume_path = os.path.join(chapters_dir, volume_name)
@@ -440,6 +451,8 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
                 "chapter": chapter_num,
                 "title": title,
                 "word_count": word_count,
+                "status": "reviewed" if (volume_num, chapter_num) in reviewed_chapters
+                          else ("draft" if word_count > 0 else "empty"),
                 "file_path": f"{volume_name}/{chapter_file}",
                 "created_at": os.path.getctime(chapter_path),
                 "modified_at": os.path.getmtime(chapter_path),
@@ -3305,7 +3318,13 @@ async def auto_chapter(project_id: str, volume: int, chapter: int,
                         f.write(old_content)
                 except Exception as e:
                     logger.warning("覆盖前版本快照失败：%s", e)
-            head = f"# 第{chapter:03d}章 {title}".rstrip() if title else f"# 第{chapter:03d}章"
+            # 章节卡里作者填的章名是权威：卡写「第一张炉单」，正文首行就该是它。
+            # 原先只用模型自拟的 metadata.title，导致卡与正文标题长期不一致（第028章即如此）。
+            card_title = (card.get("title") or "").strip() if card else ""
+            head_title = card_title or title
+            head = f"# 第{chapter:03d}章 {head_title}".rstrip() if head_title else f"# 第{chapter:03d}章"
+            if card_title and title and card_title != title:
+                logger.info("章节卡标题与模型标题不一致，采用卡：%s / %s（第%s章）", card_title, title, chapter)
             combined = f"{head}\n\n{clean_text}\n"
             with open(chapter_file, "w", encoding="utf-8") as f:
                 f.write(combined)

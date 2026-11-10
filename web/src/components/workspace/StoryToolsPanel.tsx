@@ -80,14 +80,18 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   const [writingStats, setWritingStats] = useState<any>(null);
   const [statsLoading, setStatsLoading] = useState(false);
 
-  const run = async (url: string, body: any = {}) => {
+  // api.request 直接返回 JSON body，原先取 res.data 一律拿到 undefined，
+  // 面板里所有工具的结果都显示不出来（不只是伏笔）。
+  const run = async (url: string, body: any = {}, method: "POST" | "GET" = "POST") => {
     setLoading(true);
     setResult(null);
     try {
-      const res = await api.post(url, body) as any;
-      setResult(res.data);
-    } catch (e) {
-      setResult({ error: '请求失败' });
+      const res = method === "GET"
+        ? await api.request<any>(url)
+        : await api.post<any>(url, body);
+      setResult(res);
+    } catch (e: any) {
+      setResult({ error: e?.message || '请求失败' });
     }
     setLoading(false);
   };
@@ -105,12 +109,12 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
     setChatMessages(prev => [...prev, { role: 'user', content: userMsg }]);
     setChatLoading(true);
     try {
-      const res = await api.post(`/projects/${projectId}/ai-chat`, {
+      const res = await api.post<any>(`/projects/${projectId}/ai-chat`, {
         volume,
         chapter,
         messages: [...chatMessages, { role: 'user', content: userMsg }]
-      }) as any;
-      setChatMessages(prev => [...prev, { role: 'assistant', content: res.data.reply }]);
+      });
+      setChatMessages(prev => [...prev, { role: 'assistant', content: res?.reply || res?.data?.reply || '（本轮未返回内容）' }]);
     } catch (e) {
       setChatMessages(prev => [...prev, { role: 'assistant', content: '抱歉，网络出错了，请稍后再试' }]);
     }
@@ -606,22 +610,37 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       {/* 伏笔追踪 */}
       {activeTab === 'foreshadow' && (
         <div>
-          <button onClick={() => run(`/projects/${projectId}/foreshadows`)} disabled={loading}
+          {/* 后端是 GET /projects/{id}/foreshadowing（单数）。原先点"查看"发的却是 POST /foreshadows（复数），
+              命中创建接口 → 422，列表永远出不来。 */}
+          <button onClick={() => run(`/projects/${projectId}/foreshadowing`, {}, "GET")} disabled={loading}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
             {loading ? '加载中...' : '查看伏笔列表'}
           </button>
-          {result && result.foreshadows && (
+          {result && result.error && (
+            <div className="mt-3 px-2 py-1.5 rounded text-xs bg-red-50 text-red-700">读取伏笔失败：{result.error}</div>
+          )}
+          {result && result.foreshadowing && (
             <div className="mt-3 text-xs space-y-2">
-              {result.foreshadows.map((fs: any, i: number) => (
-                <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
-                  <div className="flex justify-between">
-                    <span className="font-medium">{fs.title}</span>
-                    <span className={`px-1.5 rounded text-xs ${fs.status === 'open' ? 'bg-yellow-100 text-yellow-700' : fs.status === 'resolved' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                      {fs.status === 'open' ? '待解决' : fs.status === 'resolved' ? '已解决' : '已放弃'}
+              {result.stats && (
+                <p className="text-gray-500">
+                  共 {result.stats.total} 条 · 已埋设未回收 {result.stats.planted} · 已回收 {result.stats.payoff}
+                </p>
+              )}
+              {result.foreshadowing.length === 0 && <p className="text-gray-500">暂无伏笔记录</p>}
+              {result.foreshadowing.map((fs: any) => (
+                <div key={fs.id} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-medium flex-1">{fs.description || '（无描述）'}</span>
+                    <span className={`px-1.5 rounded text-xs shrink-0 ${fs.status === 'planted' ? 'bg-yellow-100 text-yellow-700' : fs.status === 'payoff' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                      {fs.status === 'planted' ? '已埋设·待回收' : fs.status === 'payoff' ? '已回收' : fs.status || '未知'}
                     </span>
                   </div>
-                  <p className="text-gray-600 dark:text-gray-400 mt-1">{fs.description}</p>
-                  <p className="text-gray-400 mt-1 text-[10px]">第{fs.chapter}章埋下</p>
+                  <p className="text-gray-400 mt-1 text-[10px]">
+                    {fs.planted_chapter ? `第${fs.planted_chapter}章埋下` : '埋设章节未记录'}
+                    {fs.importance ? ` · 重要度 ${fs.importance}` : ''}
+                    {fs.payoff_chapter ? ` · 第${fs.payoff_chapter}章回收` : ''}
+                  </p>
+                  {fs.notes && <p className="text-gray-500 mt-1">{fs.notes}</p>}
                 </div>
               ))}
             </div>

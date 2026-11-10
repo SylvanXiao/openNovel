@@ -3830,6 +3830,12 @@ export default function WorkspacePage() {
                         original: issue.original || '',
                         suggested: issue.suggested || '',
                         reason: issue.reason || '',
+                        // 后端标了"正文里找不到原句 / 只是创作指导"的建议不能给应用按钮，
+                        // 这里必须透传，否则前端永远拿到 undefined，判断失效；
+                        // 旧审校记录没有 applyable 字段，用"原文与建议去空白后是否相同"兜底
+                        applyable:
+                          issue.applyable !== false &&
+                          (issue.original || '').replace(/\s+/g, '') !== (issue.suggested || '').replace(/\s+/g, ''),
                       })),
                       summary: data.summary || '',
                     };

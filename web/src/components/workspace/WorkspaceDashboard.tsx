@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ListTodo, Clock,
-  TrendingUp, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Users, Heart, BookOpen, UserCircle
+  TrendingUp, CheckCircle2, AlertTriangle, ClipboardCheck, Sparkles, ArrowRight, Play, Users, Heart, BookOpen, UserCircle
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
@@ -53,8 +53,13 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   const [loading, setLoading] = useState(true);
   const [taskSeg, setTaskSeg] = useState("全部");
   const [healthData, setHealthData] = useState<any>(null);
-  const [ideas, setIdeas] = useState<string[]>([]);
+  // 灵感要带 id：删除得真的打到后端 DELETE，否则刷新后"删掉"的灵感会复活
+  const [ideas, setIdeas] = useState<{ id: any; content: string }[]>([]);
   const [newIdea, setNewIdea] = useState("");
+  // 灵感箱失败必须让作者看见：原先只 console.error，输入框不清空也不提示，
+  // 作者会以为"记下了"，实际一个字都没存（后端 404 时尤其如此）。
+  const [ideaError, setIdeaError] = useState("");
+  const [ideasBroken, setIdeasBroken] = useState(false);
 
   useEffect(() => {
     if (!projectId) return;
@@ -68,8 +73,10 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           api.listPartners().catch(() => ({})),
           api.listChapters(projectId).catch(() => null),
           api.getModelConfig().catch(() => null),
-          api.request(`/story-tools/projects/${projectId}/health-dashboard`).catch(() => null),
-          api.request(`/story-tools/projects/${projectId}/ideas`).catch(() => null),
+          // 灵感箱 / 健康看板都在 story_tools 路由下，真实路径是 /projects/{id}/...，
+          // 原先前端多加了 /story-tools 前缀，打到 404 后又 catch 成 null，静默失败。
+          api.request(`/projects/${projectId}/health-dashboard`).catch(() => null),
+          api.request(`/projects/${projectId}/ideas`).catch(() => null),
         ]);
         if (cancelled) return;
         if (p) {
@@ -84,7 +91,11 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
         // N06 - 从后端加载灵感
         if (ideasRes && typeof ideasRes === 'object' && 'ideas' in ideasRes) {
           const ideasList = (ideasRes as any).ideas || [];
-          setIdeas(ideasList.map((i: any) => i.content));
+          setIdeas(ideasList.map((i: any) => ({ id: i.id, content: i.content })));
+          setIdeasBroken(false);
+        } else {
+          // 拉取失败不要伪装成"0 条灵感"，否则作者会以为灵感箱是空的而不是坏了
+          setIdeasBroken(true);
         }
         // 本周 / 上周产出（按章节 created_at 统计新增字数）
         if (ch?.chapters?.length) {
@@ -126,33 +137,45 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
 
   // N06 - 灵感箱功能（调用后端API，存到项目文件）
   const addIdea = async () => {
-    if (!newIdea.trim()) return;
+    const text = newIdea.trim();
+    if (!text) return;
+    setIdeaError("");
     try {
-      await api.post(`/story-tools/projects/${projectId}/ideas`, { content: newIdea.trim() });
-      setIdeas([newIdea.trim(), ...ideas]);
+      const res: any = await api.post(`/projects/${projectId}/ideas`, { content: text });
+      const newId = res?.idea?.id ?? res?.id;
+      setIdeas([{ id: newId, content: text }, ...ideas]);
       setNewIdea("");
-    } catch (e) {
-      console.error('添加灵感失败', e);
+      setIdeasBroken(false);
+    } catch (e: any) {
+      // 失败如实登记：内容留在输入框，条数不动，并说明"没存下来"
+      setIdeaError(`这条灵感没有存下来：${e?.message || "请求失败"}。内容仍在输入框里，可重试。`);
     }
   };
   const deleteIdea = async (idx: number) => {
+    const target = ideas[idx];
+    if (!target) return;
+    setIdeaError("");
     try {
-      const ideaContent = ideas[idx];
-      // 从后端删除（这里简化处理，只更新本地状态）
-      // 实际应该传 idea_id，为了快速实现先只更新前端
-      const updated = ideas.filter((_, i) => i !== idx);
-      setIdeas(updated);
-    } catch (e) {
-      console.error('删除灵感失败', e);
+      if (target.id !== undefined && target.id !== null) {
+        await api.request(`/projects/${projectId}/ideas/${target.id}`, { method: 'DELETE' });
+      }
+      setIdeas(ideas.filter((_, i) => i !== idx));
+    } catch (e: any) {
+      // 删除失败如实登记，别把条目从列表里悄悄藏掉——刷新后它会回来，作者会更困惑
+      setIdeaError(`这条灵感没有删掉：${e?.message || "请求失败"}`);
     }
   };
 
   const stats = useMemo(() => {
-    const running = tasks.filter((t) => ["running", "进行中", "pending", "in_progress"].includes((t.status || "").toLowerCase())).length;
-    const done = tasks.filter((t) => ["done", "completed", "已完成"].includes((t.status || "").toLowerCase())).length;
-    const blocked = tasks.filter((t) => ["blocked", "阻塞"].includes((t.status || "").toLowerCase())).length;
+    // 后端任务状态用中文：待验收 / 阻塞 / 已完成。
+    // 原实现只认 running/pending/in_progress，"待验收"整类被漏掉，9 条任务在摘要里看似不存在。
+    const norm = (s?: string) => (s || "").trim().toLowerCase();
+    const running = tasks.filter((t) => ["running", "进行中", "pending", "in_progress", "待验收", "review", "awaiting_review"].includes(norm(t.status))).length;
+    const pendingReview = tasks.filter((t) => ["待验收", "review", "awaiting_review"].includes(norm(t.status))).length;
+    const done = tasks.filter((t) => ["done", "completed", "已完成"].includes(norm(t.status))).length;
+    const blocked = tasks.filter((t) => ["blocked", "阻塞"].includes(norm(t.status))).length;
     const schedRunning = schedules.filter((s) => s.status === "running" || s.enabled).length;
-    return { running, done, blocked, schedRunning, schedTotal: schedules.length };
+    return { running, pendingReview, done, blocked, schedRunning, schedTotal: schedules.length };
   }, [tasks, schedules]);
 
   // 今日触发次数（定时任务 last_run 落在今天的数量，对齐原型 KPI「今日触发」）
@@ -350,7 +373,9 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           <div className="flex items-center gap-2 mb-3">
             <Sparkles size={16} style={{ color: "var(--primary)" }} />
             <h3 className="text-sm font-semibold" style={{ color: "var(--foreground)" }}>灵感箱</h3>
-            <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>{ideas.length} 条灵感</span>
+            <span className="ml-auto text-xs" style={{ color: ideasBroken ? "#dc2626" : "var(--muted-foreground)" }}>
+              {ideasBroken ? "灵感箱读取失败" : `${ideas.length} 条灵感`}
+            </span>
           </div>
           <div className="flex gap-2 mb-3">
             <input
@@ -370,11 +395,16 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               记录
             </button>
           </div>
+          {ideaError && (
+            <div className="mb-2 px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: "#fee2e2", color: "#dc2626" }}>
+              {ideaError}
+            </div>
+          )}
           {ideas.length > 0 && (
             <div className="space-y-1.5 max-h-32 overflow-y-auto">
               {ideas.map((idea, idx) => (
-                <div key={idx} className="flex items-start gap-2 p-2 rounded-lg text-sm" style={{ backgroundColor: "var(--muted)" }}>
-                  <span className="flex-1" style={{ color: "var(--foreground)" }}>{idea}</span>
+                <div key={idea.id ?? idx} className="flex items-start gap-2 p-2 rounded-lg text-sm" style={{ backgroundColor: "var(--muted)" }}>
+                  <span className="flex-1" style={{ color: "var(--foreground)" }}>{idea.content}</span>
                   <button
                     onClick={() => deleteIdea(idx)}
                     className="text-xs hover:text-red-500"
@@ -421,6 +451,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
               {stats.running}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个</em>
             </div>
             <div className="mt-2 text-xs flex items-center gap-3" style={{ color: "var(--muted-foreground)" }}>
+              <span className="flex items-center gap-1"><ClipboardCheck size={12} className="text-amber-600" /> 待验收 {stats.pendingReview}</span>
               <span className="flex items-center gap-1"><CheckCircle2 size={12} className="text-green-500" /> 已完成 {stats.done}</span>
               <span className="flex items-center gap-1"><AlertTriangle size={12} className="text-amber-500" /> 阻塞 {stats.blocked}</span>
             </div>
@@ -465,7 +496,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
             <h2 className="text-sm font-semibold serif" style={{ color: "var(--foreground)" }}>继续创作</h2>
             <span className="ml-2 px-1.5 py-0.5 text-[11px] rounded" style={{ backgroundColor: "color-mix(in srgb, var(--primary) 12%, transparent)", color: "var(--primary)" }}>
-              {lastChapter ? (lastChapter.word_count ? "初稿中" : "待写") : "未开始"}
+              {lastChapter ? ((lastChapter as any).status === "reviewed" ? "已审校" : "初稿") : "未开始"}
             </span>
             {lastChapter && <span className="ml-auto text-xs" style={{ color: "var(--muted-foreground)" }}>记忆上次编辑 · {lastChapter.title}</span>}
           </div>
@@ -476,7 +507,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                   <b>上次写到：</b>第 {lastChapter.chapter} 章 {lastChapter.title}（{lastChapter.word_count?.toLocaleString() || 0} 字）
                 </p>
                 <p className="mt-1 text-xs" style={{ color: "var(--muted-foreground)" }}>
-                  初稿 {lastChapter.word_count?.toLocaleString() || 0} 字{lastChapter.modified_at ? ` · 最近保存 ${fmtSaved(lastChapter.modified_at)}` : ""} · 本章修改可被章节对话引用
+                   {(lastChapter as any).status === "reviewed" ? "已审校" : "初稿"} {lastChapter.word_count?.toLocaleString() || 0} 字{lastChapter.modified_at ? ` · 最近保存 ${fmtSaved(lastChapter.modified_at)}` : ""} · 本章修改可被章节对话引用
                 </p>
                 <div className="mt-3 flex gap-2 flex-wrap">
                   <button onClick={() => onContinue(lastChapter)} className="px-3 py-1.5 text-sm rounded-lg text-white hover:opacity-90 inline-flex items-center gap-1"

@@ -67,7 +67,10 @@ const TAB_GROUPS: { label: string; tabs: { key: TabKey; label: string }[] }[] = 
 export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelProps) {
   const [activeTab, setActiveTab] = useState<TabKey>('fullCheck');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  // 按 tab 保存结果：所有工具共用一份 result 时，切到另一个工具会看到上一个工具的数据，
+  // 界面上就会出现"平台："后面空白这种看不出所以然的状态。
+  const [results, setResults] = useState<Record<string, any>>({});
+  const result: any = results[activeTab] ?? null;
   // 对话式AI追问状态
   const [chatMessages, setChatMessages] = useState<{role: 'user' | 'assistant', content: string}[]>([]);
   const [chatInput, setChatInput] = useState('');
@@ -83,8 +86,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   // api.request 直接返回 JSON body，原先取 res.data 一律拿到 undefined，
   // 面板里所有工具的结果都显示不出来（不只是伏笔）。
   const run = async (url: string, body: any = {}, method: "POST" | "GET" = "POST") => {
+    const tabKey = activeTab; // 结果写回发起时的 tab，避免切走以后串到别的工具里
     setLoading(true);
-    setResult(null);
+    setResults(prev => ({ ...prev, [tabKey]: null }));
     try {
       // 90 秒超时：模型类工具会等模型返回，限流时可能很久不响应；
       // 不设超时就会永远停在"检查中..."，作者以为功能坏了。
@@ -93,9 +97,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
         ...(method === "POST" ? { body: JSON.stringify(body || {}) } : {}),
         timeout: 90000,
       } as any);
-      setResult(res);
+      setResults(prev => ({ ...prev, [tabKey]: res }));
     } catch (e: any) {
-      setResult({ error: e?.message || '请求失败' });
+      setResults(prev => ({ ...prev, [tabKey]: { error: e?.message || '请求失败' } }));
     } finally {
       setLoading(false);
     }

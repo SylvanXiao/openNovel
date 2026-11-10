@@ -421,9 +421,10 @@ async def platform_check(project_id: str, req: SensCheckReq, platform: str = 'qi
         raise HTTPException(404, 'Chapter not found')
     with open(cf, 'r', encoding='utf-8') as f:
         content = f.read()
-    from src.utils.output_cleaner import count_effective_chars
+    # 与其他工具统一到 word_stats 唯一口径：剥掉首部标题行，避免出现 3709/3697 两个数
+    from src.utils.word_stats import count_effective_chars, strip_chapter_title_line
     raw_chars = len(content)
-    total = count_effective_chars(content)  # 平台按有效字数计，原始字符数只作参考
+    total = count_effective_chars(strip_chapter_title_line(content))
     rule = PLATFORM_RULES.get(platform, PLATFORM_RULES['qidian'])
     issues = []
     if total < rule['min_words']:

@@ -1398,7 +1398,16 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
     
     # 4. 人物出场检查
     # 上一章结尾主要角色，本章开头是否还在
-    main_chars = ['林默', '陈凡', '苏宇', '主角']
+    # 原先写死「林默/陈凡/苏宇」——模板书的人名，对本书永远不会命中，这项检查等于空转。
+    main_chars = []
+    _names_path = os.path.join(pdir, 'names.json')
+    if os.path.exists(_names_path):
+        try:
+            with open(_names_path, 'r', encoding='utf-8') as f:
+                _nm = json.load(f)
+            main_chars = [v for v in _nm.values() if isinstance(v, str) and v.strip()]
+        except Exception:
+            main_chars = []
     prev_chars = [c for c in main_chars if c in prev_content[-200:]]
     current_chars = [c for c in main_chars if c in current_content[:200]]
     
@@ -1542,9 +1551,24 @@ async def character_relations(project_id: str, user: dict = Depends(require_auth
     ranked = sorted(character_counts.items(), key=lambda x: x[1], reverse=True)
     top_characters = [(n, c) for n, c in ranked if c >= 3][:5] or ranked[:3]
     
+    # 角色定位以本书 names.json 为准：原先按出现次数排序把第 0 名标成「主角」，
+    # 结果女主戏份多时就被标成了主角（本书实测把苏雨柔标成主角，林渊成了重要角色）。
+    _names_path = os.path.join(pdir, 'names.json')
+    _role_map = {}
+    if os.path.exists(_names_path):
+        try:
+            with open(_names_path, 'r', encoding='utf-8') as f:
+                _nm = json.load(f)
+            if _nm.get('protagonist'):
+                _role_map[_nm['protagonist']] = '主角'
+            if _nm.get('heroine'):
+                _role_map[_nm['heroine']] = '女主角'
+        except Exception:
+            _role_map = {}
+
     characters = {}
     for i, (name, count) in enumerate(top_characters):
-        role = '主角' if i == 0 else '重要角色' if i < 3 else '配角'
+        role = _role_map.get(name) or ('重要角色' if i < 3 else '配角')
         characters[name] = {
             'role': role,
             'appearance_count': count,

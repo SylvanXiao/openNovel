@@ -479,8 +479,8 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
 
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
-              <Sparkles size={13} /> 模型调度回退率
-              <span className="ml-auto">自动命中</span>
+              <Sparkles size={13} /> 模型可用性
+              <span className="ml-auto">可调度</span>
             </div>
             <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
               {modelStats.available}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 个可用</em>

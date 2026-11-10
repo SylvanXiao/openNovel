@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { ChapterCardEditor } from './ChapterCardEditor';
 
@@ -82,6 +82,20 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   // 写作统计状态
   const [writingStats, setWritingStats] = useState<any>(null);
   const [statsLoading, setStatsLoading] = useState(false);
+  // 书名分析 / 拆章的表单：此前下拉和输入框都不受控，点按钮永远提交硬编码的
+  // 「末世 / qidian / 主角穿越到异世界」，用户选什么都无效
+  const [titleGenre, setTitleGenre] = useState('');
+  const [titlePlatform, setTitlePlatform] = useState('qidian');
+  const [outlineText, setOutlineText] = useState('');
+  const [outlineRhythm, setOutlineRhythm] = useState('three-chapter');
+
+  useEffect(() => {
+    let alive = true;
+    api.request<{ genre?: string }>(`/projects/${projectId}`)
+      .then((p) => { if (alive && p?.genre) setTitleGenre(p.genre); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [projectId]);
 
   // api.request 直接返回 JSON body，原先取 res.data 一律拿到 undefined，
   // 面板里所有工具的结果都显示不出来（不只是伏笔）。
@@ -140,9 +154,10 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       const res = await api.post(`/projects/${projectId}/comment-analysis`, {
         comments
       }) as any;
-      setCommentResult(res.data);
-    } catch (e) {
-      setCommentResult({ error: '请求失败' });
+      // 同上：api.post 直接返回 body，取 res.data 会拿到 undefined，分析结果永远不显示
+      setCommentResult(res || null);
+    } catch (e: any) {
+      setCommentResult({ error: e?.message || '请求失败' });
     }
     setCommentLoading(false);
   };
@@ -152,10 +167,12 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
     if (statsLoading) return;
     setStatsLoading(true);
     try {
+      // api.request 直接返回 body，取 res.data 会拿到 undefined，
+      // 结果就是按钮点完永远空白（这里漏了和 run() 同一处修正）
       const res = await api.request(`/projects/${projectId}/writing-stats`) as any;
-      setWritingStats(res.data);
-    } catch (e) {
-      setWritingStats(null);
+      setWritingStats(res || null);
+    } catch (e: any) {
+      setWritingStats({ error: e?.message || '统计加载失败' });
     }
     setStatsLoading(false);
   };
@@ -417,7 +434,10 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
             {statsLoading ? '⏳ 统计中...' : '📊 加载写作统计'}
           </button>
 
-          {writingStats && (
+          {writingStats?.error && (
+            <p className="mb-3 text-xs text-red-500">❌ {writingStats.error}</p>
+          )}
+          {writingStats && !writingStats.error && (
             <div className="space-y-3">
               {/* 核心指标卡片 */}
               <div className="grid grid-cols-2 gap-2">
@@ -431,11 +451,11 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                 </div>
                 <div className="bg-purple-50 dark:bg-purple-900/20 rounded-lg p-3 text-center">
                   <p className="text-2xl font-bold text-purple-600">{writingStats.week_words}</p>
-                  <p className="text-xs text-gray-600 mt-1">本周字数</p>
+                  <p className="text-xs text-gray-600 mt-1">近 7 天字数</p>
                 </div>
                 <div className="bg-orange-50 dark:bg-orange-900/20 rounded-lg p-3 text-center">
                   <p className="text-2xl font-bold text-orange-600">{writingStats.avg_daily}</p>
-                  <p className="text-xs text-gray-600 mt-1">日均字数</p>
+                  <p className="text-xs text-gray-600 mt-1">近 7 天日均</p>
                 </div>
               </div>
 
@@ -682,22 +702,25 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           <div className="mb-3 space-y-2">
             <div>
               <label className="text-xs text-gray-500">题材</label>
-              <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
-                <option value="末世">末世</option>
-                <option value="系统">系统</option>
-                <option value="重生">重生</option>
+              <select value={titleGenre} onChange={(e) => setTitleGenre(e.target.value)}
+                className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+                {titleGenre && <option value={titleGenre}>{titleGenre}</option>}
+                {['玄幻', '都市', '末世', '系统', '重生', '仙侠', '悬疑'].filter(g => g !== titleGenre).map(g => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
               </select>
             </div>
             <div>
               <label className="text-xs text-gray-500">平台</label>
-              <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+              <select value={titlePlatform} onChange={(e) => setTitlePlatform(e.target.value)}
+                className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
                 <option value="qidian">起点中文网</option>
                 <option value="fanqie">番茄小说</option>
                 <option value="jjwxc">晋江文学城</option>
               </select>
             </div>
           </div>
-          <button onClick={() => run(`/title-analysis`, { genre: '末世', platform: 'qidian' })} disabled={loading}
+          <button onClick={() => run(`/title-analysis`, { genre: titleGenre || '玄幻', platform: titlePlatform })} disabled={loading}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
             {loading ? '分析中...' : '开始分析'}
           </button>
@@ -739,6 +762,8 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
             <div>
               <label className="text-xs text-gray-500">卷级大纲（300字以内）</label>
               <textarea 
+                value={outlineText}
+                onChange={(e) => setOutlineText(e.target.value)}
                 className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700"
                 rows={3}
                 placeholder="输入你的卷级大纲..."
@@ -746,14 +771,15 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
             </div>
             <div>
               <label className="text-xs text-gray-500">节奏模式</label>
-              <select className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
+              <select value={outlineRhythm} onChange={(e) => setOutlineRhythm(e.target.value)}
+                className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700">
                 <option value="three-chapter">三章一小爽</option>
                 <option value="big-chapter">十章一大爽</option>
                 <option value="slow-fast">前慢后快</option>
               </select>
             </div>
           </div>
-          <button onClick={() => run(`/outline-split`, { outline: '主角穿越到异世界，从废物开始逆袭', rhythm: 'three-chapter' })} disabled={loading}
+          <button onClick={() => run(`/outline-split`, { outline: outlineText.trim(), rhythm: outlineRhythm })} disabled={loading || !outlineText.trim()}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
             {loading ? '拆章中...' : '开始拆章'}
           </button>

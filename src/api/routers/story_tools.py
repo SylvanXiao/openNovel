@@ -395,7 +395,7 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
         issues.append({'type': '段落过长', 'level': 'warn', 'desc': '平均段落过长，读者容易疲劳'})
     if total < 2000:
         issues.append({'type': '章节过短', 'level': 'warn', 'desc': '本章字数不足'})
-    dialogues = [p for p in paragraphs if '「' in p]
+    dialogues = [p for p in paragraphs if ('「' in p and '」' in p) or ('“' in p and '”' in p)]
     if len(dialogues) < 3:
         issues.append({'type': '对话太少', 'level': 'warn', 'desc': '本章对话太少，太像旁白流水账'})
     cliff_words = ['突然', '忽然', '就在这时', '没想到']
@@ -490,10 +490,13 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
     lines = content.split(chr(10))
     dialogues = []
     for line in lines:
-        if '「' in line and '」' in line:
-            start = line.index('「') + 1
-            end = line.index('」')
-            dialogues.append(line[start:end])
+        # 中文正文的对话既可能用「」，也可能用“”；只认「」会把整章判成 0 句对话
+        for lq, rq in (('「', '」'), ('“', '”')):
+            if lq in line and rq in line and line.index(rq) > line.index(lq):
+                start = line.index(lq) + 1
+                end = line.index(rq)
+                dialogues.append(line[start:end])
+                break
     if not dialogues:
         return {'total': 0, 'issues': [], 'msg': '本章没有对话'}
     lengths = [len(d) for d in dialogues]
@@ -554,26 +557,65 @@ class TitleAnalysisReq(BaseModel):
 
 @router.post('/title-analysis')
 async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_auth)):
-    genre = req.genre
-    # 模拟数据：爆款书名公式
+    genre = (req.genre or '').strip() or '玄幻'
+    platform_names = {'qidian': '起点中文网', 'fanqie': '番茄小说', 'jjwxc': '晋江文学城'}
+    platform_name = platform_names.get(req.platform, req.platform)
+
+    # 爆款书名公式（模板兜底用）
     formulas = {
+        "玄幻": ["[废柴]+[金手指]+[逆袭]", "[宗门]+[复仇]+[登顶]", "[异火]+[炼药]+[帝位]"],
         "末世": ["[身份]+[金手指]+[反差]", "[重生]+[时间]+[逆袭]", "[系统]+[任务]+[爽点]"],
         "系统": ["[开局]+[奖励]+[升级]", "[诸天]+[穿梭]+[收集]", "[反派]+[洗白]+[逆袭]"],
         "重生": ["[年代]+[回忆]+[改变]", "[学霸]+[竞赛]+[打脸]", "[都市]+[商战]+[逆袭]"],
     }
-    # 模拟数据：推荐书名
-    titles = [
+
+    # 这一版以前是纯模板：书名一律是 f"{genre}之开局觉醒超级系统" 这类拼接，
+    # 什么题材都长一个样，也完全不看平台。现在交给模型，失败再退模板。
+    template_titles = [
         {"name": f"{genre}之开局觉醒超级系统", "score": 9, "type": "系统流"},
         {"name": f"重生之我在{genre}当大佬", "score": 8, "type": "重生流"},
         {"name": f"{genre}：从废物到最强", "score": 8, "type": "逆袭流"},
         {"name": f"我在{genre}捡属性", "score": 7, "type": "轻松流"},
         {"name": f"{genre}：我有一个模拟器", "score": 7, "type": "模拟器流"},
     ]
+
+    titles = None
+    ai_error = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是{platform_name}的网文主编，非常熟悉当下读者的取名口味。请针对「{genre}」题材给出 5 个书名。
+
+要求：
+1. 每个书名要能看出题材和卖点，符合{platform_name}的榜单风格
+2. 每个书名给出 1-10 分、一个风格类型（如 系统流/逆袭流/复仇流）、一句话套路拆解
+3. 只输出 JSON，不要解释：
+{{"titles":[{{"name":"书名","score":8,"type":"逆袭流","formula":"[废柴]+[金手指]+[打脸]"}}]}}
+"""
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=700), timeout=40)
+        if result.get('success') and result.get('response'):
+            raw = result['response'].strip()
+            m = re.search(r'\{.*\}', raw, re.S)
+            if m:
+                data = json.loads(m.group(0))
+                if isinstance(data.get('titles'), list) and data['titles']:
+                    titles = data['titles']
+            if not titles:
+                ai_error = '模型返回的内容无法解析为书名 JSON'
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+    except Exception as e:
+        ai_error = f'AI 调用异常：{e}'
+
     return {
         'genre': genre,
         'platform': req.platform,
-        'formulas': formulas.get(genre, formulas['末世']),
-        'titles': titles,
+        'formulas': formulas.get(genre, formulas['玄幻']),
+        'titles': titles or template_titles,
+        'is_ai': titles is not None,
+        'ai_error': ai_error,
     }
 
 # F02 - 大纲自动拆章 API
@@ -583,7 +625,9 @@ class OutlineSplitReq(BaseModel):
 
 @router.post('/outline-split')
 async def outline_split(req: OutlineSplitReq, user: dict = Depends(require_auth)):
-    outline = req.outline or '主角穿越到异世界，从废物开始逆袭，逐步变强，最终成为最强者'
+    outline = (req.outline or '').strip()
+    if not outline:
+        return {'error': '请先填写卷级大纲，拆章需要依据大纲内容'}
     rhythm = req.rhythm
     
     # 根据节奏模式生成不同的章节结构
@@ -594,43 +638,75 @@ async def outline_split(req: OutlineSplitReq, user: dict = Depends(require_auth)
     }
     config = rhythm_config.get(rhythm, rhythm_config['three-chapter'])
     
-    # 模拟拆章结果
-    chapters = []
-    chapter_types = ['开篇引入', '金手指觉醒', '初次打脸', '敌人出现', '升级突破', '新地图开启', '伙伴加入', '大反派登场']
-    
-    for i in range(config['chapters']):
-        chapter_num = i + 1
-        # 根据章节位置确定章节类型
-        type_idx = (i // 4) % len(chapter_types)
-        chapter_type = chapter_types[type_idx]
-        
-        # 生成关键节点
-        nodes = []
-        if chapter_num % 3 == 1:
-            nodes.append('爽点：主角实力提升/打脸反派')
-        if chapter_num % 5 == 0:
-            nodes.append('伏笔：新的敌人/新的谜团')
-        if chapter_num % 10 == 0:
-            nodes.append('冲突：大反派正式登场')
-        
-        # 确保每章至少有2个节点
-        while len(nodes) < config['nodes_per_chapter']:
-            if len(nodes) == 0:
-                nodes.append('剧情推进：主角遇到新挑战')
-            elif len(nodes) == 1:
-                nodes.append('人物发展：主角心态变化')
-        
-        chapters.append({
-            'number': chapter_num,
-            'title': f'第{chapter_num}章 {chapter_type}',
-            'nodes': nodes,
-        })
+    # 以前这里是纯模板：章节标题按 i%4 循环、节点按 i%3/5/10 拼，
+    # 大纲填什么都只被原样回显，拆出来的 30 章长得一模一样。
+    chapters = None
+    ai_error = None
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        prompt = f"""你是资深网文编辑。请把下面这份卷级大纲拆成章节。
+
+大纲：
+{outline}
+
+节奏：{config['name']}，共约 {config['chapters']} 章。
+
+要求：
+1. 章节数与节奏匹配（{config['chapters']} 章左右）
+2. 每章一个贴合的标题，2-3 个关键节点（爽点/伏笔/冲突），内容必须来自大纲，不要套用通用模板句
+3. 只输出 JSON，不要解释：
+{{"chapters":[{{"number":1,"title":"章节标题","nodes":["节点1","节点2"]}}]}}
+"""
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=1200), timeout=50)
+        if result.get('success') and result.get('response'):
+            raw = result['response'].strip()
+            m = re.search(r'\{.*\}', raw, re.S)
+            if m:
+                data = json.loads(m.group(0))
+                if isinstance(data.get('chapters'), list) and data['chapters']:
+                    chapters = data['chapters']
+            if not chapters:
+                ai_error = '模型返回的内容无法解析为章节 JSON'
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        ai_error = '模型 50 秒未返回（大概率触发限流），请稍后重试'
+    except Exception as e:
+        ai_error = f'AI 调用异常：{e}'
+
+    if not chapters:
+        # 兜底：保留旧的模板结构，但把失败原因带回界面，别让作者以为这是真拆出来的
+        chapters = []
+        chapter_types = ['开篇引入', '金手指觉醒', '初次打脸', '敌人出现', '升级突破', '新地图开启', '伙伴加入', '大反派登场']
+        for i in range(config['chapters']):
+            chapter_num = i + 1
+            type_idx = (i // 4) % len(chapter_types)
+            nodes = []
+            if chapter_num % 3 == 1:
+                nodes.append('爽点：主角实力提升/打脸反派')
+            if chapter_num % 5 == 0:
+                nodes.append('伏笔：新的敌人/新的谜团')
+            if chapter_num % 10 == 0:
+                nodes.append('冲突：大反派正式登场')
+            while len(nodes) < config['nodes_per_chapter']:
+                if len(nodes) == 0:
+                    nodes.append('剧情推进：主角遇到新挑战')
+                elif len(nodes) == 1:
+                    nodes.append('人物发展：主角心态变化')
+            chapters.append({
+                'number': chapter_num,
+                'title': f'第{chapter_num}章 {chapter_types[type_idx]}',
+                'nodes': nodes,
+            })
     
     return {
         'outline': outline,
         'rhythm': config['name'],
         'total_chapters': len(chapters),
         'chapters': chapters,
+        'is_ai': ai_error is None,
+        'ai_error': ai_error,
     }
 
 # F03 - 角色人设一致性检查 API
@@ -1656,10 +1732,13 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
     lines = content.split('\n')
     dialogues = []
     for line in lines:
-        if '「' in line and '」' in line:
-            start = line.index('「') + 1
-            end = line.index('」')
-            dialogues.append(line[start:end])
+        # 中文正文的对话既可能用「」，也可能用“”；只认「」会把整章判成 0 句对话
+        for lq, rq in (('「', '」'), ('“', '”')):
+            if lq in line and rq in line and line.index(rq) > line.index(lq):
+                start = line.index(lq) + 1
+                end = line.index(rq)
+                dialogues.append(line[start:end])
+                break
     if len(dialogues) < 3:
         issues_summary.append({'type': '对话', 'level': 'info', 'desc': '对话偏少，可能像流水账'})
         total_score -= 5
@@ -1798,7 +1877,8 @@ async def ai_chat(project_id: str, req: ChatReq, user: dict = Depends(require_au
         return {
             'reply': 'AI暂时不可用，请稍后再试',
             'is_ai': False,
-            'error': str(e)
+            # TimeoutError 的 str() 是空串，不兜底会变成一个空的 error 字段
+            'error': str(e) or '模型 60 秒未返回（大概率触发限流），请稍后重试'
         }
 
 # ============================================================
@@ -1884,16 +1964,29 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
             'summary': f'共 {len(req.comments)} 条评论，好评率约 {rate}%（规则统计）',
             'is_ai': False,
         }
-    except Exception as e:
+    except asyncio.TimeoutError:
+        # asyncio.TimeoutError 的 str() 是空串，直接把 error 传下去会被前端当成“无错误”，
+        # 于是失败结果被渲染成「0% 好评率 + 分析失败」两张互相矛盾的卡。
         return {
             'total': len(req.comments),
-            'positive_rate': 0,
+            'positive_rate': None,
             'likes': [],
             'dislikes': [],
             'suggestions': [],
-            'summary': '分析失败，请稍后再试',
+            'summary': '',
             'is_ai': False,
-            'error': str(e),
+            'error': '模型 40 秒未返回（大概率触发限流），请稍后重试',
+        }
+    except Exception as e:
+        return {
+            'total': len(req.comments),
+            'positive_rate': None,
+            'likes': [],
+            'dislikes': [],
+            'suggestions': [],
+            'summary': '',
+            'is_ai': False,
+            'error': f'评论分析失败：{e}' if str(e) else '评论分析失败，请稍后重试',
         }
 
 # ============================================================

@@ -8,6 +8,7 @@
 - 智能路由（自动选择和故障转移）
 """
 import json
+import asyncio
 import logging
 import aiohttp
 from typing import Dict, List, Optional, Any
@@ -151,6 +152,34 @@ class ModelManager:
         if not cred:
             return {"success": False, "error": f"No credentials for {model_name}"}
         provider = str(cred.get("provider", "openai") or "openai").strip()
+        # 单模型给 18 秒：实测 glm-5.3 限流时不是立刻 429，而是长时间无响应，
+        # 不设单项超时就会一直挂到调用方 40-50 秒的兜底，换模型重试根本没机会发生。
+        result = await self._call_with_timeout(cred, provider, prompt, timeout=18, **kwargs)
+        if result.get("success"):
+            return result
+
+        # 直连路径没有故障转移，429/TPM 超限时调用方只能落模板。
+        # 这里对限流/超时做一次换模型重试，避免一次限流就让整块功能退化成假数据。
+        err = str(result.get("error") or "").lower()
+        if any(k in err for k in ("rate_limit", "tpm", "rpm", "429", "quota", "exceed", "timeout")):
+            for alt in ("glm-5.2", "nvidia/nemotron-3.5-lightning-30b-a3b", "glm-5.3"):
+                if alt == model_name or alt not in self.credentials:
+                    continue
+                alt_cred = self.credentials.get(alt) or {}
+                alt_provider = str(alt_cred.get("provider", "openai") or "openai").strip()
+                alt_result = await self._call_with_timeout(alt_cred, alt_provider, prompt, timeout=18, **kwargs)
+                if alt_result.get("success"):
+                    alt_result["fallback_from"] = model_name
+                    return alt_result
+        return result
+
+    async def _call_with_timeout(self, cred: Dict[str, Any], provider: str, prompt: str, timeout: int, **kwargs) -> Dict[str, Any]:
+        try:
+            return await asyncio.wait_for(self._call_by_provider(cred, provider, prompt, **kwargs), timeout=timeout)
+        except asyncio.TimeoutError:
+            return {"success": False, "error": f"timeout after {timeout}s"}
+
+    async def _call_by_provider(self, cred: Dict[str, Any], provider: str, prompt: str, **kwargs) -> Dict[str, Any]:
         try:
             # 除 anthropic / gemini / zhipu 外，配置里出现的 provider 都走 OpenAI 兼容格式；
             # 「日日新」承接了 glm-5.x、deepseek-v4-flash、kimi-k3 等一大批可用模型，

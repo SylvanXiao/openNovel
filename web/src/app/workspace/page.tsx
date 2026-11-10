@@ -3933,11 +3933,12 @@ export default function WorkspacePage() {
                   }}
                   style={{ 
                     alignSelf: 'center', flexShrink: 0,
-                    width: 24, height: 80, 
+                    width: 26, height: 76, marginLeft: 6,
                     background: 'var(--primary)', color: 'white',
-                    border: 'none', borderRadius: '8px 0 0 8px',
+                    border: 'none', borderRadius: 8,
                     cursor: 'pointer', zIndex: 50,
                     writingMode: 'vertical-rl', fontSize: 12,
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
                   }}
                 >
                   {showToolsPanel ? '◀ 收起工具' : '工具面板 ▶'}

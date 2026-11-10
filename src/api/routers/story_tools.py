@@ -570,14 +570,8 @@ async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_aut
     }
 
     # 这一版以前是纯模板：书名一律是 f"{genre}之开局觉醒超级系统" 这类拼接，
-    # 什么题材都长一个样，也完全不看平台。现在交给模型，失败再退模板。
-    template_titles = [
-        {"name": f"{genre}之开局觉醒超级系统", "score": 9, "type": "系统流"},
-        {"name": f"重生之我在{genre}当大佬", "score": 8, "type": "重生流"},
-        {"name": f"{genre}：从废物到最强", "score": 8, "type": "逆袭流"},
-        {"name": f"我在{genre}捡属性", "score": 7, "type": "轻松流"},
-        {"name": f"{genre}：我有一个模拟器", "score": 7, "type": "模拟器流"},
-    ]
+    # 什么题材都长一个样，也完全不看平台。现在交给模型；失败时返回空列表，
+    # 由界面显示失败原因，不再拿模板冒充结果。
 
     titles = None
     ai_error = None
@@ -613,7 +607,7 @@ async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_aut
         'genre': genre,
         'platform': req.platform,
         'formulas': formulas.get(genre, formulas['玄幻']),
-        'titles': titles or template_titles,
+        'titles': titles or [],
         'is_ai': titles is not None,
         'ai_error': ai_error,
     }
@@ -676,29 +670,9 @@ async def outline_split(req: OutlineSplitReq, user: dict = Depends(require_auth)
         ai_error = f'AI 调用异常：{e}'
 
     if not chapters:
-        # 兜底：保留旧的模板结构，但把失败原因带回界面，别让作者以为这是真拆出来的
+        # 不再回退 30 章通用模板：那套标题对任何大纲都一样，
+        # 作者看到「第1章 开篇引入」会误以为是按自己大纲拆出来的结果。
         chapters = []
-        chapter_types = ['开篇引入', '金手指觉醒', '初次打脸', '敌人出现', '升级突破', '新地图开启', '伙伴加入', '大反派登场']
-        for i in range(config['chapters']):
-            chapter_num = i + 1
-            type_idx = (i // 4) % len(chapter_types)
-            nodes = []
-            if chapter_num % 3 == 1:
-                nodes.append('爽点：主角实力提升/打脸反派')
-            if chapter_num % 5 == 0:
-                nodes.append('伏笔：新的敌人/新的谜团')
-            if chapter_num % 10 == 0:
-                nodes.append('冲突：大反派正式登场')
-            while len(nodes) < config['nodes_per_chapter']:
-                if len(nodes) == 0:
-                    nodes.append('剧情推进：主角遇到新挑战')
-                elif len(nodes) == 1:
-                    nodes.append('人物发展：主角心态变化')
-            chapters.append({
-                'number': chapter_num,
-                'title': f'第{chapter_num}章 {chapter_types[type_idx]}',
-                'nodes': nodes,
-            })
     
     return {
         'outline': outline,
@@ -751,18 +725,27 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
                 })
     
     # 检查人物称呼一致性
-    names = ['林默', '陈凡', '苏宇', '主角']
-    name_counts = {}
-    for n in names:
-        c = content.count(n)
-        if c > 0:
-            name_counts[n] = c
-    if len(name_counts) > 2:
+    # 原先这里写死「林默/陈凡/苏宇」——模板书的主角名，对本书一次都不会命中，
+    # 这项"称呼混乱"检查等于空转。改为读本书 names.json + 用户填写的角色名。
+    known_names = []
+    names_path = os.path.join(pdir, 'names.json')
+    if os.path.exists(names_path):
+        try:
+            with open(names_path, 'r', encoding='utf-8') as f:
+                _nm = json.load(f)
+            known_names = [v for v in _nm.values() if isinstance(v, str) and v.strip()]
+        except Exception:
+            known_names = []
+    target = (req.character_name or '').strip()
+    if target and target not in known_names:
+        known_names.append(target)
+
+    if target and target != '主角' and target not in content:
         issues.append({
-            'type': '称呼混乱',
-            'word': '多个名字',
-            'context': f'本章出现了 {list(name_counts.keys())}',
-            'desc': f'主角称呼不统一：{list(name_counts.keys())}',
+            'type': '角色缺席',
+            'word': target,
+            'context': '本章正文未出现该角色名',
+            'desc': f'你检查的是「{target}」，但本章正文里没有出现这个名字，无法判断人设是否一致',
         })
     
     # 先尝试调用 AI 模型生成改进建议
@@ -1170,6 +1153,7 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
 
     # 先尝试调用 AI 模型
     ai_rewritten = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         # 创建一个临时的 model manager 实例
@@ -1187,25 +1171,24 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
         result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_rewritten = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # 超时的 str() 是空串，不写死文案界面上就只剩一句"AI 调用异常"
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        ai_error = f'AI 调用异常，已改用模板：{e}'
+        ai_error = f'AI 调用异常：{e}' if str(e) else 'AI 调用异常'
 
-    # 如果 AI 成功了就用 AI 的结果，否则用模板
-    if ai_rewritten:
-        result = {
-            'mode': REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])['mode'],
-            'icon': REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])['icon'],
-            'result': ai_rewritten,
-            'is_ai': True,
-        }
-    else:
-        result = REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])
-
+    # AI 成功就用它的结果；失败不再拿 REWRITE_TEMPLATES 冒充改写结果
+    # （那套模板句和用户输入的原文毫无关系，只是"看起来像改写过"）。
+    tpl = REWRITE_TEMPLATES.get(mode, REWRITE_TEMPLATES['hot'])
     return {
         'original': text,
-        'mode': result['mode'],
-        'rewritten': result['result'],
-        'is_ai': result.get('is_ai', False),
+        'mode': tpl['mode'],
+        'icon': tpl.get('icon', ''),
+        'rewritten': ai_rewritten or '',
+        'is_ai': ai_rewritten is not None,
+        'ai_error': ai_error,
     }
 
 # N02 - 全书健康度仪表盘 API

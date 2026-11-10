@@ -88,6 +88,10 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
   const [titlePlatform, setTitlePlatform] = useState('qidian');
   const [outlineText, setOutlineText] = useState('');
   const [outlineRhythm, setOutlineRhythm] = useState('three-chapter');
+  // 人设检查的角色名：输入框此前是 defaultValue，按钮却写死 character_name: '主角'
+  const [charName, setCharName] = useState('');
+  // 改写原文：textarea 此前也是 defaultValue，三个按钮提交的是写死的示例句
+  const [rewriteText, setRewriteText] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -736,6 +740,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
               </div>
               <div>
                 <p className="font-medium mb-1">推荐书名：</p>
+                {(!result.titles || result.titles.length === 0) && (
+                  <p className="text-red-500">未生成书名{result.ai_error ? `：${result.ai_error}` : '（模型没有返回内容）'}</p>
+                )}
                 <div className="space-y-2">
                   {result.titles && result.titles.map((t: any, i: number) => (
                     <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
@@ -786,6 +793,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           {result && (
             <div className="mt-3 text-xs space-y-2">
               <p>共拆出 {result.total_chapters} 章（节奏：{result.rhythm}）</p>
+              {(!result.chapters || result.chapters.length === 0) && (
+                <p className="text-red-500">未拆出章节{result.ai_error ? `：${result.ai_error}` : '（模型没有返回可解析的章节）'}</p>
+              )}
               <div className="space-y-1 max-h-60 overflow-y-auto">
                 {result.chapters && result.chapters.slice(0, 10).map((ch: any, i: number) => (
                   <div key={i} className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
@@ -813,12 +823,13 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
             <label className="text-xs text-gray-500">角色名称</label>
             <input 
               type="text"
+              value={charName}
+              onChange={(e) => setCharName(e.target.value)}
               className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700"
               placeholder="输入角色名（默认：主角）"
-              defaultValue="主角"
             />
           </div>
-          <button onClick={() => run(`/projects/${projectId}/character-check`, { volume, chapter, character_name: '主角' })} disabled={loading}
+          <button onClick={() => run(`/projects/${projectId}/character-check`, { volume, chapter, character_name: charName.trim() || '主角' })} disabled={loading}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
             {loading ? '检查中...' : '检查人设一致性'}
           </button>
@@ -837,7 +848,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                   </div>
                 ))}
                 {result.total_issues === 0 && (
-                  <p className="text-green-600">✅ 人设一致，没有发现 OOC 问题</p>
+                  <p className="text-gray-600 dark:text-gray-400">
+                    未发现关键词级 OOC 迹象（本次只做了关键词匹配，不等于人设没问题{result.is_ai ? '；AI 评价见下' : '；AI 评价未返回'}）
+                  </p>
                 )}
               </div>
             </div>
@@ -1032,22 +1045,23 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           <div className="mb-3">
             <label className="text-xs text-gray-500">原文片段</label>
             <textarea 
+              value={rewriteText}
+              onChange={(e) => setRewriteText(e.target.value)}
               className="w-full mt-1 px-2 py-1 text-xs border rounded dark:bg-gray-800 dark:border-gray-700"
               rows={3}
               placeholder="粘贴需要改写的段落..."
-              defaultValue="他站在山顶，看着远方的风景，心中充满了决心。"
             />
           </div>
           <div className="flex gap-2 mb-3">
-            <button onClick={() => run(`/rewrite`, { text: '他站在山顶，看着远方的风景，心中充满了决心。', mode: 'hot' })} disabled={loading}
+            <button onClick={() => run(`/rewrite`, { text: rewriteText, mode: 'hot' })} disabled={loading || !rewriteText.trim()}
               className="px-3 py-1.5 bg-orange-600 text-white text-xs rounded disabled:opacity-50">
               🔥 更燃
             </button>
-            <button onClick={() => run(`/rewrite`, { text: '他站在山顶，看着远方的风景，心中充满了决心。', mode: 'sad' })} disabled={loading}
+            <button onClick={() => run(`/rewrite`, { text: rewriteText, mode: 'sad' })} disabled={loading || !rewriteText.trim()}
               className="px-3 py-1.5 bg-blue-600 text-white text-xs rounded disabled:opacity-50">
               💔 更虐
             </button>
-            <button onClick={() => run(`/rewrite`, { text: '他站在山顶，看着远方的风景，心中充满了决心。', mode: 'cool' })} disabled={loading}
+            <button onClick={() => run(`/rewrite`, { text: rewriteText, mode: 'cool' })} disabled={loading || !rewriteText.trim()}
               className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded disabled:opacity-50">
               ✨ 更爽
             </button>
@@ -1056,7 +1070,9 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
             <div className="mt-3 text-xs space-y-2">
               <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
                 <p className="font-medium mb-1">改写结果（{result.mode}）：</p>
-                <p className="text-gray-700 dark:text-gray-300 leading-relaxed">{result.rewritten}</p>
+                {result.rewritten
+                  ? <p className="text-gray-700 dark:text-gray-300 leading-relaxed">{result.rewritten}</p>
+                  : <p className="text-red-500">未改写{result.ai_error ? `：${result.ai_error}` : '（模型没有返回内容）'}</p>}
               </div>
             </div>
           )}

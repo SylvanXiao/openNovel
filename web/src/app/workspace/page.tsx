@@ -3945,8 +3945,8 @@ export default function WorkspacePage() {
                 </button>
                 {showToolsPanel && (
                   <div
-                    className={`w-72 border-l shrink-0 overflow-y-auto p-3 ${isNarrowViewport ? "absolute right-0 top-0 h-full z-40 shadow-xl" : ""}`}
-                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
+                    className={`w-72 border-l shrink-0 overflow-y-auto p-3 ${isNarrowViewport ? "absolute top-0 h-full z-40 shadow-xl" : ""}`}
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)', ...(isNarrowViewport ? { right: 32 } : {}) }}
                   >
                     <StoryToolsPanel
                       projectId={currentProject.project_id}

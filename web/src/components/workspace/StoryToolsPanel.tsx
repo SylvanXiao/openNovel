@@ -191,6 +191,21 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
         </div>
       )}
 
+      {/* 模型建议统一渲染：后端 7 个工具都会返回 ai_suggestion/ai_error，
+          但界面此前一个都没渲染，模型就算答了作者也看不到。
+          连贯性有自己的 ai_analysis 块，这里避免重复。 */}
+      {(result?.ai_advice || result?.ai_suggestion) && (
+        <div className="px-2 py-1.5 rounded text-xs bg-blue-50 text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">
+          <p className="font-medium mb-1">编辑建议</p>
+          <p className="whitespace-pre-wrap leading-relaxed">{result.ai_advice || result.ai_suggestion}</p>
+        </div>
+      )}
+      {result?.ai_error && !result?.ai_analysis && (
+        <div className="px-2 py-1.5 rounded text-xs bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+          编辑建议未返回：{result.ai_error}
+        </div>
+      )}
+
       {/* 章节卡：本章该写什么 / 不许写什么 */}
       {activeTab === 'chapterCard' && (
         <ChapterCardEditor projectId={projectId} volume={volume} chapter={chapter} />
@@ -1067,7 +1082,7 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       {/* N04 - 角色关系图谱 */}
       {activeTab === 'characterRelations' && (
         <div>
-          <button onClick={() => run(`/projects/${projectId}/character-relations`)} disabled={loading}
+          <button onClick={() => run(`/projects/${projectId}/character-relations`, {}, "GET")} disabled={loading}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
             {loading ? '加载中...' : '查看角色关系'}
           </button>
@@ -1106,7 +1121,7 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
       {/* 敏感词管理 */}
       {activeTab === 'sensitiveManage' && (
         <div>
-          <button onClick={() => run(`/sensitive-words`)} disabled={loading}
+          <button onClick={() => run(`/sensitive-words`, {}, "GET")} disabled={loading}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
             {loading ? '加载中...' : '查看敏感词库'}
           </button>

@@ -6,6 +6,30 @@ from pydantic import BaseModel
 from src.api.deps import project_manager, require_auth
 
 router = APIRouter(tags=["网文工具"])
+
+
+async def _ai_suggestion(prompt: str, max_tokens: int = 400, timeout: float = 40):
+    """统一的"AI 建议"调用入口。
+
+    返回 (建议文本, 失败原因)。失败不抛异常（工具本身还有规则类结果可看），
+    但原因必须带回界面——以前多处 except: pass，作者只看到结果少了半截，
+    分不清是模型没配上、被限流，还是这章真的没建议。
+    """
+    try:
+        from src.core.model_manager import ModelManager
+        mm = ModelManager(enable_router=False)
+        result = await asyncio.wait_for(
+            mm.call_model(mm.default_model, prompt, max_tokens=max_tokens), timeout=timeout
+        )
+        if result.get('success') and result.get('response'):
+            return result['response'].strip(), None
+        return None, result.get('error') or '模型未返回内容'
+    except asyncio.TimeoutError:
+        return None, f'模型 {int(timeout)} 秒未返回（大概率触发限流）'
+    except Exception as e:
+        return None, f'AI 调用异常：{e}'
+
+
 SENSITIVE_WORDS = {
     "政治敏感": [
         "政府", "官员", "腐败", "贪污", "上访", "游行", "示威",
@@ -113,6 +137,7 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -129,12 +154,16 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         "score": score,
@@ -146,6 +175,7 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
         "hook_signals": feats["hit"],
         "ai_suggestion": ai_suggestion,
         "is_ai": ai_suggestion is not None,
+        "ai_error": ai_error,
     }
 
 # 伏笔的读写统一由 tracking.py 的 /foreshadows + ForeshadowingTracker 提供。
@@ -177,6 +207,7 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
     # 先尝试调用 AI 模型
     ai_options = None
     ai_analysis = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -191,7 +222,7 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
 
 格式要求：用 JSON 格式输出，不要有其他解释文字。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=500)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=500), timeout=40)
         if result.get('success') and result.get('response'):
             # 尝试解析 AI 返回的 JSON
             try:
@@ -203,13 +234,13 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
                 # JSON 解析失败，用模板
                 pass
     except Exception as e:
-        # AI 调用失败，降级到模板
-        pass
+        ai_error = f'AI 调用异常，已改用模板：{e}'
 
     return {
         "options": ai_options or template_options,
         "analysis": ai_analysis or template_analysis,
         "is_ai": ai_options is not None,
+        "ai_error": ai_error,
     }
 
 # 完整敏感词库
@@ -251,7 +282,9 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
         raise HTTPException(404, 'Chapter not found')
     with open(cf, 'r', encoding='utf-8') as f:
         content = f.read()
-    total_chars = len(content)
+    # 爽点密度按有效字数算：用 len(content) 会把标题行和换行算进去，与全站口径不一致
+    from src.utils.word_stats import count_effective_chars, strip_chapter_title_line
+    total_chars = count_effective_chars(strip_chapter_title_line(content))
     results = {}
     total_hits = 0
     for cat, words in SHUANG_WORDS.items():
@@ -270,6 +303,7 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -289,12 +323,16 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'density': density,
@@ -303,6 +341,7 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
         'total_chars': total_chars,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
+        'ai_error': ai_error,
     }
 
 # 章末预告生成 API
@@ -368,6 +407,7 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -387,12 +427,16 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'dropout_score': dropout_score,
@@ -400,6 +444,7 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
         'issues': issues,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
+        'ai_error': ai_error,
     }
 
 # 平台规则适配 API
@@ -462,6 +507,7 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -481,12 +527,16 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'total': len(dialogues),
@@ -494,6 +544,7 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
         'issues': issues,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
+        'ai_error': ai_error,
     }
 
 # F01 - 竞品书名分析 API
@@ -640,6 +691,7 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -659,12 +711,16 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'character': req.character_name,
@@ -672,6 +728,7 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
         'issues': issues,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
+        'ai_error': ai_error,
     }
 
 # F04 - 断章点智能推荐 API
@@ -871,6 +928,7 @@ async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(requ
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -888,12 +946,16 @@ async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(requ
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'total_chars': len(content),
@@ -902,6 +964,7 @@ async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(requ
         'suggestions': suggestions,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
+        'ai_error': ai_error,
     }
 
 # F07 - 读者代入感检测 API
@@ -960,6 +1023,7 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -979,12 +1043,16 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型返回空内容'
+    except asyncio.TimeoutError:
+        # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
+        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
     except Exception as e:
-        # AI 调用失败，不返回建议
-        pass
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'immersive_score': score,
@@ -992,6 +1060,7 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
         'issues': issues,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
+        'ai_error': ai_error,
     }
 
 # F08 - 多视角改写 API
@@ -1039,12 +1108,11 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
 3. 不要超过 100 字
 4. 直接输出改写后的文字，不要解释"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=200)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
         if result.get('success') and result.get('response'):
             ai_rewritten = result['response'].strip()
     except Exception as e:
-        # AI 调用失败，降级到模板
-        pass
+        ai_error = f'AI 调用异常，已改用模板：{e}'
 
     # 如果 AI 成功了就用 AI 的结果，否则用模板
     if ai_rewritten:
@@ -1353,6 +1421,18 @@ async def character_relations(project_id: str, user: dict = Depends(require_auth
     # 遍历所有章节，提取角色名
     character_counts = {}
     chapters_dir = os.path.join(pdir, '章节')
+
+    # 书名里的片段会被姓氏正则误抓（本项目「万古丹帝」就抓出了「万古丹」）
+    namespace_words = set()
+    try:
+        with open(os.path.join(pdir, 'project.json'), 'r', encoding='utf-8') as pf:
+            pname = (json.load(pf) or {}).get('name') or ''
+        for i in range(len(pname)):
+            for j in (i + 2, i + 3):
+                if j <= len(pname):
+                    namespace_words.add(pname[i:j])
+    except Exception:
+        pass
     
     # 常见角色名模式：2-3个汉字，常见姓氏开头
     common_surnames = '林陈苏李王张刘黄赵周吴徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董潘袁蔡蒋余于杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤'
@@ -1383,18 +1463,25 @@ async def character_relations(project_id: str, user: dict = Depends(require_auth
                                   '可以', '一个', '没有', '知道', '觉得', '现在', '然后', '但是',
                                   '因为', '所以', '如果', '虽然', '不过', '而且', '或者', '还是']
                     
+                    # 名字末字不能是虚词：否则「林渊的」「苏雨柔母」这类"姓氏+虚词/称谓"
+                    # 会被当成角色，出现在关系图里（实测榜上就有「林渊的」65 次）
+                    bad_suffix = set('的了着是在和与说看道过把被让给对从向往么们个只种些这那没有要会能得地又都还就才去来很最更')
                     for name in matches:
                         if len(name) < 2 or len(name) > 3:
                             continue
                         if name in stop_words:
                             continue
-                        # 只统计出现频率高的（至少出现3次）
+                        if name in namespace_words:
+                            continue
+                        if name[-1] in bad_suffix:
+                            continue
                         character_counts[name] = character_counts.get(name, 0) + 1
                 except Exception:
                     continue
     
-    # 取出现频率最高的前 5 个角色
-    top_characters = sorted(character_counts.items(), key=lambda x: x[1], reverse=True)[:5]
+    # 只保留出现至少 3 次的（注释早就这么写，但一直没实现），全都不足 3 次时退回前 3
+    ranked = sorted(character_counts.items(), key=lambda x: x[1], reverse=True)
+    top_characters = [(n, c) for n, c in ranked if c >= 3][:5] or ranked[:3]
     
     characters = {}
     for i, (name, count) in enumerate(top_characters):
@@ -1602,6 +1689,7 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
     
     # AI 综合改进建议
     ai_advice = None
+    ai_error = None
     try:
         from src.core.model_manager import ModelManager
         mm = ModelManager(enable_router=False)
@@ -1626,11 +1714,14 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=300)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=300), timeout=40)
         if result.get('success') and result.get('response'):
             ai_advice = result['response'].strip()
+        else:
+            ai_error = result.get('error') or '模型未返回内容'
     except Exception as e:
-        pass
+        # 以前这里是 pass：AI 建议永远不出现，界面上看不出是限流还是没配模型
+        ai_error = f'AI 调用异常：{e}'
     
     return {
         'score': final_score,
@@ -1645,6 +1736,7 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
             'dialogue_count': len(dialogues),
         },
         'ai_advice': ai_advice,
+        'ai_error': ai_error,
         'is_ai': ai_advice is not None,
     }
 
@@ -1685,11 +1777,11 @@ async def ai_chat(project_id: str, req: ChatReq, user: dict = Depends(require_au
             messages.append({"role": msg["role"], "content": msg["content"]})
         
         # 调用AI
-        result = await mm.call_model(
+        result = await asyncio.wait_for(mm.call_model(
             mm.default_model,
             "\n".join([f"{m['role']}: {m['content']}" for m in messages]),
             max_tokens=500
-        )
+        ), timeout=60)
         
         if result.get('success'):
             return {
@@ -1754,7 +1846,7 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
   "suggestions": ["xxx", "xxx", "xxx"]
 }}"""
         
-        result = await mm.call_model(mm.default_model, prompt, max_tokens=400)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=400), timeout=40)
         
         if result.get('success'):
             try:

@@ -343,17 +343,17 @@ export default function AbilitiesPage() {
           <p style={{ fontSize: 11, color: 'var(--muted-foreground)', margin: 0 }}>模型接入能力 · 随 OAuth 登录自动启用，无需卸载</p>
         ) : (
           <div style={{ display: 'flex', gap: 6 }}>
-            <button onClick={() => toggleEnable(a)} className="flex-1 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)', cursor: 'pointer' }}>
-              {a.enabled ? <><Pause size={13} style={{ verticalAlign: -2 }} /> 停用</> : <><Play size={13} style={{ verticalAlign: -2 }} /> 启用</>}
+            <button onClick={() => toggleEnable(a)} className="flex-1 py-2 rounded-lg text-[13px] flex items-center justify-center gap-1" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 30%, transparent)', cursor: 'pointer' }}>
+              {a.enabled ? <><Pause size={13} /> 停用</> : <><Play size={13} /> 启用</>}
             </button>
-            <button onClick={() => uninstall(a.id)} className="px-3 py-2 rounded-lg text-[13px]" style={{ background: 'color-mix(in srgb, #ef4444 8%, transparent)', color: '#ef4444', border: '1px solid color-mix(in srgb, #ef4444 40%, transparent)', cursor: 'pointer' }}>
-              <Trash2 size={13} style={{ verticalAlign: -2 }} /> 卸载
+            <button onClick={() => uninstall(a.id)} className="px-3 py-2 rounded-lg text-[13px] flex items-center justify-center gap-1 whitespace-nowrap" style={{ background: 'color-mix(in srgb, #ef4444 8%, transparent)', color: '#ef4444', border: '1px solid color-mix(in srgb, #ef4444 40%, transparent)', cursor: 'pointer' }}>
+              <Trash2 size={13} /> 卸载
             </button>
           </div>
         )
       ) : (
-        <button onClick={() => install(a.id)} className="w-full py-2 rounded-lg text-[13px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)' }}>
-          <Plus size={13} style={{ verticalAlign: -2 }} /> 安装并启用
+        <button onClick={() => install(a.id)} className="w-full py-2 rounded-lg text-[13px] font-medium text-[var(--primary-foreground)] flex items-center justify-center gap-1" style={{ backgroundColor: 'var(--primary)' }}>
+          <Plus size={13} /> 安装并启用
         </button>
       )}
     </div>
@@ -375,7 +375,7 @@ export default function AbilitiesPage() {
         </header>
 
         {/* 4 tab：技能 / 插件 / MCP / 伙伴 */}
-        <div style={{ display: 'flex', gap: 6, marginBottom: 14, borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
+        <div style={{ display: 'flex', gap: 6, marginBottom: 14, borderBottom: '1px solid var(--border)', paddingBottom: 10, flexWrap: 'wrap', rowGap: 8 }}>
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -389,11 +389,11 @@ export default function AbilitiesPage() {
               {t.icon} {t.label} <span className="text-[11px]" style={{ opacity: .75 }}>{t.count}</span>
             </button>
           ))}
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexShrink: 0 }}>
             {(tab === 'skill' || tab === 'plugin' || tab === 'mcp') && (
               <button onClick={() => { setNa({ name: '', type: tab, description: '', source: '', runtime: '' }); setShowAbilityModal(true); }}
-                className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)]" style={{ backgroundColor: 'var(--primary)', whiteSpace: 'nowrap' }}>
-                <Plus size={13} style={{ verticalAlign: -2 }} /> 新增{tab === 'mcp' ? 'MCP' : TYPE_LABEL[tab]}
+                className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--primary-foreground)] flex items-center gap-1 whitespace-nowrap shrink-0" style={{ backgroundColor: 'var(--primary)' }}>
+                <Plus size={13} /> 新增{tab === 'mcp' ? 'MCP' : TYPE_LABEL[tab]}
               </button>
             )}
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索能力…"

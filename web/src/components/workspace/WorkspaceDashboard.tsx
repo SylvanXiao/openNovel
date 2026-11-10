@@ -118,15 +118,17 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             mapping: Object.keys(mc.role_mapping || {}).length,
           });
         }
+        // 首次进入引导（可跳过）。已有章节或任务的老项目不再弹"3 步开始创作"：
+        // 原先只看 localStorage，28 章的项目每次首次打开还会被当成新用户。
+        try {
+          const closed = localStorage.getItem("opennovel_onboard_closed");
+          const hasWork = (ch?.chapters?.length || 0) > 0 || (Array.isArray(t) ? t.length : 0) > 0;
+          if (!cancelled && closed !== "1" && !hasWork) setOnboardOpen(true);
+        } catch { /* ignore */ }
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
-    // 首次进入引导（可跳过）
-    try {
-      const closed = localStorage.getItem("opennovel_onboard_closed");
-      if (closed !== "1") setOnboardOpen(true);
-    } catch { /* ignore */ }
     return () => { cancelled = true; };
   }, [projectId]);
 

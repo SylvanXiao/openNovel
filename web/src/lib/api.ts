@@ -1637,6 +1637,12 @@ class ApiClient {
     });
   }
 
+  async myBooks(): Promise<{ items: any[]; total: number }> {
+    // 作者端用这个，不要用 discoverBooks：后者只返回已上架的书，
+    // 下架后作者会看不到自己的书，再点「上架」就新建出一本空书。
+    return this.request('/publish/my-books');
+  }
+
   async discoverBooks(view?: 'follow' | 'star', q?: string, page = 1, pageSize = 20): Promise<{ items: any[]; total: number; page: number; page_size: number }> {
     const params = new URLSearchParams();
     if (view) params.set('view', view);

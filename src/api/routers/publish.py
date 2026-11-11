@@ -507,6 +507,20 @@ async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(re
 
 
 # ── 市场侧 ──
+@router.get("/publish/my-books")
+async def my_books(user: dict = Depends(require_auth)):
+    """作者视角的书单：返回当前用户名下**所有**书，包括已下架的。
+
+    作者端不能用 /market/books —— 那个接口只返回已上架的书。一本书下架后，
+    作者在发布页就查不到自己这本，界面按「没上架」渲染：章节状态全变「未发布」，
+    「上架」按钮也变成新建入口，再点一次就会创建一本空书（真实发生过，库里因此
+    多出一本 0 章的同名书）。所以作者端必须有独立的、不过滤 status 的读取入口。"""
+    uid = user.get("id")
+    items = [b for b in _books().values() if b.get("owner_id") == uid]
+    items.sort(key=lambda b: (b.get("created_at") or "").__str__(), reverse=True)
+    return {"items": items, "total": len(items)}
+
+
 @router.get("/market/books")
 async def discover(view: Optional[str] = None, q: Optional[str] = None,
                    page: int = 1, page_size: int = 20,

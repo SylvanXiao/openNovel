@@ -52,7 +52,13 @@ export default function PublishTab({
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ title: "", intro: "", tags: "", genre: "" });
 
-  const book = useMemo(() => books.find((b) => b.project_id === projectId), [books, projectId]);
+  // 同一项目历史上可能有多本书（下架后用错入口会新建空书）。取章节最多的那本，
+  // 避免界面挂到一本 0 章的空书上、把正文里的 28 章显示成「未发布」。
+  const book = useMemo(() => {
+    const same = books.filter((b) => b.project_id === projectId);
+    if (same.length <= 1) return same[0];
+    return [...same].sort((a, b) => (b.chapters?.length || 0) - (a.chapters?.length || 0))[0];
+  }, [books, projectId]);
 
   const pubMap = useMemo(() => {
     const m = new Map<string, any>();
@@ -66,7 +72,9 @@ export default function PublishTab({
     try {
       const [ch, bk, sd] = await Promise.all([
         api.listChapters(projectId),
-        api.discoverBooks(),
+        // 作者端必须读自己的全量书单：/market/books 只返回已上架的书，
+        // 下架后作者会看不到自己的书，界面按「未上架」渲染，再点「上架」就新建空书。
+        api.myBooks(),
         api.listSchedules(projectId),
       ]);
       setChapters((ch as any)?.chapters || []);

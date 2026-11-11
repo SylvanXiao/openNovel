@@ -331,6 +331,14 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                 {healthData.overview.health_score} 分 · {healthData.overview.level}
               </span>
             </div>
+            {Array.isArray(healthData.overview.health_deductions) && healthData.overview.health_deductions.length > 0 && (
+              <div className="mb-3 text-[11px] leading-relaxed" style={{ color: "var(--muted-foreground)" }}>
+                <p className="mb-1">扣分明细（满分 100）：</p>
+                {healthData.overview.health_deductions.map((d: string, i: number) => (
+                  <p key={i}>· {d}</p>
+                ))}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {/* 总览 */}
               <div className="p-3 rounded-lg" style={{ backgroundColor: "var(--muted)" }}>

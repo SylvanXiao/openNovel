@@ -582,10 +582,21 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
             <div className="mt-3 text-xs">
               <p>爽点密度：{result.density}/千字 ({result.level})</p>
               <div className="mt-2 space-y-1">
-                {result.details && Object.entries(result.details).map(([cat, count]: [string, any]) => (
-                  <p key={cat}>{cat}：{count}次</p>
-                ))}
+                {result.details && Object.entries(result.details).map(([cat, count]: [string, any]) => {
+                  const hits = result.matched?.[cat];
+                  return (
+                    <p key={cat}>
+                      {cat}：{count}次
+                      {Array.isArray(hits) && hits.length > 0 && (
+                        <span className="text-gray-500 dark:text-gray-400">（{hits.join('、')}）</span>
+                      )}
+                    </p>
+                  );
+                })}
               </div>
+              {result.basis && (
+                <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{result.basis}</p>
+              )}
             </div>
           )}
         </div>
@@ -1021,13 +1032,16 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
               <div className="p-2 bg-gray-50 dark:bg-gray-800 rounded">
                 <p>代入感评分：
                   <span className={`px-1.5 rounded text-[10px] ml-1 ${
-                    result.level === '优秀' ? 'bg-green-100 text-green-700' :
-                    result.level === '一般' ? 'bg-yellow-100 text-yellow-700' :
+                    result.immersive_score >= 80 ? 'bg-green-100 text-green-700' :
+                    result.immersive_score >= 60 ? 'bg-yellow-100 text-yellow-700' :
                     'bg-red-100 text-red-700'
                   }`}>
                     {result.immersive_score} 分（{result.level}）
                   </span>
                 </p>
+                {result.basis && (
+                  <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">{result.basis}</p>
+                )}
               </div>
               {result.issues && result.issues.length > 0 ? (
                 <div className="space-y-2">
@@ -1040,7 +1054,7 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
                   ))}
                 </div>
               ) : (
-                <p className="text-green-600">✅ 代入感良好，未发现明显吐槽点</p>
+                <p className="text-gray-600 dark:text-gray-400">未命中装逼 / 圣母 / 降智三组词——这只是关键词匹配的结果，不代表读者一定不出戏。</p>
               )}
             </div>
           )}

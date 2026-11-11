@@ -286,12 +286,18 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
     from src.utils.word_stats import count_effective_chars, strip_chapter_title_line
     total_chars = count_effective_chars(strip_chapter_title_line(content))
     results = {}
+    matched = {}
     total_hits = 0
     for cat, words in SHUANG_WORDS.items():
         hits = 0
+        hit_words = []
         for w in words:
-            hits += content.count(w)
+            c = content.count(w)
+            if c:
+                hits += c
+                hit_words.append(f'{w}×{c}')
         results[cat] = hits
+        matched[cat] = hit_words
         total_hits += hits
     density = round(total_hits / max(total_chars / 1000, 1), 1)
     if density >= 5:
@@ -338,6 +344,11 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
         'density': density,
         'level': level,
         'details': results,
+        # 0 命中到底意味着什么，作者看不出来。把命中词和词典覆盖面一起返回：
+        # 「全 0」= 这一章没出现升级/打脸/收获/复仇/认可这五类显性词，
+        # 不等于本章没有爽点（谈判章、疑云章本来就靠悬念）。
+        'matched': matched,
+        'basis': '按升级/打脸/收获/复仇/认可五类共 ' + str(sum(len(v) for v in SHUANG_WORDS.values())) + ' 个显性关键词的字面命中数统计；0 命中只说明没有这些词，不能据此判定本章平淡。',
         'total_chars': total_chars,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
@@ -1077,13 +1088,18 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
         })
 
     # 整体评分
+    # 这个分数只反映「有没有踩到装逼/圣母/降智三组词」，不做任何语义判断。
+    # 100 分只代表这三组词一个都没命中，不代表代入感优秀，所以等级不再写「优秀」。
     score = 100 - len(issues) * 15
-    if score >= 80:
-        level = '优秀'
+    if not issues:
+        level = '未检出风险项'
     elif score >= 60:
-        level = '一般'
+        level = '有风险项'
     else:
-        level = '较差'
+        level = '风险较高'
+    basis = ('只做三组关键词的字面命中统计：装逼 ' + str(len(zhuangbi_words)) + ' 词、圣母 '
+             + str(len(shengmu_words)) + ' 词、降智 ' + str(len(jiangzhi_words)) + ' 词。'
+             '满分只说明没有这些词，不等于读者代入感好。')
     
     # 先尝试调用 AI 模型生成改进建议
     ai_suggestion = None
@@ -1121,6 +1137,7 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
     return {
         'immersive_score': score,
         'level': level,
+        'basis': basis,
         'issues': issues,
         'ai_suggestion': ai_suggestion,
         'is_ai': ai_suggestion is not None,
@@ -1291,18 +1308,37 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
     draft_count = sum(1 for c in chapter_list if c['words'] > 1000)
     buffer_days = draft_count // 2  # 按日更 2 章算
 
-    # 健康度评分（基于真实伏笔与角色数据）
-    health_score = 85  # 基础分
-    if total_foreshadow > 10 and overdue_foreshadow > 5:
-        health_score -= 10  # 伏笔逾期太多扣分
-    if len(inactive_chars) > 3:
-        health_score -= 5  # 太久没出场的角色太多扣分
+    # 健康度评分：以前基础分写死 85，任何一本书、只要没踩到两个扣分条件就永远显示 85「优秀」，
+    # 分数没有任何区分度。现在从 100 起按可核实的指标扣分，并把扣分项一起返回，
+    # 作者能看到分数是怎么算出来的，不是一个不知从哪冒出来的数字。
+    health_deductions = []
+    health_score = 100
+    if total_chapters == 0:
+        health_score -= 30
+        health_deductions.append('还没有章节，扣 30 分')
+    else:
+        overdue_rate = (overdue_foreshadow / total_foreshadow) if total_foreshadow else 0
+        cut = 0
+        if total_foreshadow >= 3 and overdue_rate >= 0.4:
+            cut = 15
+        elif total_foreshadow >= 3 and overdue_rate >= 0.2:
+            cut = 8
+        if cut:
+            health_score -= cut
+            health_deductions.append(f'伏笔逾期 {overdue_foreshadow}/{total_foreshadow}（{overdue_rate:.0%}），扣 {cut} 分')
+        if len(inactive_chars) > 3:
+            health_score -= 5
+            health_deductions.append(f'{len(inactive_chars)} 个登记角色从未在正文出现，扣 5 分')
+        if buffer_days < 3:
+            health_score -= 10
+            health_deductions.append(f'存稿 {buffer_days} 天（按日更 2 章算），低于 3 天，扣 10 分')
 
     return {
         'overview': {
             'total_chapters': total_chapters,
             'total_words': total_words,
             'health_score': health_score,
+            'health_deductions': health_deductions,
             'level': '优秀' if health_score >= 80 else '一般' if health_score >= 60 else '较差',
         },
         'foreshadow': {

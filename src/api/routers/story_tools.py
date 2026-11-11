@@ -154,7 +154,7 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -222,7 +222,7 @@ async def stuck_rescue(project_id: str, req: StuckRescueReq, user: dict = Depend
 
 格式要求：用 JSON 格式输出，不要有其他解释文字。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=500), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=500), timeout=75)
         if result.get('success') and result.get('response'):
             # 尝试解析 AI 返回的 JSON
             try:
@@ -323,7 +323,7 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -427,7 +427,7 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -530,7 +530,7 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -586,7 +586,7 @@ async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_aut
 3. 只输出 JSON，不要解释：
 {{"titles":[{{"name":"书名","score":8,"type":"逆袭流","formula":"[废柴]+[金手指]+[打脸]"}}]}}
 """
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=700), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=700), timeout=75)
         if result.get('success') and result.get('response'):
             raw = result['response'].strip()
             m = re.search(r'\{.*\}', raw, re.S)
@@ -644,15 +644,20 @@ async def outline_split(req: OutlineSplitReq, user: dict = Depends(require_auth)
 大纲：
 {outline}
 
-节奏：{config['name']}，共约 {config['chapters']} 章。
+节奏：{config['name']}，本卷规划约 {config['chapters']} 章。
 
 要求：
-1. 章节数与节奏匹配（{config['chapters']} 章左右）
-2. 每章一个贴合的标题，2-3 个关键节点（爽点/伏笔/冲突），内容必须来自大纲，不要套用通用模板句
+1. 这次只拆出前 10 章（后续可以再拆），不要一次把整卷列完 —— 一次列 {config['chapters']} 章会让模型输出截断
+2. 每章一个贴合的标题，2 个关键节点（爽点/伏笔/冲突），内容必须来自大纲，不要套用通用模板句
 3. 只输出 JSON，不要解释：
 {{"chapters":[{{"number":1,"title":"章节标题","nodes":["节点1","节点2"]}}]}}
 """
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=1200), timeout=50)
+        # 实测：同一份拆章 prompt，glm-5.3 / nemotron / sensenova 在 45 秒内全部无返回；
+        # deepseek-v4-flash 28 秒返回 10 章且内容贴大纲，所以拆章固定优先用它。
+        preferred = 'deepseek-v4-flash' if 'deepseek-v4-flash' in mm.credentials else mm.default_model
+        result = await asyncio.wait_for(
+            mm.call_model(preferred, prompt, max_tokens=1200, single_timeout=40), timeout=75
+        )
         if result.get('success') and result.get('response'):
             raw = result['response'].strip()
             m = re.search(r'\{.*\}', raw, re.S)
@@ -770,7 +775,7 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -1005,7 +1010,7 @@ async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(requ
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -1102,7 +1107,7 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_suggestion = result['response'].strip()
         else:
@@ -1168,7 +1173,7 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
 3. 不要超过 100 字
 4. 直接输出改写后的文字，不要解释"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=200), timeout=75)
         if result.get('success') and result.get('response'):
             ai_rewritten = result['response'].strip()
         else:
@@ -1443,7 +1448,7 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
         
         # 40s 硬超时：这个接口要挂在界面上同步等待，不能让请求无限拖住
         result = await asyncio.wait_for(
-            mm.call_model(mm.default_model, prompt, max_tokens=600), timeout=40
+            mm.call_model(mm.default_model, prompt, max_tokens=600), timeout=75
         )
         if result.get('success') and result.get('response'):
             ai_analysis = result['response'].strip()
@@ -1800,7 +1805,7 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
 
 直接输出文字，不要 JSON 或其他格式。"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=300), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=300), timeout=75)
         if result.get('success') and result.get('response'):
             ai_advice = result['response'].strip()
         else:
@@ -1867,7 +1872,7 @@ async def ai_chat(project_id: str, req: ChatReq, user: dict = Depends(require_au
             mm.default_model,
             "\n".join([f"{m['role']}: {m['content']}" for m in messages]),
             max_tokens=500
-        ), timeout=60)
+        ), timeout=85)
         
         if result.get('success'):
             return {
@@ -1933,7 +1938,7 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
   "suggestions": ["xxx", "xxx", "xxx"]
 }}"""
         
-        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=400), timeout=40)
+        result = await asyncio.wait_for(mm.call_model(mm.default_model, prompt, max_tokens=400), timeout=75)
         
         if result.get('success'):
             try:

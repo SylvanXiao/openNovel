@@ -221,7 +221,10 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
           <p className="whitespace-pre-wrap leading-relaxed">{result.ai_advice || result.ai_suggestion}</p>
         </div>
       )}
-      {result?.ai_error && !result?.ai_analysis && (
+      {/* 只有真的带建议字段的工具（对话/重复词/人设/改写等）才用这条文案。
+          拆章、书名这类工具没有建议字段，ai_error 是「没拆出/没生成」的原因，
+          由它们自己的空态红字说明；否则同一句错误会在面板里出现两遍，还扣错帽子。 */}
+      {result?.ai_error && (result?.ai_suggestion !== undefined || result?.ai_advice !== undefined) && !result?.ai_analysis && (
         <div className="px-2 py-1.5 rounded text-xs bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
           编辑建议未返回：{result.ai_error}
         </div>

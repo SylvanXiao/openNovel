@@ -121,7 +121,7 @@ class ModelManager:
     def get_model_for_role(self, role: str) -> str:
         return self.role_model_map.get(role, self.default_model)
     
-    async def call_model(self, model_name: str, prompt: str, **kwargs) -> Dict[str, Any]:
+    async def call_model(self, model_name: str, prompt: str, single_timeout: int = 30, **kwargs) -> Dict[str, Any]:
         """
         调用模型（支持自动路由）
         
@@ -152,9 +152,9 @@ class ModelManager:
         if not cred:
             return {"success": False, "error": f"No credentials for {model_name}"}
         provider = str(cred.get("provider", "openai") or "openai").strip()
-        # 单模型给 18 秒：实测 glm-5.3 限流时不是立刻 429，而是长时间无响应，
-        # 不设单项超时就会一直挂到调用方 40-50 秒的兜底，换模型重试根本没机会发生。
-        result = await self._call_with_timeout(cred, provider, prompt, timeout=18, **kwargs)
+        # 单模型给 30 秒：实测 glm-5.3 的 900 token 输出要 13 秒、短问答波动到 28 秒，
+        # 18 秒会把本来能成的请求判死；又不能让单次无上限，否则限流时一直挂住。
+        result = await self._call_with_timeout(cred, provider, prompt, timeout=single_timeout, **kwargs)
         if result.get("success"):
             return result
 
@@ -162,16 +162,35 @@ class ModelManager:
         # 这里对限流/超时做一次换模型重试，避免一次限流就让整块功能退化成假数据。
         err = str(result.get("error") or "").lower()
         if any(k in err for k in ("rate_limit", "tpm", "rpm", "429", "quota", "exceed", "timeout")):
+            # 只换一次：30s×2 = 60s，还能落在外层 75s 的预算内。
+            # 之前 4 个候选 ×18s 合计 72s，外层 40s 一到就被砍断，
+            # 换模型这条路根本没机会跑完，作者只看到「模型未返回」。
             for alt in ("glm-5.2", "nvidia/nemotron-3.5-lightning-30b-a3b", "glm-5.3"):
                 if alt == model_name or alt not in self.credentials:
                     continue
                 alt_cred = self.credentials.get(alt) or {}
                 alt_provider = str(alt_cred.get("provider", "openai") or "openai").strip()
-                alt_result = await self._call_with_timeout(alt_cred, alt_provider, prompt, timeout=18, **kwargs)
+                alt_result = await self._call_with_timeout(alt_cred, alt_provider, prompt, timeout=single_timeout, **kwargs)
                 if alt_result.get("success"):
                     alt_result["fallback_from"] = model_name
                     return alt_result
+                break
+        if not result.get("success"):
+            result["error"] = self.humanize_error(result.get("error"))
         return result
+
+    @staticmethod
+    def humanize_error(error) -> str:
+        """把供应商的原始报错转成作者能看懂的一句话。
+
+        网关有时把错误塞成 dict 字符串（{'error': {'message': 'inference exceeds tpm/rpm limit',
+        'code': 'insufficient_quota'}}），直接回显到界面上就是一段看不懂的 JSON。
+        """
+        s = str(error or "").strip()
+        low = s.lower()
+        if any(k in low for k in ("insufficient_quota", "rate_limit", "tpm", "rpm", "quota", "429", "exceed")):
+            return "模型额度已用尽或触发限流，请等 1–2 分钟再试"
+        return s
 
     async def _call_with_timeout(self, cred: Dict[str, Any], provider: str, prompt: str, timeout: int, **kwargs) -> Dict[str, Any]:
         try:

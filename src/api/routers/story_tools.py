@@ -1963,6 +1963,12 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
                 pass
         
         # 降级：简单规则统计
+        # 注意：降级时必须在结果里带上原因。之前这里只返回「暂无法分析具体喜欢点」，
+        # 界面不会显示任何提示，读者会以为工具本来就只能做关键词统计，
+        # 实际是模型那次调用失败了（限流/超时）。
+        ai_fail = '模型没有返回可解析的分析结果'
+        if isinstance(result, dict) and not result.get('success'):
+            ai_fail = result.get('error') or ai_fail
         positive_words = ['好看', '精彩', '不错', '喜欢', '牛', '强', '赞', '期待', '追更', '给力']
         positive_count = sum(1 for c in req.comments if any(w in c for w in positive_words))
         rate = round(positive_count / len(req.comments) * 100, 1)
@@ -1975,6 +1981,7 @@ async def comment_analysis(project_id: str, req: CommentAnalysisReq, user: dict 
             'suggestions': ['暂无法分析读者期待'],
             'summary': f'共 {len(req.comments)} 条评论，好评率约 {rate}%（规则统计）',
             'is_ai': False,
+            'ai_error': ai_fail,
         }
     except asyncio.TimeoutError:
         # asyncio.TimeoutError 的 str() 是空串，直接把 error 传下去会被前端当成“无错误”，

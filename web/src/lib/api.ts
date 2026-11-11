@@ -270,7 +270,10 @@ class ApiClient {
   private _handleUnauthorized() {
     this.logout();
     if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-      window.location.href = '/login';
+      // 以前直接跳 /login：作者正在写章节时被静默踢出，回来还得自己找回原来的页面。
+      // 现在带上来源路径和原因，登录后回到原处，登录页也能说明是会话过期而不是手滑。
+      const from = window.location.pathname + window.location.search;
+      window.location.href = `/login?reason=expired&redirect=${encodeURIComponent(from)}`;
     }
   }
 

@@ -389,6 +389,11 @@ export function StoryToolsPanel({ projectId, volume, chapter }: StoryToolsPanelP
 
           {commentResult && !commentResult.error && (
             <div className="mt-4 space-y-3">
+              {commentResult.is_ai === false && commentResult.ai_error && (
+                <div className="px-2 py-1.5 rounded text-xs bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+                  AI 分析未返回：{commentResult.ai_error}。下面是按关键词统计出来的好评率，喜欢点/吐槽点/期待方向需要重试才有。
+                </div>
+              )}
               {/* 好评率卡片 */}
               <div className="bg-gradient-to-r from-green-50 to-teal-50 dark:from-green-900/20 dark:to-teal-900/20 rounded-lg p-4 text-center">
                 <p className="text-3xl font-bold text-green-600">{commentResult.positive_rate}%</p>

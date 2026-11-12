@@ -1213,6 +1213,20 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
         'ai_error': ai_error,
     }
 
+# 中文里「X母亲」和「X的母亲」指同一人，但字面匹配只认其中一种。
+# 角色表登记的是「苏雨柔母亲」，正文第 20 章写的是「苏雨柔的母亲」，
+# 结果这个角色被算成「从未出场」，工作台提示「太久没出场：苏雨柔母亲」，误导作者。
+_REL_SUFFIXES = ('母亲', '父亲', '祖母', '祖父', '叔父', '婶母', '兄长', '姐姐', '妹妹', '哥哥', '弟弟', '师父', '师娘')
+
+
+def _character_name_variants(name: str) -> set:
+    variants = {name}
+    for suf in _REL_SUFFIXES:
+        if name.endswith(suf) and len(name) > len(suf):
+            variants.add(f"{name[:-len(suf)]}的{suf}")
+    return variants
+
+
 # N02 - 全书健康度仪表盘 API
 @router.get('/projects/{project_id}/health-dashboard')
 async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
@@ -1260,9 +1274,11 @@ async def health_dashboard(project_id: str, user: dict = Depends(require_auth)):
                     total_words += words
                     chapter_list.append({'file': fname, 'words': words})
                     
-                    # 统计角色出现次数
+                    # 统计角色出现次数（含「X母亲 / X的母亲」这类变体写法）
                     for char in common_chars:
-                        count = content.count(char)
+                        count = 0
+                        for variant in _character_name_variants(char):
+                            count += content.count(variant)
                         if count > 0:
                             character_counts[char] = character_counts.get(char, 0) + count
                     

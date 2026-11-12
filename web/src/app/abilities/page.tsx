@@ -335,7 +335,9 @@ export default function AbilitiesPage() {
       {a.permissions && (
         <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginBottom: 10, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           <Shield size={12} style={{ marginTop: 1 }} />
-          <span>读·{a.permissions.read?.slice(0, 14)}</span>｜<span>写·{a.permissions.write?.slice(0, 14)}</span>｜<span>外·{a.permissions.external?.slice(0, 8)}</span>
+          {/* 权限说明按原文整句显示：以前按字数硬截（read/write 14 字、external 8 字），
+              页面上只剩「章节草稿 / 设定库 / 大」「无网络请求 · 」这种半截话。 */}
+          <span>读·{a.permissions.read || '—'}</span>｜<span>写·{a.permissions.write || '—'}</span>｜<span>外·{a.permissions.external || '—'}</span>
         </div>
       )}
       {installedIds.has(a.id) || a.id === 'pl-workbuddy' ? (

@@ -14,6 +14,9 @@ from pydantic import BaseModel
 
 from src.api.deps import project_manager, _validate_project_id, require_auth
 from src.core.version_manager import VersionManager
+# 字数口径与工作台/版本页对齐：剔除标题行、只数有效字符，不要用 len(content)
+from src.utils.output_cleaner import count_effective_chars
+from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["章节编辑器"])
 
@@ -109,7 +112,7 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
                 "chapter": parsed.get("chapter", 0),
                 "title": title,
                 "filename": filename,
-                "word_count": len(content),
+                "word_count": count_effective_chars(strip_chapter_title_line(content)),
                 "updated_at": datetime.fromtimestamp(os.path.getmtime(filepath)).isoformat(),
             })
             total_chapters += 1
@@ -155,7 +158,7 @@ async def get_chapter(project_id: str, volume: int, chapter: int,
                 "chapter": chapter,
                 "title": parsed.get("title", ""),
                 "content": content,
-                "word_count": len(content),
+                "word_count": count_effective_chars(strip_chapter_title_line(content)),
                 "filename": filename,
                 "updated_at": datetime.fromtimestamp(os.path.getmtime(filepath)).isoformat(),
             }
@@ -229,7 +232,8 @@ async def save_chapter(project_id: str, volume: int, chapter: int,
         "chapter": chapter,
         "title": body.title,
         "filename": new_filename,
-        "word_count": len(body.content),
+        # 保存后的字数也走同一口径，避免保存返回值和列表页对不上
+        "word_count": count_effective_chars(strip_chapter_title_line(body.content)),
     }
 
 

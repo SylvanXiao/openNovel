@@ -154,7 +154,8 @@ export default function VersionsPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                     <BookOpen size={14} color="#6366f1" style={{ flexShrink: 0 }} />
                     <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      卷{c.volume} 第{c.chapter}章 · {c.title}
+                      {/* 正文首行常写「# 第1章」，标题原样取回会和前缀重复成「卷1 第1章 · 第1章」，这里去重 */}
+                      卷{c.volume} 第{c.chapter}章{new RegExp(`^第\\s*0*${c.chapter}\\s*章`).test((c.title || '').trim()) ? '' : ` · ${c.title}`}
                     </span>
                   </div>
                   <div style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>

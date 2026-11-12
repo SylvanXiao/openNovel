@@ -161,7 +161,8 @@ async def hook_check(project_id: str, req: HookCheckReq, user: dict = Depends(re
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -336,7 +337,8 @@ async def shuang_analysis(project_id: str, req: SensCheckReq, user: dict = Depen
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -445,7 +447,8 @@ async def dropout_analysis(project_id: str, req: SensCheckReq, user: dict = Depe
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -548,7 +551,8 @@ async def dialogue_check(project_id: str, req: SensCheckReq, user: dict = Depend
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -610,7 +614,8 @@ async def title_analysis(req: TitleAnalysisReq, user: dict = Depends(require_aut
         else:
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
 
@@ -793,7 +798,8 @@ async def character_check(project_id: str, req: CharacterCheckReq, user: dict = 
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -1028,7 +1034,8 @@ async def repeat_check(project_id: str, req: CliffReq, user: dict = Depends(requ
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -1130,7 +1137,8 @@ async def immersive_check(project_id: str, req: CliffReq, user: dict = Depends(r
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # TimeoutError 的 str() 是空的，直接拼到消息里会变成"AI 调用异常："孤零零一句
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}'
     
@@ -1197,7 +1205,8 @@ async def rewrite(req: RewriteReq, user: dict = Depends(require_auth)):
             ai_error = result.get('error') or '模型返回空内容'
     except asyncio.TimeoutError:
         # 超时的 str() 是空串，不写死文案界面上就只剩一句"AI 调用异常"
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         ai_error = f'AI 调用异常：{e}' if str(e) else 'AI 调用异常'
 
@@ -1523,7 +1532,8 @@ async def continuity_check(project_id: str, req: ContinuityReq, user: dict = Dep
             else:
                 ai_error = first_err
     except asyncio.TimeoutError:
-        ai_error = '模型 40 秒未返回（大概率触发限流），请稍后重试'
+        # 超时预算已按工具不同放到 75–85 秒，写死「40 秒」会与真实行为不符
+        ai_error = '模型超时未返回（大概率触发限流），请稍后重试'
     except Exception as e:
         # 不再静默吞掉：把原因带回界面，作者才知道是模型没配上而不是"没问题"
         ai_error = f'AI 调用异常：{e}'

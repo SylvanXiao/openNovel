@@ -43,6 +43,7 @@ router = APIRouter(tags=["扩展功能"])
 from src.core.output_manager import OutputManager
 from src.core.genre_manager import get_genre_manager
 from src.utils.output_cleaner import count_effective_chars
+from src.utils.word_stats import strip_chapter_title_line
 
 class ExportRequest(BaseModel):
     """导出请求"""
@@ -1496,7 +1497,9 @@ async def list_project_versions(project_id: str, user: dict = Depends(require_au
                     "volume": volume,
                     "chapter": chapter,
                     "title": title,
-                    "current_word_count": count_effective_chars(cur_content),
+                    # 字数口径与工作台/写作统计统一：剔除章节标题行，
+                    # 否则版本页会比工作台多出「28 个标题行」的字数（实测 88,999 vs 88,704）。
+                    "current_word_count": count_effective_chars(strip_chapter_title_line(cur_content)),
                     "total_versions": len(versions),
                     "versions": versions,
                 })

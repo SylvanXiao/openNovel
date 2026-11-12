@@ -1784,14 +1784,7 @@ async def full_check(project_id: str, req: FullCheckReq, user: dict = Depends(re
         issues_summary.append({'type': '章末钩子', 'level': 'warn', 'desc': '钩子太弱，可能留不住读者'})
         total_score -= 15
     
-    # 3. 爽点密度
-    SHUANG_WORDS = {
-        "升级": ["突破", "升级", "晋级", "进阶", "突破瓶颈", "顿悟"],
-        "打脸": ["嘲讽", "打脸", "震惊", "不敢相信", "傻眼", "目瞪口呆"],
-        "收获": ["获得", "得到", "捡到", "收获", "宝物", "秘籍"],
-        "复仇": ["报仇", "复仇", "血债血偿", "手刃", "干掉", "灭了"],
-        "认可": ["崇拜", "敬佩", "敬畏", "女神", "美女", "倒追"]
-    }
+    # 3. 爽点密度（词表用模块级 SHUANG_WORDS，别再抄一份，否则两处会慢慢走散）
     total_chars = len(content)
     total_hits = 0
     for cat, words in SHUANG_WORDS.items():

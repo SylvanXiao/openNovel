@@ -18,6 +18,7 @@ from src.api.deps import require_auth, project_manager
 from src.core import platform_store
 from src.core.platform_rules import chapter_path
 from src.utils.output_cleaner import count_effective_chars
+from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["发布与市场"])
 
@@ -518,6 +519,14 @@ async def my_books(user: dict = Depends(require_auth)):
     uid = user.get("id")
     items = [b for b in _books().values() if b.get("owner_id") == uid]
     items.sort(key=lambda b: (b.get("created_at") or "").__str__(), reverse=True)
+    # 章节字数原先只在发布那一刻按 len(全文) 存进库，之后正文改了也不更新，
+    # 于是发布页（3,861）与版本页/工作台（3,845）各显示一个数。这里按当前正文重算，
+    # 口径与工作台一致：剔除章节标题行。
+    for b in items:
+        for c in (b.get("chapters") or []):
+            body = _read_chapter_body(b.get("project_id"), c.get("vol"), c.get("ch"))
+            if body:
+                c["word_count"] = count_effective_chars(strip_chapter_title_line(body))
     return {"items": items, "total": len(items)}
 
 

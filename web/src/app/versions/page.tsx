@@ -148,14 +148,16 @@ export default function VersionsPage() {
           {data?.chapters.map((c) => {
             const key = c.volume * 100 + c.chapter;
             const isOpen = expanded === key;
+            // 正文首行常写「# 第1章」或「# 第004章 百草堂异变，丹城暗流」，
+            // 标题原样拼在「卷1 第N章」后面会重复；这里只剥掉「第N章」前缀，保留真实章名
+            const titleRest = (c.title || '').trim().replace(/^第\s*0*\d+\s*章\s*[·:：\-—]?\s*/, '');
             return (
               <div key={key} style={{ border: isOpen ? '1px solid #6366f1' : '1px solid #e5e7eb', borderRadius: 10, background: '#fff', overflow: 'hidden' }}>
                 <div onClick={() => toggleChapter(key)} style={{ padding: '10px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                     <BookOpen size={14} color="#6366f1" style={{ flexShrink: 0 }} />
                     <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {/* 正文首行常写「# 第1章」，标题原样取回会和前缀重复成「卷1 第1章 · 第1章」，这里去重 */}
-                      卷{c.volume} 第{c.chapter}章{new RegExp(`^第\\s*0*${c.chapter}\\s*章`).test((c.title || '').trim()) ? '' : ` · ${c.title}`}
+                      卷{c.volume} 第{c.chapter}章{titleRest ? ` · ${titleRest}` : ''}
                     </span>
                   </div>
                   <div style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>

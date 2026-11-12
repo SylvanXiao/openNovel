@@ -283,7 +283,8 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                 <i className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.round((updateStats.todayWords / updateStats.dailyGoal) * 100))}%`, backgroundColor: "var(--primary)" }} />
               </div>
               <div className="mt-1 text-[11px]" style={{ color: "var(--muted-foreground)" }}>
-                {updateStats.todayRemaining > 0 ? `还差 ${updateStats.todayRemaining.toLocaleString()} 字` : "✅ 今日目标完成"}
+                {/* 这一格是「今日」进度，紧挨着却是「本周完成率 100%」，只写「还差 X 字」会被读成周目标没完成 */}
+                {updateStats.todayRemaining > 0 ? `今日还差 ${updateStats.todayRemaining.toLocaleString()} 字` : "✅ 今日目标完成"}
               </div>
             </div>
             <div>

@@ -75,7 +75,7 @@ export function ChapterCatalog({ onOpenChapter, current }: ChapterCatalogProps) 
               <button
                 key={`${c.volume}-${c.chapter}`}
                 onClick={() => onOpenChapter?.(c.volume, c.chapter, c.title)}
-                className={`w-full flex items-baseline gap-2 px-3 py-2 rounded-lg text-left text-sm transition-colors ${dim ? 'opacity-45' : ''} ${cur ? '' : 'hover:bg-[var(--muted)]'}`}
+                className={`w-full flex flex-col gap-0.5 px-3 py-2 rounded-lg text-left text-sm transition-colors ${dim ? 'opacity-45' : ''} ${cur ? '' : 'hover:bg-[var(--muted)]'}`}
                 style={
                   cur
                     ? {
@@ -85,16 +85,20 @@ export function ChapterCatalog({ onOpenChapter, current }: ChapterCatalogProps) 
                     : undefined
                 }
               >
-                <b
-                  className="shrink-0 text-xs font-semibold"
-                  style={{ color: 'var(--primary)' }}
-                >
-                  第 {c.chapter} 章
-                </b>
-                <span className="truncate flex-1" style={{ color: 'var(--foreground)' }}>
-                  {c.title}
-                </span>
-                <em className="text-xs not-italic opacity-60 shrink-0">
+                {/* 原来「第 N 章 + 标题 + 状态·字数」挤在一行，210px 的目录里标题只剩一个字；
+                    改成两行，标题独占一行才能认出是哪一章 */}
+                <div className="flex items-baseline gap-2 min-w-0 w-full">
+                  <b
+                    className="shrink-0 text-xs font-semibold"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    第 {c.chapter} 章
+                  </b>
+                  <span className="truncate min-w-0 flex-1" style={{ color: 'var(--foreground)' }}>
+                    {c.title}
+                  </span>
+                </div>
+                <em className="text-xs not-italic opacity-60">
                   {status}
                   {(hasContent || cur) && ` · ${c.word_count.toLocaleString()} 字`}
                 </em>

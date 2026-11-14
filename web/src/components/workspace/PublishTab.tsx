@@ -249,7 +249,11 @@ export default function PublishTab({
             </div>
             <div className="ml-auto flex gap-2 flex-wrap">
               <button onClick={openEdit} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>编辑信息</button>
-              <button onClick={doPublishBook} disabled={busy} className="px-3 py-1.5 text-sm rounded-lg text-white font-medium" style={{ backgroundColor: "var(--primary)" }}>
+              {/* 已上架时这不是动作而是状态：以前仍可点击，作者会以为能重复提交 */}
+              <button onClick={doPublishBook} disabled={busy || book?.status === "已上架"} className="px-3 py-1.5 text-sm rounded-lg font-medium"
+                style={book?.status === "已上架"
+                  ? { backgroundColor: "var(--muted)", color: "var(--muted-foreground)", cursor: "not-allowed" }
+                  : { backgroundColor: "var(--primary)", color: "#fff" }}>
                 {book ? (book.status === "已下架" ? "重新上架" : "已上架") : "上架"}
               </button>
               {book && book.status === "已上架" && (

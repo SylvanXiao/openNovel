@@ -386,12 +386,17 @@ async def list_chapters(project_id: str, user: dict = Depends(require_auth)):
     # 有审核记录 → reviewed；有正文 → draft；没有正文 → empty。
     # 这解决了"同一章选中时显示初稿中、切走后变已完成"的抖动。
     reviewed_chapters = set()
-    review_dir = os.path.join(project_dir, "审核记录")
-    if os.path.isdir(review_dir):
-        for fn in os.listdir(review_dir):
-            m = re.match(r"^卷(\d+)_第(\d+)章_.+\.json$", fn)
-            if m:
-                reviewed_chapters.add((int(m.group(1)), int(m.group(2))))
+    # 审校产物有两个落点：结构化结果在「审核记录」，定时审校的意见在「审校记录」
+    # （含 定时审校/ 子目录，md）。只认前者会让刚跑完审校的章节仍显示「初稿」。
+    for sub in ("审核记录", "审校记录"):
+        root_dir = os.path.join(project_dir, sub)
+        if not os.path.isdir(root_dir):
+            continue
+        for _dirpath, _dirs, files in os.walk(root_dir):
+            for fn in files:
+                m = re.match(r"^卷(\d+)_第(\d+)章_.+\.(json|md)$", fn)
+                if m:
+                    reviewed_chapters.add((int(m.group(1)), int(m.group(2))))
 
     # 遍历所有卷目录
     for volume_name in sorted(os.listdir(chapters_dir)):

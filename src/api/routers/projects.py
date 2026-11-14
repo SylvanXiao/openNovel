@@ -323,22 +323,23 @@ async def get_project_resources(project_id: str, user: dict = Depends(require_au
             chapter_count += len([f for f in files if f.endswith('.md')])
     
     # 检查审核记录
-    review_dir = os.path.join(project_dir, "审核记录")
-    has_reviews = os.path.exists(review_dir)
+    review_dirs = [os.path.join(project_dir, "审核记录"), os.path.join(project_dir, "审校记录")]
+    has_reviews = any(os.path.isdir(d) for d in review_dirs)
     review_count = 0
     reviewed_chapters = set()
-    if has_reviews:
-        for filename in os.listdir(review_dir):
-            if filename.endswith('.md'):
+    import re
+    for review_dir in review_dirs:
+        if not os.path.isdir(review_dir):
+            continue
+        for _dirpath, _dirs, files in os.walk(review_dir):
+            for filename in files:
+                if not filename.endswith(('.md', '.json')):
+                    continue
                 review_count += 1
-                # 解析审核记录文件名，提取卷号和章节号
-                # 格式：卷{volume}_第{chapter:03d}章_{review_type}.md
-                import re
+                # 解析文件名，提取卷号和章节号（审核记录 json 与 审校记录 md 同格式）
                 match = re.search(r'卷(\d+)_第(\d+)章', filename)
                 if match:
-                    vol = int(match.group(1))
-                    chap = int(match.group(2))
-                    reviewed_chapters.add((vol, chap))
+                    reviewed_chapters.add((int(match.group(1)), int(match.group(2))))
     
     return {
         "hasCharacters": has_characters and character_count > 0,

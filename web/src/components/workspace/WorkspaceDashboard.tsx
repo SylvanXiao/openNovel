@@ -238,7 +238,12 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
     return idx >= 0 ? idx : Math.min(4, completedPhases.length);
   }, [phase, completedPhases]);
 
-  const inProgressTasks = tasks.filter((t) => ["running", "进行中", "pending", "in_progress"].includes((t.status || "").toLowerCase()));
+  // 与上方统计卡（running/pending/待验收/review 都算进行中）保持同一口径：
+  // 之前这里只认 running/pending，导致卡片写「3 个」而列表写「暂无任务」。
+  const inProgressTasks = tasks.filter((t) =>
+    ["running", "进行中", "pending", "in_progress", "待验收", "review", "awaiting_review", "阻塞", "blocked"]
+      .includes((t.status || "").toLowerCase())
+  );
   const filteredTasks = taskSeg === "全部"
     ? inProgressTasks
     : inProgressTasks.filter((t) => (t.phase || "") === taskSeg);

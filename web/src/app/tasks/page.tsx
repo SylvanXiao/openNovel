@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { useAppStore } from '@/store';
 import Link from 'next/link';
 import { ListTodo, RefreshCw } from 'lucide-react';
 
@@ -33,10 +34,19 @@ const STATUS_COLOR: Record<string, string> = {
 export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: string }) {
   // 支持 ?project= 参数（平台侧栏「新工作任务」全局入口选项目后跳转）；内嵌工作台 tab 时直接用 prop
   const [projectId, setProjectId] = useState(embeddedProjectId || '');
+  // 从工作台/侧栏直接点进来时不带 ?project=，此时回退到当前项目，
+  // 再兜底取第一个项目——否则页面是一片空白，只提示「输入项目 ID」，
+  // 而这个 ID 用户在界面上根本查不到（示例 34c603d4 还是别的项目）。
   useEffect(() => {
     if (embeddedProjectId) return;
     const p = new URLSearchParams(window.location.search).get('project');
-    if (p) setProjectId(p);
+    if (p) { setProjectId(p); return; }
+    const cur = useAppStore.getState().currentProject?.project_id;
+    if (cur) { setProjectId(cur); return; }
+    api.listProjects().then((res) => {
+      const first = res?.projects?.[0]?.project_id;
+      if (first) setProjectId(first);
+    }).catch(() => {});
   }, [embeddedProjectId]);
   const [statusFilter, setStatusFilter] = useState('全部');
   const [search, setSearch] = useState('');
@@ -144,7 +154,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center' }}>
         {!embeddedProjectId && (
           <>
-            <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（如 34c603d4 / p-xiao）"
+            <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（留空则自动取当前项目）"
               style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
             <button onClick={load} title="刷新" style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer' }}>
               <RefreshCw size={15} />
@@ -200,7 +210,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
                 <th style={{ padding: '10px 8px', fontWeight: 600, width: '7%' }}>模式档</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600, width: '15%' }}>模型</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600, width: '12%' }}>状态</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600, width: '9%' }}>截止</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, width: '10%' }}>截止 / 创建</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600, width: '9%' }}>操作</th>
               </tr>
             </thead>
@@ -222,7 +232,9 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
                     {t.schedule_id && <div style={{ fontSize: 10, color: '#92400e', marginTop: 2 }}>定时 {t.schedule_id}</div>}
                   </td>
                   <td style={{ padding: '10px 8px', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                    {t.due_at ? new Date(t.due_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' }) : '—'}
+                    {t.due_at
+                      ? new Date(t.due_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' })
+                      : (t.created_at ? `${t.created_at.slice(5, 10).replace('-', '/')}` : '—')}
                   </td>
                   <td style={{ padding: '10px 8px' }} onClick={(e) => e.stopPropagation()}>
                     <span style={{ fontSize: 18, color: 'var(--muted-foreground)', cursor: 'pointer', padding: '0 6px' }} title="详情 / 操作">⋯</span>
@@ -241,7 +253,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
           </div>
         </div>
       )}
-      {!loading && !projectId && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>输入项目 ID 加载任务列表（如 34c603d4 / p-xiao）</p>}
+      {!loading && !projectId && <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>还没有项目，先在工作台新建一个项目，任务列表会跟着自动加载。</p>}
 
       {/* 任务详情抽屉（对齐原型：产物审阅 + 任务工作对话 + 操作组） */}
       {selected && (

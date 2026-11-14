@@ -55,6 +55,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
   const [squads, setSquads] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
 
   const [editing, setEditing] = useState<Task | null>(null);
   const [editForm, setEditForm] = useState({ title: '', brief: '', phase: '章节', model: '自动调度', tier: '均衡' });
@@ -128,8 +129,24 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
     }
   };
 
-  const remove = async (id: string) => {
-    if (!confirm('确认归档/删除该任务？')) return;
+  // 手工任务「开始执行」：执行是同步的（后端在同一请求内跑完模型），完成后回读任务刷新产物
+  const runTask = async (id: string) => {
+    setRunning(true);
+    setError(null);
+    try {
+      await api.runTask(id);
+      await load();
+      const fresh = await api.request<Task>(`/tasks/${id}`);
+      setSelected(fresh);
+    } catch (e: any) {
+      setError(e.message || '执行失败');
+      await load();
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const remove = async (id: string) => {    if (!confirm('确认归档/删除该任务？')) return;
     try {
       await api.request(`/tasks/${id}`, { method: 'DELETE' });
       await load();
@@ -302,6 +319,13 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, borderTop: '1px solid #eee', paddingTop: 12 }}>
+              {/* 手工创建的任务只有「排队」没有执行入口，这里补上；执行期间按钮锁住避免重复触发 */}
+              {(selected.status === '排队' || selected.status === '阻塞' || selected.status === '暂停') && (
+                <button onClick={() => runTask(selected.id)} disabled={running}
+                  style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: running ? '#9ca3af' : '#2563eb', color: '#fff', fontSize: 12, cursor: running ? 'not-allowed' : 'pointer' }}>
+                  {running ? '执行中…' : '开始执行'}
+                </button>
+              )}
               {selected.status !== '已完成' && (
                 <button onClick={() => setStatus(selected.id, '已完成')} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: 12, cursor: 'pointer' }}>验收</button>
               )}

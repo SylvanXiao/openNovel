@@ -252,7 +252,7 @@ async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
 # ── 后台调度线程：每 10s 扫描到期任务，到期执行真实动作 ──
 
 
-async def execute_action(schedule_id: str, data: dict) -> dict:
+async def execute_action(schedule_id: str, data: dict, existing_task_id: str | None = None, notify: bool = True) -> dict:
     """到期动作真实执行（不依赖 HTTP 路由，直接经 platform_store 落库）：
     - 执行任务：按定时任务动作创建任务，并按 phase 真实调用模型产出（v1.40）：
         章节 → 生成整章正文写入章节文件（已存在先备份版本记录可回滚）
@@ -422,14 +422,19 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
         # 同一调度已有未收敛的任务时更新该条，而不是每触发一次就新增一条：
         # 否则一个每日任务会把任务中心刷满重复的「待验收 / 阻塞」，真实待办被淹没。
         prev_task = None
+        # 手工创建的任务要就地执行：直接认领这条任务，不再按 schedule_id 新建一条
+        if existing_task_id:
+            _own = platform_store.get("tasks", existing_task_id)
+            prev_task = _own if isinstance(_own, dict) else None
         try:
-            for _tid, _t in platform_store.list_all("tasks").items():
-                if not isinstance(_t, dict) or _t.get("schedule_id") != schedule_id:
-                    continue
-                if _t.get("status") not in ("待验收", "阻塞"):
-                    continue
-                if prev_task is None or str(_t.get("updated_at") or "") > str(prev_task.get("updated_at") or ""):
-                    prev_task = _t
+            if prev_task is None:
+                for _tid, _t in platform_store.list_all("tasks").items():
+                    if not isinstance(_t, dict) or _t.get("schedule_id") != schedule_id:
+                        continue
+                    if _t.get("status") not in ("待验收", "阻塞"):
+                        continue
+                    if prev_task is None or str(_t.get("updated_at") or "") > str(prev_task.get("updated_at") or ""):
+                        prev_task = _t
         except Exception:  # noqa: BLE001
             prev_task = None
         prev_runs: list = []
@@ -443,19 +448,23 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
                 "status": prev_task.get("status"),
                 "summary": str(((prev_task.get("outputs") or [""])[0]))[:160],
             })
+        # 手工任务（existing_task_id）沿用原标题/原 brief，且不挂 schedule_id
+        _manual = bool(existing_task_id)
         task = {
             "id": tid,
             "project_id": pid,
-            "title": f"[定时] {data.get('title', '')}",
+            "title": (data.get("title") if _manual else f"[定时] {data.get('title', '')}") or "未命名任务",
             "phase": phase,
             "status": "阻塞" if failed else "待验收",
-            "brief": f"定时触发：{action}（schedule {schedule_id}）· 执行阶段：{phase_cfg.name}",
+            "brief": (
+                (prev_task or {}).get("brief") or data.get("brief") or ""
+            ) if _manual else f"定时触发：{action}（schedule {schedule_id}）· 执行阶段：{phase_cfg.name}",
             "assign_type": "伙伴",
             "assign_to": data.get("partner", "自动调度"),
             "assign_to_display": data.get("partner", "自动调度"),
             "model": "自动调度", "tier": "均衡",
             "created_at": created_at, "updated_at": now, "due_at": None,
-            "schedule_id": schedule_id,
+            "schedule_id": (prev_task or {}).get("schedule_id") if _manual else schedule_id,
             "previous_runs": prev_runs,
             "outputs": outputs or [f"执行阶段：{phase_cfg.name}｜主导：{phase_cfg.leader}｜协作：{('、'.join(phase_cfg.collaborators)) or '无'}｜目标产出：{('、'.join(phase_cfg.outputs))}"],
         }
@@ -491,6 +500,10 @@ async def execute_action(schedule_id: str, data: dict) -> dict:
             "note": outputs[0],
             "ok": bool(content),
         })
+    # 手工任务（notify=False）不走 run/通知/对话流：那些是定时任务的执行记录，
+    # 混进来会把「定时任务执行记录」页和通知中心刷成手工任务
+    if not notify:
+        return result
     # 执行记录防覆盖：key 带序号追加（v1.39）
     import uuid
     run_key = f"{schedule_id}#{uuid.uuid4().hex[:4]}"

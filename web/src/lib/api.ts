@@ -1510,6 +1510,11 @@ class ApiClient {
     return this.request(`/tasks/${taskId}/assign?assign_type=${encodeURIComponent(assignType)}&assign_to=${encodeURIComponent(assignTo || '')}`);
   }
 
+  // 手工任务立即执行：之前新建的任务只有「排队」，没有任何执行入口
+  async runTask(taskId: string): Promise<any> {
+    return this.request(`/tasks/${taskId}/run`, { method: 'POST' });
+  }
+
   async deleteTask(taskId: string): Promise<{ ok: boolean }> {
     return this.request(`/tasks/${taskId}`, { method: 'DELETE' });
   }

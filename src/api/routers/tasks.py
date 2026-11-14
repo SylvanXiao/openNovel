@@ -258,6 +258,48 @@ async def reassign(task_id: str, assign_type: AssignType, assign_to: Optional[st
     return TaskOut(**data)
 
 
+@router.post("/tasks/{task_id}/run")
+async def run_task_now(task_id: str, user: dict = Depends(require_auth)):
+    """手工任务立即执行。
+
+    之前只有「定时任务」有执行入口：从「新工作任务」创建的任务永远停在「排队」，
+    详情抽屉里只有验收/暂停/编辑/改派/归档，没有任何开始执行的按钮。
+    这里复用定时任务的执行体，但就地更新本条任务（不新建、不写定时执行记录/通知）。
+    """
+    t = platform_store.get(NS_TASKS, task_id)
+    if not t:
+        raise HTTPException(404, "任务不存在")
+    if t.get("status") in ("已完成", "进行中"):
+        raise HTTPException(400, f"任务当前状态为「{t.get('status')}」，不能重复触发执行")
+
+    from src.api.routers.schedules import execute_action
+
+    data = {
+        "action": "执行任务",
+        "phase": t.get("phase") or "章节",
+        "project_id": t.get("project_id"),
+        "partner": t.get("assign_to") or "自动调度",
+        "title": t.get("title") or "",
+        "brief": t.get("brief") or "",
+        "instruction": t.get("brief") or "",
+        "dry_run": False,
+    }
+    running = dict(t)
+    running["status"] = "进行中"
+    running["updated_at"] = datetime.utcnow().isoformat()
+    platform_store.put(NS_TASKS, task_id, running)
+    try:
+        res = await execute_action(task_id, data, existing_task_id=task_id, notify=False)
+    except Exception as e:  # noqa: BLE001
+        failed = dict(platform_store.get(NS_TASKS, task_id) or t)
+        failed["status"] = "阻塞"
+        failed["outputs"] = [f"执行失败：{e}"]
+        failed["updated_at"] = datetime.utcnow().isoformat()
+        platform_store.put(NS_TASKS, task_id, failed)
+        raise HTTPException(500, f"执行失败：{e}")
+    return {"ok": True, "task_id": task_id, "result": res}
+
+
 @router.delete("/tasks/{task_id}")
 async def delete_task(task_id: str, user: dict = Depends(require_auth)):
     if not platform_store.get(NS_TASKS, task_id):

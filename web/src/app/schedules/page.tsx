@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { useAppStore } from '@/store';
 import Link from 'next/link';
 import { Clock, Play, Trash2, RefreshCw, Package } from 'lucide-react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
@@ -59,7 +60,18 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
           if (hit) setProjectName((hit as any).book_name || hit.name || '');
         })
         .catch(() => { /* ignore */ });
+      return;
     }
+    // 从左侧「定时任务」直接点进来不带 ?project=：标题写「平台级」但下面列的是项目级任务，
+    // 口径自相矛盾。这里回退到当前项目，标题与内容保持一致。
+    const cur = useAppStore.getState().currentProject?.project_id;
+    api.listProjects().then((r) => {
+      const id = cur || (r.projects || [])[0]?.project_id;
+      if (!id) return;
+      setProjectId(id);
+      const hit = (r.projects || []).find((x) => x.project_id === id);
+      if (hit) setProjectName((hit as any).book_name || hit.name || '');
+    }).catch(() => { /* ignore */ });
   }, []);
 
   const load = useCallback(async () => {
@@ -143,7 +155,7 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
       </header>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
-        <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（留空=平台级视图；填 p-xiao 看项目内）"
+        <input value={projectId} onChange={(e) => setProjectId(e.target.value)} placeholder="项目 ID（留空则自动取当前项目）"
           style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 13 }} />
         <button onClick={load} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer' }}>
           <RefreshCw size={15} />

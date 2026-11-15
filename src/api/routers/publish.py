@@ -575,6 +575,12 @@ async def book_detail(book_id: str, user: dict = Depends(require_auth)):
     if not b or b.get("status") == BookStatus.DOWN.value:
         raise HTTPException(404, "作品不存在或已下架")
     uid = user.get("id")
+    # 章节字数按当前正文重算：库里存的是发布那一刻的快照，正文改过之后
+    # 市场页会显示旧数（第 1 章 3,861），与发布页/工作台的 3,845 对不上。
+    for c in (b.get("chapters") or []):
+        body = _read_chapter_body(b.get("project_id"), c.get("vol"), c.get("ch"))
+        if body:
+            c["word_count"] = count_effective_chars(strip_chapter_title_line(body))
     b["stats"] = _aggregate_stats(book_id, b.get("stats") or {})
     revs = _reviews().get(book_id, [])
     _ensure_review_ids(book_id, revs)

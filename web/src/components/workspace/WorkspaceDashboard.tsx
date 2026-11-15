@@ -47,7 +47,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [schedules, setSchedules] = useState<any[]>([]);
   const [partners, setPartners] = useState<Record<string, { role: string; model: string; tier: string }>>({});
-  const [weekStats, setWeekStats] = useState<{ week: number; prev: number }>({ week: 0, prev: 0 });
+  const [weekStats, setWeekStats] = useState<{ week: number; prev: number; days: number }>({ week: 0, prev: 0, days: 7 });
   const [modelStats, setModelStats] = useState<{ available: number; keyOk: number; mapping: number }>({ available: 0, keyOk: 0, mapping: 0 });
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -97,18 +97,24 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           // 拉取失败不要伪装成"0 条灵感"，否则作者会以为灵感箱是空的而不是坏了
           setIdeasBroken(true);
         }
-        // 本周 / 上周产出（按章节 created_at 统计新增字数）
+        // 本周 / 上周产出（按章节 created_at 统计新增字数），自然周口径：本周一 00:00 起算
         if (ch?.chapters?.length) {
           const now = Date.now();
-          const WEEK = 7 * 86400 * 1000;
+          const today = new Date(now);
+          today.setHours(0, 0, 0, 0);
+          const monday = new Date(today);
+          monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+          const startTs = monday.getTime();
+          const prevStartTs = startTs - 7 * 86400 * 1000;
+          const elapsedDays = Math.min(7, Math.max(1, Math.floor((now - startTs) / 86400_000)) + 1);
           let week = 0, prev = 0;
           for (const c of ch.chapters) {
             const ts = typeof c.created_at === 'number' ? c.created_at * 1000 : new Date(c.created_at).getTime();
             if (Number.isNaN(ts)) continue;
-            if (now - ts <= WEEK) week += c.word_count || 0;
-            else if (now - ts <= 2 * WEEK) prev += c.word_count || 0;
+            if (ts >= startTs && ts <= now) week += c.word_count || 0;
+            else if (ts >= prevStartTs && ts < startTs) prev += c.word_count || 0;
           }
-          setWeekStats({ week, prev });
+          setWeekStats({ week, prev, days: elapsedDays });
         }
         // 模型调度（可用模型 / Key 有效 / 角色映射）
         if (mc?.available_models?.length) {
@@ -439,7 +445,7 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           <div className="rounded-lg border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
             <div className="text-xs flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
               <TrendingUp size={13} /> 本周产出
-              <span className="ml-auto">日均 <b className="num">{Math.round((weekStats.week || 0) / 7)}</b> 字</span>
+              <span className="ml-auto">日均 <b className="num">{Math.round((weekStats.week || 0) / (weekStats.days || 7))}</b> 字</span>
             </div>
             <div className="mt-1 text-[30px] font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-serif)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
               {(weekStats.week || 0).toLocaleString()}<em className="text-sm not-italic font-normal" style={{ color: "var(--muted-foreground)" }}> 字</em>

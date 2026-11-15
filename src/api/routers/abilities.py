@@ -184,7 +184,7 @@ class Ability(BaseModel):
     stars: Optional[int] = 0
     description: str       # 触发场景 · 能力概述
     permissions: PermissionScope = PermissionScope()
-    runtime: str = "任务内按需调用 · 可参与自动调度 · 不常驻"
+    runtime: str = "登记制能力 · 影响相关动作的执行策略 · 不常驻"
     enabled: bool = False
     installed_at: Optional[datetime] = None
     config: Dict[str, Any] = {}   # 安装后配置（参数 / 权限调整）
@@ -303,7 +303,7 @@ async def add_ability(payload: AbilityCreate, user: dict = Depends(require_auth)
         "stars": payload.stars or 0,
         "description": payload.description,
         "permissions": PermissionScope().model_dump(mode="json"),
-        "runtime": payload.runtime or "任务内按需调用 · 可参与自动调度 · 不常驻",
+        "runtime": payload.runtime or "登记制能力 · 影响相关动作的执行策略 · 不常驻",
         "enabled": True,
         "installed_at": datetime.utcnow().isoformat(),
         "config": payload.config or {},

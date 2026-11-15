@@ -414,7 +414,8 @@ export default function AbilitiesPage() {
           <div>
             <p className="mb-2 text-[13px]" style={{ color: 'var(--muted-foreground)' }}>
               <b style={{ color: 'var(--foreground)' }}>已{tab === 'mcp' ? '接入' : '安装'}{tab === 'skill' ? '技能' : tab === 'plugin' ? '插件' : ' MCP 服务器'}</b>
-              <span className="ml-2">创建任务时可选用 · ★ = GitHub 开源</span>
+              <span className="ml-2">启用 {installed[tab].filter((a) => a.enabled).length} / 共 {installed[tab].length}</span>
+              <span className="ml-2">启用后参与相关动作的执行策略（需确认 / 拦截）；停用仍保留安装 · ★ = GitHub 开源</span>
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginBottom: 20 }}>
               {installed[tab].map((a) => <AbilityCard key={a.id} a={a} />)}

@@ -313,7 +313,7 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
               </div>
               <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: 0, lineHeight: 1.6 }}>
                 {selected.outputs.length
-                  ? `产物：${selected.outputs.join('；')}。与 ${selected.assign_to_display || selected.assign_to || '伙伴'} 的工作对话请在「对话」页对应会话中继续。`
+                  ? `与 ${selected.assign_to_display || selected.assign_to || '伙伴'} 的工作对话请在「对话」页对应会话中继续；产物见上方「产物」栏。`
                   : '当前无产物。任务执行产出后，可在此审阅、通过或驳回。'}
               </p>
             </div>

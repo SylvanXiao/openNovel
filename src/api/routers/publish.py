@@ -616,9 +616,13 @@ async def chapter_content(book_id: str, vol: int, ch: int, user: dict = Depends(
     placeholder = content is None
     if placeholder:
         content = f"（第 {vol} 卷 · 第 {ch} 章 · {c['title']} 正文占位：项目内章节文件未找到，待创作该章后自动接入）"
-    # 字数以章节记录为准（发布/重发时由服务端按有效字算出），与详情页同源；旧记录缺值才按正文兜底
-    words = c.get("word_count") or 0
-    if words <= 0 and not placeholder:
+    # 字数与正文首行都按当前正文算：库里 word_count 是发布当时的快照，正文改过就对不上
+    # （第 1 章显示 3861，详情页/工作台是 3845）；首行的「第一卷 第一章：标题」在阅读页
+    # 头部已经显示一次，原样返回会重复出现一次。
+    if placeholder:
+        words = 0
+    else:
+        content = strip_chapter_title_line(content)
         words = count_effective_chars(content)
     return {"book_id": book_id, "vol": vol, "ch": ch, "title": c["title"],
             "content": content, "word_count": words}

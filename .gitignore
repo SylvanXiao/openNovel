@@ -39,6 +39,15 @@ out/
 .DS_Store
 Thumbs.db
 
+# 本机验证脚本与截图（不随仓库分发）
+.creative-design/
+
+# 写死本机沙箱路径的旧启动脚本（已由 start-backend.bat / web/start-frontend.bat 取代）
+w48_backend.bat
+w48_dev.bat
+web/w48_dev.bat
+
+
 # Project specific
 /projects/
 /data/

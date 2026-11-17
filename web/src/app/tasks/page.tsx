@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { parseServerTime } from '@/lib/time';
 import { useAppStore } from '@/store';
 import Link from 'next/link';
 import { ListTodo, RefreshCw } from 'lucide-react';
@@ -30,6 +31,14 @@ const PHASES = ['设定', '世界观', '大纲', '人物', '章节', '审校', '
 const STATUS_COLOR: Record<string, string> = {
   待验收: '#7c3aed', 进行中: '#2563eb', 排队: '#6b7280', 暂停: '#d97706', 已完成: '#059669', 阻塞: '#dc2626',
 };
+
+// 后端时间戳是 UTC 且不带时区标记，直接 slice 字符串会取到 UTC 日期，
+// 本地 0:00–8:00 创建的任务会显示成前一天。统一走 parseServerTime 转本地。
+function fmtMonthDay(ts?: string | null): string {
+  const d = parseServerTime(ts);
+  if (!d) return '';
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: string }) {
   // 支持 ?project= 参数（平台侧栏「新工作任务」全局入口选项目后跳转）；内嵌工作台 tab 时直接用 prop
@@ -250,8 +259,8 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
                   </td>
                   <td style={{ padding: '10px 8px', fontSize: 12, color: 'var(--muted-foreground)' }}>
                     {t.due_at
-                      ? new Date(t.due_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' })
-                      : (t.created_at ? `${t.created_at.slice(5, 10).replace('-', '/')}` : '—')}
+                      ? (parseServerTime(t.due_at)?.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' }) || '—')
+                      : (fmtMonthDay(t.created_at) || '—')}
                   </td>
                   <td style={{ padding: '10px 8px' }} onClick={(e) => e.stopPropagation()}>
                     <span style={{ fontSize: 18, color: 'var(--muted-foreground)', cursor: 'pointer', padding: '0 6px' }} title="详情 / 操作">⋯</span>
@@ -290,8 +299,15 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
                 </div>
               ))}
               {selected.due_at && (
-                <div style={{ display: 'flex', gap: 8 }}><span style={{ width: 48, color: 'var(--muted-foreground)' }}>截止</span><b style={{ color: 'var(--foreground)' }}>{new Date(selected.due_at).toLocaleString('zh-CN')}</b></div>
+                <div style={{ display: 'flex', gap: 8 }}><span style={{ width: 48, color: 'var(--muted-foreground)' }}>截止</span><b style={{ color: 'var(--foreground)' }}>{parseServerTime(selected.due_at)?.toLocaleString('zh-CN') || '—'}</b></div>
               )}
+              {/* 创建时间同样按 UTC 解析，避免跨零点显示成前一天 */}
+              {(() => {
+                const c = parseServerTime(selected.created_at);
+                return c ? (
+                  <div style={{ display: 'flex', gap: 8 }}><span style={{ width: 48, color: 'var(--muted-foreground)' }}>创建</span><b style={{ color: 'var(--foreground)' }}>{c.toLocaleString('zh-CN')}</b></div>
+                ) : null;
+              })()}
             </div>
 
             <div style={{ borderTop: '1px solid #eee', paddingTop: 12, marginBottom: 14 }}>

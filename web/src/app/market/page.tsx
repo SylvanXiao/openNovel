@@ -54,7 +54,7 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
   const readerStyle = (): { background: string; color: string } => {
     if (readerBg === 'paper') return { background: '#f7f3e8', color: 'var(--foreground)' };
     if (readerBg === 'dark') return { background: 'var(--foreground)', color: 'var(--border)' };
-    return { background: 'var(--card)', color: 'var(--foreground)' };
+    return { background: '#fff', color: 'var(--foreground)' };
   };
 
   const load = useCallback(async () => {
@@ -430,27 +430,27 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
         return (
         <div style={{ border: '1px solid #e5e7eb', borderRadius: 14, padding: 20, background: bg.background, color: bg.color }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-            <button onClick={() => { setReader(null); setReadData(null); }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button onClick={() => { setReader(null); setReadData(null); }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', color: 'var(--foreground)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
               <ArrowLeft size={13} /> 返回详情
             </button>
             <strong style={{ fontSize: 15 }}>{reader.book.title} · 第{reader.ch}章 {readData?.title}</strong>
             {readData?.word_count && <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{readData.word_count} 字</span>}
             <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
               <span style={{ display: 'flex', gap: 4, marginRight: 8 }}>
-                <button onClick={() => setFontSize((s) => Math.max(13, s - 2))} title="减小字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 11 }}>A-</button>
-                <button onClick={() => setFontSize((s) => Math.min(22, s + 2))} title="增大字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 13 }}>A+</button>
+                <button onClick={() => setFontSize((s) => Math.max(13, s - 2))} title="减小字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', color: 'var(--foreground)', cursor: 'pointer', fontSize: 11 }}>A-</button>
+                <button onClick={() => setFontSize((s) => Math.min(22, s + 2))} title="增大字号" style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid #ddd', background: 'var(--card)', color: 'var(--foreground)', cursor: 'pointer', fontSize: 13 }}>A+</button>
               </span>
               <span style={{ display: 'flex', gap: 4, marginRight: 8 }}>
                 {(['white', 'paper', 'dark'] as const).map((b) => (
-                  <button key={b} onClick={() => setReaderBg(b)} title={b === 'white' ? '白底' : b === 'paper' ? '纸色护眼' : '墨绿夜读'}
+                  <button key={b} onClick={() => setReaderBg(b)} title={b === 'white' ? '白底' : b === 'paper' ? '纸色护眼' : '深色夜读'}
                     style={{ width: 22, height: 22, borderRadius: 6, border: readerBg === b ? '2px solid #6366f1' : '1px solid #ccc', cursor: 'pointer',
                       background: b === 'white' ? '#fff' : b === 'paper' ? '#f7f3e8' : 'var(--foreground)' }} />
                 ))}
               </span>
-              <button disabled={reader.ch <= 1} onClick={() => openRead(reader.book, reader.vol, reader.ch - 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button disabled={reader.ch <= 1} onClick={() => openRead(reader.book, reader.vol, reader.ch - 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', color: 'var(--foreground)', cursor: reader.ch <= 1 ? 'not-allowed' : 'pointer', opacity: reader.ch <= 1 ? .5 : 1, fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
                 <ArrowLeft size={12} /> 上一章
               </button>
-              <button onClick={() => openRead(reader.book, reader.vol, reader.ch + 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button onClick={() => openRead(reader.book, reader.vol, reader.ch + 1)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #ddd', background: 'var(--card)', color: 'var(--foreground)', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
                 下一章 <ArrowRight size={12} />
               </button>
             </span>

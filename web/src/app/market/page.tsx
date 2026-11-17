@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { relTime } from '@/lib/time';
 import Link from 'next/link';
 import { BookOpen, Plus, RefreshCw, Star, Eye, ArrowLeft, ArrowRight, Send } from 'lucide-react';
 
@@ -238,22 +239,7 @@ export default function MarketPage({ embedded }: { embedded?: boolean }) {
                 const live = (b.chapters || []).filter((c) => c.status !== '已撤回');
                 const last = live[live.length - 1];
                 // v1.43：更新 / 收藏时间用后端真实字段（最新章节时间 last_update / 入库时间 created_at）
-                const rel = (ts: string | undefined | null): string => {
-                  if (!ts) return '—';
-                  const d = new Date(ts).getTime();
-                  if (Number.isNaN(d)) return '—';
-                  const diff = Date.now() - d;
-                  if (diff < 0) return '刚刚';
-                  const m = Math.floor(diff / 60000);
-                  if (m < 1) return '刚刚';
-                  if (m < 60) return `${m} 分钟前`;
-                  const h = Math.floor(m / 60);
-                  if (h < 24) return `${h} 小时前`;
-                  const dd = Math.floor(h / 24);
-                  if (dd === 1) return '昨天';
-                  if (dd < 7) return `${dd} 天前`;
-                  return `${dd} 天前`;
-                };
+                const rel = (ts: string | undefined | null): string => relTime(ts);
                 const updTs = b.last_update || (b.updated_at as string) || '';
                 const isNew = tab === '追更' && !!b.last_update && (Date.now() - new Date(b.last_update).getTime()) < 7 * 86400000;
                 return (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { fmtMonthDayTime } from "@/lib/time";
 
 const STATUS_LABEL: Record<string, { text: string; color: string; bg: string }> = {
   "已发布": { text: "已发布", color: "#059669", bg: "color-mix(in srgb, #059669 10%, transparent)" },
@@ -11,12 +12,7 @@ const STATUS_LABEL: Record<string, { text: string; color: string; bg: string }> 
 };
 
 function fmt(ts?: string | null): string {
-  if (!ts) return "—";
-  const d = new Date(ts).getTime();
-  if (Number.isNaN(d)) return "—";
-  const dt = new Date(d);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(dt.getMonth() + 1)}-${p(dt.getDate())} ${p(dt.getHours())}:${p(dt.getMinutes())}`;
+  return fmtMonthDayTime(ts);
 }
 
 interface Book {

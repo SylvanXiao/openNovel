@@ -15,6 +15,7 @@ from datetime import datetime
 
 from src.utils.chapter_titles import extract_chapter_title
 from src.utils.word_stats import strip_chapter_title_line
+from src.core import storage
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass
 
@@ -59,8 +60,7 @@ class OutputManager:
                     continue
                 
                 file_path = os.path.join(volume_path, chapter_file)
-                with open(file_path, "r", encoding="utf-8") as f:
-                    content = f.read()
+                content = storage.read_text(file_path, default="") or ""
                 
                 # 解析章节号
                 chapter_match = re.search(r'第(\d+)章', chapter_file)
@@ -89,10 +89,9 @@ class OutputManager:
     def _get_book_name(self) -> str:
         """获取书名"""
         book_file = os.path.join(self.project_dir, "book_name.json")
-        if os.path.exists(book_file):
-            with open(book_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return data.get("main_name", self.project_info.get("name", "未命名小说"))
+        data = storage.read_json(book_file, default=None) if storage.exists(book_file) else None
+        if isinstance(data, dict):
+            return data.get("main_name", self.project_info.get("name", "未命名小说"))
         return self.project_info.get("name", "未命名小说")
     
     def _get_author(self) -> str:
@@ -180,8 +179,7 @@ class OutputManager:
         
         # 保存文件
         output_path = os.path.join(self.output_dir, f"{book_name}-完整版.md")
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
+        storage.write_text(output_path, content)
         
         return output_path
     
@@ -231,8 +229,7 @@ Agent版本：v1.0
         
         # 保存文件
         output_path = os.path.join(self.output_dir, f"{book_name}-完整版.txt")
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
+        storage.write_text(output_path, content)
         
         return output_path
     

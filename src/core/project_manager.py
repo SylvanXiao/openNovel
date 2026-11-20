@@ -12,6 +12,8 @@ import uuid
 # 回收站保留天数：软删项目到期自动清空（彻底删除）
 RECYCLE_RETAIN_DAYS = 90
 
+from src.core import storage
+
 class ProjectStatus(Enum):
     INIT = "init"
     BOOK_NAME = "book_name"
@@ -76,7 +78,7 @@ class ProjectManager:
         self.characters = []
         self.volumes = []
         self._lock = threading.RLock()
-        os.makedirs(projects_root, exist_ok=True)
+        storage.make_dirs(projects_root)
 
     @property
     def current_project(self):
@@ -113,7 +115,7 @@ class ProjectManager:
                 chapter_words=chapter_words, volume_count=volume_count
             )
             project_dir = os.path.join(self.projects_root, project_id)
-            os.makedirs(project_dir, exist_ok=True)
+            storage.make_dirs(project_dir)
             
             # 创建标准目录结构
             self._create_project_directory_structure(project_dir)
@@ -139,34 +141,35 @@ class ProjectManager:
         ]
         for dir_name in directories:
             dir_path = os.path.join(project_dir, dir_name)
-            os.makedirs(dir_path, exist_ok=True)
+            storage.make_dirs(dir_path)
 
     def _save_project(self, project: Optional[ProjectInfo] = None):
-        """原子写入项目信息：先写临时文件，再 os.replace 替换"""
+        """原子写入项目信息（原子替换由 FileStore 负责）"""
         info = project or self.current_project
         if info:
             project_dir = os.path.join(self.projects_root, info.project_id)
             project_file = os.path.join(project_dir, "project.json")
-            tmp_file = project_file + ".tmp"
-            with open(tmp_file, "w", encoding="utf-8") as fw:
-                json.dump(info.to_dict(), fw, ensure_ascii=False, indent=2)
-            os.replace(tmp_file, project_file)
+            storage.write_json(project_file, info.to_dict())
 
     def _read_project(self, project_id: str) -> Optional[ProjectInfo]:
         """直接读取指定项目的 project.json，不改变 current_project"""
         project_file = os.path.join(self.projects_root, project_id, "project.json")
-        if not os.path.exists(project_file):
+        if not storage.exists(project_file):
             return None
-        with open(project_file, "r", encoding="utf-8") as f:
-            return ProjectInfo.from_dict(json.load(f))
+        data = storage.read_json(project_file, default=None)
+        if data is None:
+            return None
+        return ProjectInfo.from_dict(data)
 
     def load_project(self, project_id):
         project_file = os.path.join(self.projects_root, project_id, "project.json")
-        if not os.path.exists(project_file):
+        if not storage.exists(project_file):
             return None
         with self._lock:
-            with open(project_file, "r", encoding="utf-8") as f:
-                self.current_project = ProjectInfo.from_dict(json.load(f))
+            data = storage.read_json(project_file, default=None)
+            if data is None:
+                return None
+            self.current_project = ProjectInfo.from_dict(data)
         return self.current_project
 
     def update_status(self, status, project_id: Optional[str] = None):
@@ -231,21 +234,22 @@ class ProjectManager:
 
     def list_projects(self, include_deleted=False):
         projects = []
-        if not os.path.exists(self.projects_root):
+        if not storage.exists(self.projects_root):
             return projects
-        for pid in os.listdir(self.projects_root):
+        for pid in storage.list_dir(self.projects_root):
             pf = os.path.join(self.projects_root, pid, "project.json")
-            if os.path.exists(pf):
+            if storage.exists(pf):
                 try:
-                    with open(pf, "r", encoding="utf-8-sig") as f:
-                        data = json.load(f)
+                    data = storage.read_json(pf, encoding="utf-8-sig", default=None)
+                    if data is None:
+                        raise ValueError("project.json 为空或格式错误")
                     # 惰性清理：回收站中已过 90 天的项目彻底删除
                     if data.get("deleted"):
                         self._purge_if_expired(pid, data.get("deleted_at"))
                         if not include_deleted:
                             continue
                     projects.append(data)
-                except (json.JSONDecodeError, OSError) as e:
+                except (ValueError, OSError) as e:
                     print(f"Warning: failed to load {pf}: {e}")
                     continue
         return projects
@@ -258,11 +262,10 @@ class ProjectManager:
             from datetime import datetime, timedelta
             deleted_dt = datetime.fromisoformat(str(deleted_at))
             if datetime.now() - deleted_dt > timedelta(days=RECYCLE_RETAIN_DAYS):
-                import shutil
                 project_dir = os.path.join(self.projects_root, project_id)
                 with self._lock:
-                    if os.path.exists(project_dir):
-                        shutil.rmtree(project_dir)
+                    if storage.exists(project_dir):
+                        storage.delete_tree(project_dir)
                 print(f"Recycle: project {project_id} auto-purged after {RECYCLE_RETAIN_DAYS} days")
                 return True
         except Exception as e:
@@ -272,15 +275,16 @@ class ProjectManager:
     def list_recycle(self):
         """回收站：列出已软删项目（含剩余天数）"""
         items = []
-        if not os.path.exists(self.projects_root):
+        if not storage.exists(self.projects_root):
             return items
         now = datetime.now()
-        for pid in os.listdir(self.projects_root):
+        for pid in storage.list_dir(self.projects_root):
             pf = os.path.join(self.projects_root, pid, "project.json")
-            if os.path.exists(pf):
+            if storage.exists(pf):
                 try:
-                    with open(pf, "r", encoding="utf-8-sig") as f:
-                        data = json.load(f)
+                    data = storage.read_json(pf, encoding="utf-8-sig", default=None)
+                    if data is None:
+                        raise ValueError("project.json 为空或格式错误")
                     if not data.get("deleted"):
                         continue
                     if self._purge_if_expired(pid, data.get("deleted_at")):
@@ -295,7 +299,7 @@ class ProjectManager:
                             pass
                     data["remain_days"] = remain_days
                     items.append(data)
-                except (json.JSONDecodeError, OSError) as e:
+                except (ValueError, OSError) as e:
                     print(f"Warning: failed to load {pf}: {e}")
                     continue
         return items
@@ -303,57 +307,52 @@ class ProjectManager:
     def soft_delete_project(self, project_id):
         """删除项目 → 移入回收站（软删，保留 90 天），不删除文件"""
         project_dir = os.path.join(self.projects_root, project_id)
-        if not os.path.exists(project_dir):
+        if not storage.exists(project_dir):
             return False
         with self._lock:
             if self.current_project and self.current_project.project_id == project_id:
                 self.current_project = None
             pf = os.path.join(project_dir, "project.json")
             try:
-                with open(pf, "r", encoding="utf-8-sig") as f:
-                    data = json.load(f)
+                data = storage.read_json(pf, encoding="utf-8-sig", default=None)
+                if data is None:
+                    raise ValueError("project.json 为空或格式错误")
                 data["deleted"] = True
                 data["deleted_at"] = datetime.now().isoformat()
-                tmp = pf + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(data, f, ensure_ascii=False, indent=2)
-                os.replace(tmp, pf)
+                storage.write_json(pf, data)
                 return True
-            except (json.JSONDecodeError, OSError) as e:
+            except (ValueError, OSError) as e:
                 print(f"Warning: soft delete failed for {project_id}: {e}")
                 return False
 
     def restore_project(self, project_id):
         """从回收站恢复项目"""
         project_dir = os.path.join(self.projects_root, project_id)
-        if not os.path.exists(project_dir):
+        if not storage.exists(project_dir):
             return False
         pf = os.path.join(project_dir, "project.json")
         with self._lock:
             try:
-                with open(pf, "r", encoding="utf-8-sig") as f:
-                    data = json.load(f)
+                data = storage.read_json(pf, encoding="utf-8-sig", default=None)
+                if data is None:
+                    raise ValueError("project.json 为空或格式错误")
                 data["deleted"] = False
                 data["deleted_at"] = None
-                tmp = pf + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(data, f, ensure_ascii=False, indent=2)
-                os.replace(tmp, pf)
+                storage.write_json(pf, data)
                 return True
-            except (json.JSONDecodeError, OSError) as e:
+            except (ValueError, OSError) as e:
                 print(f"Warning: restore failed for {project_id}: {e}")
                 return False
 
     def permanent_delete_project(self, project_id):
         """彻底删除（回收站内使用，不可恢复）"""
-        import shutil
         project_dir = os.path.join(self.projects_root, project_id)
-        if not os.path.exists(project_dir):
+        if not storage.exists(project_dir):
             return False
         with self._lock:
             if self.current_project and self.current_project.project_id == project_id:
                 self.current_project = None
-            shutil.rmtree(project_dir)
+            storage.delete_tree(project_dir)
         return True
 
     def update_project(self, project_id, **fields):
@@ -399,19 +398,18 @@ class ProjectManager:
         with self._lock:
             p = ProjectInfo.from_dict(base)
             project_dir = os.path.join(self.projects_root, project_id)
-            os.makedirs(project_dir, exist_ok=True)
+            storage.make_dirs(project_dir)
             self._save_project(p)
             return p
 
     def delete_project(self, project_id):
         """删除项目及其所有文件"""
-        import shutil
         project_dir = os.path.join(self.projects_root, project_id)
-        if not os.path.exists(project_dir):
+        if not storage.exists(project_dir):
             return False
 
         with self._lock:
             if self.current_project and self.current_project.project_id == project_id:
                 self.current_project = None
-            shutil.rmtree(project_dir)
+            storage.delete_tree(project_dir)
         return True

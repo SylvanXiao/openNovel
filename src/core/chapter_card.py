@@ -16,6 +16,8 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
+from src.core import storage
+
 CARD_ROOT = "章节卡"
 
 # 称谓前可用于区分「泛称」与「具名」：泛称不前缀人名，不参与未登记名检测
@@ -159,10 +161,11 @@ def validate_card(card: Dict[str, Any]) -> List[str]:
 def load_card(project_dir: str, volume: int, chapter: int) -> Optional[Dict[str, Any]]:
     """没有卡片返回 None；有但解析失败抛 ValueError，由调用方决定是否降级。"""
     path = card_path(project_dir, volume, chapter)
-    if not os.path.exists(path):
+    if not storage.exists(path):
         return None
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = storage.read_json(path, default=None)
+    if data is None:
+        raise ValueError(f"章节卡无法解析：{path}")
     return normalize_card(data, volume, chapter)
 
 
@@ -173,11 +176,8 @@ def save_card(project_dir: str, volume: int, chapter: int,
     if errors:
         raise ValueError("；".join(errors))
     path = card_path(project_dir, volume, chapter)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(card, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    storage.make_dirs(os.path.dirname(path))
+    storage.write_json(path, card)
     return card
 
 
@@ -206,12 +206,13 @@ def load_known_names(project_dir: str) -> set:
     只作为「未登记名」检测的合法清单，不覆盖主角/女主默认名（由调用方补充）。
     """
     path = os.path.join(project_dir, "tracking", "current_state.json")
-    if not os.path.exists(path):
+    if not storage.exists(path):
         return set()
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = storage.read_json(path, default=None)
     except Exception:
+        return set()
+    if not isinstance(data, dict):
         return set()
     chars = data.get("characters") or {}
     if isinstance(chars, dict):

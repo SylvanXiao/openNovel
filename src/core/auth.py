@@ -38,6 +38,12 @@ _projects_lock = threading.RLock()
 from src.core import user_store
 user_store.init_db()
 
+# 启动时清理已过期 token（单行删除替代早期的全表重写）
+try:
+    user_store.delete_expired_tokens(datetime.now().isoformat())
+except Exception:
+    pass
+
 
 
 def _atomic_write_json(path: str, obj: Any) -> None:
@@ -170,9 +176,15 @@ def _load_users() -> Dict[str, User]:
 
 
 def _save_users(users: Dict[str, User]):
-    """保存用户数据（SQLite upsert）"""
+    """保存用户数据（SQLite upsert，批量/兼容路径）"""
     with _users_lock:
         user_store.save_users({k: asdict(v) for k, v in users.items()})
+
+
+def _save_user(user: User):
+    """只写单个用户（注册、密码哈希迁移走这条路径，避免全量写回）"""
+    with _users_lock:
+        user_store.upsert_user(asdict(user))
 
 
 def _load_tokens() -> Dict[str, Dict[str, str]]:
@@ -181,41 +193,27 @@ def _load_tokens() -> Dict[str, Dict[str, str]]:
 
 
 def _save_tokens(tokens: Dict[str, Dict[str, str]]):
-    """保存 token 映射（SQLite）"""
+    """全量写回 token 映射（仅保留兼容，签发/吊销不再走全表重写）"""
     with _tokens_lock:
         user_store.save_tokens(tokens)
 
 
-# 内存缓存
-_users_cache: Dict[str, User] = {}
-_tokens_cache: Dict[str, Dict[str, str]] = {}  # token -> {"user_id", "expires_at"}
-
-
+# 无进程内缓存：用户与 token 均以 SQLite 为唯一权威，多进程/多 worker 天然一致
 def _get_users() -> Dict[str, User]:
-    """获取用户缓存"""
-    global _users_cache
-    if not _users_cache:
-        _users_cache = _load_users()
-    return _users_cache
+    """每次从数据库读取用户（保留函数名以兼容既有调用）"""
+    return _load_users()
 
 
 def _get_tokens() -> Dict[str, Dict[str, str]]:
-    """获取 token 缓存"""
-    global _tokens_cache
-    if not _tokens_cache:
-        _tokens_cache = _load_tokens()
-    return _tokens_cache
+    """每次从数据库读取 token（保留函数名以兼容既有调用）"""
+    return _load_tokens()
 
 
 def _issue_token(user_id: str) -> str:
-    """生成并保存带过期时间的 token"""
+    """生成并保存带过期时间的 token（单行插入）"""
     token = _generate_token()
-    tokens = _get_tokens()
-    tokens[token] = {
-        "user_id": user_id,
-        "expires_at": (datetime.now() + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
-    }
-    _save_tokens(tokens)
+    expires_at = (datetime.now() + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
+    user_store.insert_token(token, user_id, expires_at)
     return token
 
 
@@ -242,7 +240,7 @@ def register_user(username: str, password: str, email: Optional[str] = None) -> 
     )
     
     users[user_id] = user
-    _save_users(users)
+    _save_user(user)
     
     # 生成 token（带过期时间）
     token = _issue_token(user_id)
@@ -287,7 +285,7 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
                 # 自动迁移为 bcrypt
                 user.password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
                 users[user.id] = user
-                _save_users(users)
+                _save_user(user)
     except ImportError:
         # 没有 bcrypt，回退到 SHA-256
         password_valid = user.password_hash == hashlib.sha256(password.encode()).hexdigest()
@@ -310,34 +308,33 @@ def login_user(username: str, password: str) -> Dict[str, Any]:
 
 
 def get_user_by_token(token: str) -> Optional[User]:
-    """根据 token 获取用户（校验过期时间，过期 token 惰性清除）"""
-    tokens = _get_tokens()
-    users = _get_users()
-    
-    entry = tokens.get(token)
+    """根据 token 获取用户（单行查库，过期 token 单行删除）"""
+    if not token:
+        return None
+
+    entry = user_store.get_token(token)
     if not entry:
         return None
-    
+
     # 兼容旧格式（entry 直接是 user_id 字符串）
     user_id = entry.get("user_id") if isinstance(entry, dict) else entry
     if not user_id:
         return None
-    
+
     # 校验过期时间
     expires_at = entry.get("expires_at") if isinstance(entry, dict) else None
     if expires_at:
         try:
             if datetime.now() > datetime.fromisoformat(expires_at):
-                del tokens[token]
-                _save_tokens(tokens)
+                user_store.delete_token(token)
                 return None
         except (ValueError, TypeError):
             # 过期时间格式异常视为无效 token
-            del tokens[token]
-            _save_tokens(tokens)
+            user_store.delete_token(token)
             return None
-    
-    return users.get(user_id)
+
+    data = user_store.get_user(user_id)
+    return User(**data) if data else None
 
 
 def add_project_to_user(user_id: str, project_id: str) -> bool:

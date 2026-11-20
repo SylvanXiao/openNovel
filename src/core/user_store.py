@@ -4,7 +4,7 @@ OpenNovel 用户数据 SQLite 存储层
 
 用户/Token/用户-项目映射 从 JSON 文件迁移到 SQLite（data/opennovel.db）：
 - WAL 模式 + busy_timeout，降低百度同步盘对单文件 JSON 并发读写的损坏风险
-- 每线程独立连接（threading.local），配合进程内缓存，读写均加锁
+- 每线程独立连接（threading.local）；用户与 token 以库为唯一权威，不再依赖进程内缓存
 - 首次使用自动从旧 JSON 文件迁移（幂等），JSON 文件保留作为回退
 
 表结构：
@@ -16,6 +16,7 @@ import json
 import os
 import sqlite3
 import threading
+from typing import Optional
 
 from src.config import DATA_DIR as _CONFIG_DATA_DIR
 
@@ -174,6 +175,56 @@ def load_users() -> dict:
         }
 
 
+def get_user(user_id: str) -> Optional[dict]:
+    """按 user_id 读取单个用户（无缓存的权威读取路径）"""
+    with _lock:
+        conn = _connect()
+        row = conn.execute(
+            "SELECT id, username, password_hash, email, created_at, role, agent_policy "
+            "FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row[0], "username": row[1], "password_hash": row[2],
+        "email": row[3], "created_at": row[4], "role": row[5],
+        "agent_policy": row[6] or "balanced",
+    }
+
+
+def get_user_by_username(username: str) -> Optional[dict]:
+    """按用户名读取单个用户"""
+    with _lock:
+        conn = _connect()
+        row = conn.execute(
+            "SELECT id, username, password_hash, email, created_at, role, agent_policy "
+            "FROM users WHERE username = ?", (username,)
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row[0], "username": row[1], "password_hash": row[2],
+        "email": row[3], "created_at": row[4], "role": row[5],
+        "agent_policy": row[6] or "balanced",
+    }
+
+
+def upsert_user(u: dict) -> None:
+    """写入单个用户（只影响这一行，不做全表写回）"""
+    with _lock:
+        conn = _connect()
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, email, created_at, role, agent_policy) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET username=excluded.username, "
+            "password_hash=excluded.password_hash, email=excluded.email, "
+            "created_at=excluded.created_at, role=excluded.role, agent_policy=excluded.agent_policy",
+            (u.get("id"), u.get("username", ""), u.get("password_hash", ""), u.get("email"),
+             u.get("created_at", ""), u.get("role", "user"), u.get("agent_policy", "balanced")),
+        )
+        conn.commit()
+
+
 def save_users(users: dict) -> None:
     """全量写回（upsert，保持与原 JSON 语义一致）"""
     with _lock:
@@ -217,6 +268,49 @@ def save_tokens(tokens: dict) -> None:
                     (token, user_id, expires_at),
                 )
         conn.commit()
+
+
+def insert_token(token: str, user_id: str, expires_at: Optional[str]) -> None:
+    """只插入一个 token（不做全表重写，多进程签发互不覆盖）"""
+    with _lock:
+        conn = _connect()
+        conn.execute(
+            "INSERT OR REPLACE INTO tokens (token, user_id, expires_at) VALUES (?, ?, ?)",
+            (token, user_id, expires_at),
+        )
+        conn.commit()
+
+
+def get_token(token: str) -> Optional[dict]:
+    """按 token 单行读取（数据库为唯一权威，不走进程内缓存）"""
+    with _lock:
+        conn = _connect()
+        row = conn.execute(
+            "SELECT token, user_id, expires_at FROM tokens WHERE token = ?", (token,)
+        ).fetchone()
+    if not row:
+        return None
+    return {"user_id": row[1], "expires_at": row[2]}
+
+
+def delete_token(token: str) -> None:
+    """删除单个 token（过期惰性清理）"""
+    with _lock:
+        conn = _connect()
+        conn.execute("DELETE FROM tokens WHERE token = ?", (token,))
+        conn.commit()
+
+
+def delete_expired_tokens(before_iso: str) -> int:
+    """清理 expires_at 早于给定时间的 token，返回清理条数（空值的历史 token 保留）"""
+    with _lock:
+        conn = _connect()
+        cur = conn.execute(
+            "DELETE FROM tokens WHERE expires_at IS NOT NULL AND expires_at != '' AND expires_at < ?",
+            (before_iso,),
+        )
+        conn.commit()
+        return cur.rowcount or 0
 
 
 # ============== user_projects ==============

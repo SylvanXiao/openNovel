@@ -1,6 +1,25 @@
 version: "3.8"
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: opennovel-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-opennovel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opennovel}
+      POSTGRES_DB: ${POSTGRES_DB:-opennovel}
+      # 中文书名/章节名按 UTF8 存储，避免排序与导出乱码
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opennovel} -d ${POSTGRES_DB:-opennovel}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -14,18 +33,26 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       AGNES_API_KEY: ${AGNES_API_KEY:-}
       OPENNOVEL_ENV: production
+      # 数据库：默认 PostgreSQL；如需回退 SQLite，把 OPENNOVEL_DB_URL 置空并保留 data 卷
+      OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
+      OPENNOVEL_CORS_ORIGINS: ${OPENNOVEL_CORS_ORIGINS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
       # 如使用密钥文件 .opennovel/.env（宿主机），按需挂载：
       # - ${USERPROFILE}/.opennovel/.env:/app/.env:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8003/health', timeout=3)"]
+      # 就绪检查会真实探测数据库/目录，依赖缺失时返回 503（不是假装健康）
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8003/ready', timeout=5)"]
       interval: 30s
-      timeout: 5s
+      timeout: 8s
       retries: 3
-      start_period: 10s
+      start_period: 30s
 
   frontend:
     build:
@@ -41,3 +68,6 @@ services:
       # 容器内后端服务名；前端 /api 代理到 backend:8003
       BACKEND_URL: http://backend:8003
     restart: unless-stopped
+
+volumes:
+  pgdata:

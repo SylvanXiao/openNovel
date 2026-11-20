@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""
+启动配置自检（P0-7 可部署形态）
+
+原则：配置错了就让进程起不来，而不是起来后每个请求都报 500。
+- 检查数据库可用（真实建表/读写一次）
+- 检查数据目录、项目目录可写
+- 检查 token 有效期、CORS 等关键配置
+- 发现致命项时记录 CRITICAL 并以退出码 1 终止
+- OPENNOVEL_SKIP_STARTUP_CHECK=1 可跳过（仅用于离线排障；pytest 下自动只告警不退出）
+"""
+import json
+import os
+import sys
+import tempfile
+from typing import List, Tuple
+
+from src.config import DATA_DIR, PROJECTS_DIR, CONFIG_PATH, TOKEN_EXPIRE_HOURS
+
+from src.core import db
+
+
+def _writable(path: str) -> Tuple[bool, str]:
+    try:
+        os.makedirs(path, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path, prefix=".write_probe_", delete=True) as f:
+            f.write(b"ok")
+        return True, ""
+    except Exception as exc:
+        return False, str(exc)
+
+
+def check() -> Tuple[List[str], List[str]]:
+    """返回 (errors, warnings)"""
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    # 数据库：连接 + 建表 + 读写探测
+    try:
+        info = db.healthcheck()
+        warnings.append(f"数据库可用：{db.describe()}（{info['latency_ms']}ms）")
+    except Exception as exc:
+        errors.append(f"数据库不可用：{exc}")
+
+    # 目录可写
+    for label, path in (("数据目录", str(DATA_DIR)), ("项目目录", str(PROJECTS_DIR))):
+        ok, err = _writable(path)
+        if not ok:
+            errors.append(f"{label}不可写：{path}（{err}）")
+
+    # token 有效期
+    if not isinstance(TOKEN_EXPIRE_HOURS, int) or TOKEN_EXPIRE_HOURS <= 0:
+        errors.append(f"TOKEN_EXPIRE_HOURS 非法：{TOKEN_EXPIRE_HOURS}")
+
+    # 模型配置文件：存在则必须是合法 JSON（缺失不阻断，模型可由入库配置提供）
+    if CONFIG_PATH.exists():
+        try:
+            json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            errors.append(f"模型配置无法解析：{CONFIG_PATH}（{exc}）")
+
+    # 生产环境提示：CORS 仍只放行 localhost 时外网前端会被浏览器拦截
+    origins = os.getenv("OPENNOVEL_CORS_ORIGINS", "")
+    is_prod = os.getenv("OPENNOVEL_ENV", "").lower() in ("production", "prod")
+    if is_prod and not origins.strip():
+        warnings.append("OPENNOVEL_ENV=production 但未设置 OPENNOVEL_CORS_ORIGINS，"
+                        "外网前端会被 CORS 拦截")
+
+    if db.dialect() == "sqlite":
+        warnings.append(f"数据库方言为 SQLite（单机文件库）：{db.sqlite_path()}")
+    return errors, warnings
+
+
+def enforce() -> None:
+    """启动时调用：打印结论，致命错误则退出"""
+    import logging
+    logger = logging.getLogger("opennovel.startup")
+    if os.getenv("OPENNOVEL_SKIP_STARTUP_CHECK", "").lower() in ("1", "true", "yes"):
+        logger.warning("已设置 OPENNOVEL_SKIP_STARTUP_CHECK，跳过启动自检")
+        return
+
+    errors, warnings = check()
+    for msg in warnings:
+        logger.info("配置自检：%s", msg)
+    if not errors:
+        logger.info("配置自检通过")
+        return
+
+    for msg in errors:
+        logger.critical("配置自检失败：%s", msg)
+
+    # pytest 收集阶段会 import src.api.main，不能让自检把测试进程杀掉
+    if "pytest" in sys.modules:
+        logger.warning("检测到 pytest，配置自检失败仅告警，不退出进程")
+        return
+    raise SystemExit(1)

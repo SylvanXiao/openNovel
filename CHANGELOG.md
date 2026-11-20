@@ -19,6 +19,11 @@
 - 修复前端 `Cred` / `WorkspaceChapter` / `Project.cover` 等类型缺失导致的 16 处 TypeScript 类型错误（CI 前端 Type Check 红）。
 
 ### 改进（Improvements）
+- **可部署形态（P0-7）**：新增 `src/core/db.py` 统一 SQLite / PostgreSQL 双后端，设置 `OPENNOVEL_DB_URL` 即切换；`user_store` / `platform_store` 的 `INSERT OR IGNORE/REPLACE`、`PRAGMA`、`executescript` 全部改为双方言写法。
+- **健康检查拆分**：`/health` 只做存活检查；新增 `/ready` 真实探测数据库读写、数据/项目目录可写、模型配置可解析，任一失败返回 503（不再「进程活着就算健康」）。
+- **启动自检**：新增 `src/core/deploy_check.py`，数据库不可用、目录不可写、模型配置损坏时直接退出（退出码 1），避免带病启动；`OPENNOVEL_SKIP_STARTUP_CHECK=1` 仅供排障。
+- **迁移与回滚脚本**：新增 `scripts/db_migrate.py`，支持 `--dry-run` 演练、SQLite→PostgreSQL 幂等迁移与行数核对、`--export-sqlite` 回滚导出；迁移步骤见 `docs/部署与迁移.md`。
+- **容器化**：`docker-compose.yml` 新增 `postgres:16-alpine`（健康检查 + 命名卷），后端 `depends_on: service_healthy`，healthcheck 改用 `/ready`；镜像设置 `PYTHONUNBUFFERED=1` 与 `LOG_LEVEL`，日志统一输出 stdout。
 - **密钥存储改为系统密钥环（推荐方式）**：新增 `src/core/secret_store.py`，API Key 默认写入 Windows 凭据管理器 / macOS Keychain / Linux SecretService，配置文件与 `.env` 中只保留 `@keyring:xxx` 引用，避免密钥随网盘同步 / 备份 / 误提交外泄。
   - 新增 `scripts/migrate_keys_to_keyring.py`：扫描明文 → 备份到项目外 `~/.opennovel/backups/` → 写入密钥环 → 改写配置为引用。支持 `--dry-run` / `--yes` / `--revert` / `--set REF=VALUE`。
   - `config/agent-config.json` 与 `.env` 中的明文保存路径（`POST /config/models`、CLI）会在落盘前自动转入密钥环。

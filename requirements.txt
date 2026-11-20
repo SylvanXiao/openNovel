@@ -1,6 +1,7 @@
 ﻿# OpenNovel Dependencies
 # 注意：本文件按「实际 import」维护，移除未使用依赖可显著缩短安装时间。
-# 数据库层直接使用标准库 sqlite3（见 src/core/user_store.py），无需 SQLAlchemy。
+# 数据库层：默认标准库 sqlite3；设置 OPENNOVEL_DB_URL 时走 PostgreSQL（驱动按需加载）
+psycopg[binary]>=3.1.0
 
 # Web Framework
 fastapi>=0.104.0

@@ -18,11 +18,13 @@ import asyncio
 import logging
 from collections import OrderedDict
 
-# 配置日志（结构化格式：时间 / 级别 / logger / 消息）
+# 配置日志（结构化格式：时间 / 级别 / logger / 消息；容器内统一输出到 stdout）
 logging.basicConfig(
-    level=logging.INFO,
+    level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
     format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
+    handlers=[logging.StreamHandler(sys.stdout)],
+    force=True,
 )
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,11 @@ try:
     load_dotenv(os.path.join(_project_root, ".env"), override=True)  # 项目 .env 权威，覆盖沙箱注入的错误 key
 except ImportError:
     pass
+
+# 启动自检放在所有组件实例化之前：数据库/目录/配置不可用时给出明确原因并退出，
+# 而不是在 import deps 时抛一段 FileNotFoundError 栈（P0-7）
+from src.core import deploy_check
+deploy_check.enforce()
 
 from src.core import (
     ProjectManager, ModelManager, WorkflowEngine, 
@@ -82,7 +89,7 @@ from src.core.rate_limiter import limiter, rate_limit_exceeded_handler
 
 # 不需要认证的路径
 PUBLIC_PATHS = {
-    "/", "/health",
+    "/", "/health", "/ready",
     "/metrics",
     "/auth/register", "/auth/login", "/auth/me",
     "/docs", "/openapi.json", "/redoc",
@@ -174,7 +181,7 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             from datetime import datetime as _dt
             _stats["started_at"] = _dt.now().isoformat()
         # 跳过健康检查与静态资源，避免噪音
-        if path in ("/", "/health") or path.startswith(("/docs", "/redoc", "/openapi.json", "/static/")):
+        if path in ("/", "/health", "/ready") or path.startswith(("/docs", "/redoc", "/openapi.json", "/static/")):
             return await call_next(request)
 
         import time

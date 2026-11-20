@@ -60,7 +60,7 @@ async def root():
 
 @router.get("/health")
 async def health_check():
-    """健康检查：含进程身份，可用于确认代码是否已加载"""
+    """存活检查（liveness）：只证明进程在跑，不探测数据库/磁盘等依赖"""
     return {
         "status": "healthy",
         "agents_loaded": len(agents),
@@ -69,3 +69,65 @@ async def health_check():
         "uptime_seconds": int(time.time() - _PROCESS_STARTED_TS),
         "version": _app_version(),
     }
+
+
+def _probe_dir(path: str) -> tuple:
+    """目录可写探测：写一个临时文件并删掉"""
+    import tempfile
+    try:
+        os.makedirs(path, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path, prefix=".ready_probe_", delete=True) as f:
+            f.write(b"ok")
+        return True, ""
+    except Exception as exc:
+        return False, str(exc)[:160]
+
+
+@router.get("/ready")
+async def readiness_check():
+    """就绪检查（readiness）：数据库、数据目录、项目目录、模型配置都会真实探测。
+
+    任一依赖不可用返回 503，避免编排/健康检查把「进程活着但不可服务」当成健康。
+    """
+    from src.core import db
+    from src.config import DATA_DIR, PROJECTS_DIR, CONFIG_PATH
+
+    checks = {}
+    ok = True
+
+    try:
+        info = db.healthcheck()
+        checks["database"] = {"ok": True, **db.describe(), "latency_ms": info["latency_ms"]}
+    except Exception as exc:
+        ok = False
+        checks["database"] = {"ok": False, "error": str(exc)[:200], **db.describe()}
+
+    for name, path in (("data_dir", str(DATA_DIR)), ("projects_dir", str(PROJECTS_DIR))):
+        passed, err = _probe_dir(path)
+        checks[name] = {"ok": passed, "path": path}
+        if not passed:
+            checks[name]["error"] = err
+            ok = False
+
+    config_ok = True
+    config_error = ""
+    if CONFIG_PATH.exists():
+        try:
+            json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            config_ok = False
+            config_error = str(exc)[:160]
+    checks["model_config"] = {"ok": config_ok, "path": str(CONFIG_PATH)}
+    if config_error:
+        checks["model_config"]["error"] = config_error
+        ok = False
+
+    return JSONResponse(
+        status_code=200 if ok else 503,
+        content={
+            "status": "ready" if ok else "not_ready",
+            "pid": os.getpid(),
+            "version": _app_version(),
+            "checks": checks,
+        },
+    )

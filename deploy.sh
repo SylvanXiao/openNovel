@@ -79,7 +79,7 @@ else
   echo "==> [5/5] 等待后端健康检查（最多 60 秒）"
   OK=0
   for i in $(seq 1 20); do
-    if curl -s -m 3 http://localhost:8003/health >/dev/null 2>&1; then
+    if curl -s -m 3 -f http://localhost:8003/ready >/dev/null 2>&1; then
       OK=1
       break
     fi

@@ -73,7 +73,8 @@ $ok = $false
 if (-not $NoHealth) {
     for ($i = 0; $i -lt 20; $i++) {
         try {
-            $resp = Invoke-WebRequest -Uri "http://localhost:8003/health" -TimeoutSec 3 -UseBasicParsing
+            # 用就绪检查而不是存活检查：数据库/目录不可用时 503，避免误报部署成功
+            $resp = Invoke-WebRequest -Uri "http://localhost:8003/ready" -TimeoutSec 5 -UseBasicParsing
             if ($resp.StatusCode -eq 200) { $ok = $true; break }
         } catch { Start-Sleep -Seconds 3 }
     }

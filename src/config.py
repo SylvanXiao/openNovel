@@ -90,7 +90,7 @@ REVIEW_TYPES = ["all", "plot", "character", "writing", "consistency"]
 
 # 公开路径（不需要认证）
 PUBLIC_PATHS = {
-    "/", "/health",
+    "/", "/health", "/ready",
     "/auth/register", "/auth/login", "/auth/me",
     "/docs", "/openapi.json", "/redoc",
 }

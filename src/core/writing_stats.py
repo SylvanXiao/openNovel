@@ -6,6 +6,7 @@
 import os
 import json
 from typing import Dict, List, Optional
+from src.core import storage
 from dataclasses import dataclass, asdict
 from datetime import datetime, timedelta
 from collections import defaultdict
@@ -52,12 +53,11 @@ class WritingStats:
         self.sessions = []
         
         sessions_file = os.path.join(self.stats_dir, "writing_sessions.json")
-        if os.path.exists(sessions_file):
-            with open(sessions_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for session_data in data.get("sessions", []):
-                    session = WritingSession(**session_data)
-                    self.sessions.append(session)
+        data = storage.read_json(sessions_file, default=None)
+        if isinstance(data, dict):
+            for session_data in data.get("sessions", []):
+                session = WritingSession(**session_data)
+                self.sessions.append(session)
         
         self._loaded = True
     
@@ -72,8 +72,7 @@ class WritingStats:
             "sessions": [asdict(s) for s in self.sessions],
         }
         
-        with open(sessions_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        storage.write_json(sessions_file, data)
     
     def record_session(self, date: str, start_time: str, end_time: str,
                        words: int, chapter: str = "",

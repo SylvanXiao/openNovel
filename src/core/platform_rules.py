@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from typing import Dict, List, Optional
+from src.core import storage
 
 # 平台收录口径：单一数据源，story_tools 等处统一引用，避免同一平台出现两套数字
 PLATFORM_WORD_LIMITS: Dict[str, dict] = {
@@ -97,8 +98,7 @@ def check_publish_readiness(
 
     path = chapter_path(project_dir, vol, ch)
     if content is None and path:
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
+        content = storage.read_text(path, default="") or ""
     body = content or ""
 
     # 1) 章节文件存在性

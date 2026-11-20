@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import json
+from src.core import storage
 import time
 
 logger = logging.getLogger(__name__)
@@ -249,11 +250,8 @@ def store_workbuddy_cred(access_token: str, refresh_token: str = "", expires_at:
             "account": account or {},
             "updated_at": int(time.time()),
         }
-        # 先写临时文件再原子替换，避免写一半损坏
-        tmp = WORKBUDDY_CRED_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, WORKBUDDY_CRED_FILE)
+        # 原子写（FileStore 内部临时文件 + 替换，避免写一半损坏）
+        storage.write_json(WORKBUDDY_CRED_FILE, data)
         logger.info("WorkBuddy 凭据已写入 %s", WORKBUDDY_CRED_FILE)
         return True
     except Exception as exc:
@@ -267,9 +265,8 @@ def load_workbuddy_cred() -> dict:
     result = {"access_token": "", "refresh_token": "", "expires_at": 0, "account": {}}
     # 1) 主目录文件
     try:
-        if os.path.exists(WORKBUDDY_CRED_FILE):
-            with open(WORKBUDDY_CRED_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
+        data = storage.read_json(WORKBUDDY_CRED_FILE, default=None)
+        if isinstance(data, dict):
             result["access_token"] = data.get("access_token") or ""
             result["refresh_token"] = data.get("refresh_token") or ""
             result["expires_at"] = int(data.get("expires_at") or 0)
@@ -293,8 +290,8 @@ def load_workbuddy_cred() -> dict:
 def clear_workbuddy_cred() -> None:
     """删除 WorkBuddy 凭据（文件 + 密钥环）。"""
     try:
-        if os.path.exists(WORKBUDDY_CRED_FILE):
-            os.remove(WORKBUDDY_CRED_FILE)
+        if storage.exists(WORKBUDDY_CRED_FILE):
+            storage.delete(WORKBUDDY_CRED_FILE)
     except Exception:
         pass
     delete_secret("workbuddy")

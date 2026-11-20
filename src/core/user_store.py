@@ -18,6 +18,8 @@ import sqlite3
 import threading
 from typing import Optional
 
+from src.core import storage
+
 from src.config import DATA_DIR as _CONFIG_DATA_DIR
 
 _DATA_DIR = str(_CONFIG_DATA_DIR)
@@ -107,8 +109,9 @@ def _migrate_from_json(conn: sqlite3.Connection) -> None:
     # users：按 id 补入缺失用户（保留 DB 已有记录）
     if os.path.exists(USERS_FILE):
         try:
-            with open(USERS_FILE, "r", encoding="utf-8") as f:
-                users = json.load(f)
+            users = storage.read_json(USERS_FILE, default=None)
+            if not isinstance(users, dict):
+                raise ValueError("users.json 为空或格式错误")
             for uid, u in users.items():
                 cur.execute(
                     "INSERT OR IGNORE INTO users (id, username, password_hash, email, created_at, role) "
@@ -123,8 +126,9 @@ def _migrate_from_json(conn: sqlite3.Connection) -> None:
     # tokens：按 token 补入缺失项
     if os.path.exists(TOKENS_FILE):
         try:
-            with open(TOKENS_FILE, "r", encoding="utf-8") as f:
-                tokens = json.load(f)
+            tokens = storage.read_json(TOKENS_FILE, default=None)
+            if not isinstance(tokens, dict):
+                raise ValueError("tokens.json 为空或格式错误")
             now = __import__("datetime").datetime.now()
             for token, value in tokens.items():
                 if isinstance(value, dict):
@@ -145,8 +149,9 @@ def _migrate_from_json(conn: sqlite3.Connection) -> None:
     # user_projects：按主键补入缺失项
     if os.path.exists(USER_PROJECTS_FILE):
         try:
-            with open(USER_PROJECTS_FILE, "r", encoding="utf-8") as f:
-                mapping = json.load(f)
+            mapping = storage.read_json(USER_PROJECTS_FILE, default=None)
+            if not isinstance(mapping, dict):
+                raise ValueError("user_projects.json 为空或格式错误")
             for uid, projects in mapping.items():
                 for pid in projects or []:
                     cur.execute(

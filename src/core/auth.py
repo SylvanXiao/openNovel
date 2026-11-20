@@ -4,7 +4,6 @@ OpenNovel 用户认证模块
 简单的用户认证实现（无需外部依赖）
 """
 import os
-import json
 import re
 import hashlib
 import secrets
@@ -43,15 +42,6 @@ try:
     user_store.delete_expired_tokens(datetime.now().isoformat())
 except Exception:
     pass
-
-
-
-def _atomic_write_json(path: str, obj: Any) -> None:
-    """原子写 JSON：先写临时文件再替换，避免写一半崩溃损坏数据"""
-    tmp_path = path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, path)
 
 
 @dataclass

@@ -12,6 +12,7 @@ import asyncio
 import logging
 import aiohttp
 from typing import Dict, List, Optional, Any
+from src.core import storage
 from functools import lru_cache
 from .model_router import ModelRouter, TaskComplexity, ModelCallResult
 from .secret_store import resolve_secret
@@ -62,13 +63,12 @@ class ModelManager:
         import os
         # 首次运行引导：config/agent-config.json 不入库（避免密钥泄露），
         # 缺失时从同目录 agent-config.example.json 复制一份占位配置，用户再填密钥。
-        if not os.path.exists(config_path):
+        if not storage.exists(config_path):
             example = os.path.join(os.path.dirname(config_path), "agent-config.example.json")
-            if os.path.exists(example):
+            if storage.exists(example):
                 try:
-                    import shutil
-                    os.makedirs(os.path.dirname(config_path), exist_ok=True)
-                    shutil.copyfile(example, config_path)
+                    storage.make_dirs(os.path.dirname(config_path))
+                    storage.copy(example, config_path)
                     logging.getLogger(__name__).info(
                         "未找到 %s，已从 agent-config.example.json 创建（请填入 API Key 或用环境变量注入）",
                         config_path,
@@ -76,8 +76,7 @@ class ModelManager:
                 except Exception as _e:  # noqa: BLE001
                     logging.getLogger(__name__).warning("创建模型配置失败: %s", _e)
         try:
-            with open(config_path, "r", encoding="utf-8-sig") as f:
-                self.config = json.load(f)
+            self.config = storage.read_json(config_path, encoding="utf-8-sig", default=None) or {}
             
             # 处理模型凭证，支持环境变量
             creds = []

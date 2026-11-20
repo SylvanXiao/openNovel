@@ -6,6 +6,7 @@
 import os
 import json
 from typing import Dict, List, Optional
+from src.core import storage
 from datetime import datetime
 
 
@@ -25,11 +26,10 @@ def scan_project(project_id: str, projects_root: str = "./projects") -> Dict:
         return {"error": "项目不存在"}
     
     # 读取项目元信息
-    project_info = {}
     project_file = os.path.join(project_dir, "project.json")
-    if os.path.exists(project_file):
-        with open(project_file, "r", encoding="utf-8") as f:
-            project_info = json.load(f)
+    project_info = storage.read_json(project_file, default=None)
+    if not isinstance(project_info, dict):
+        project_info = {}
     
     # 扫描章节
     chapters = _scan_chapters(project_dir)
@@ -107,28 +107,27 @@ def _scan_settings(project_dir: str) -> Dict:
     
     # 世界观设定
     world_file = os.path.join(settings_dir, "world.md")
-    if os.path.exists(world_file):
-        with open(world_file, "r", encoding="utf-8") as f:
-            settings["world"] = f.read()[:500]  # 只取前500字
+    content = storage.read_text(world_file, default=None)
+    if content is not None:
+        settings["world"] = content[:500]  # 只取前500字
     
     # 角色设定
     characters_dir = os.path.join(settings_dir, "characters")
-    if os.path.exists(characters_dir):
-        for char_file in sorted(os.listdir(characters_dir)):
+    if storage.exists(characters_dir):
+        for char_file in sorted(storage.list_dir(characters_dir)):
             if char_file.endswith(".md"):
                 char_path = os.path.join(characters_dir, char_file)
-                with open(char_path, "r", encoding="utf-8") as f:
-                    content = f.read()[:300]
+                content = (storage.read_text(char_path, default="") or "")[:300]
                 settings["characters"].append({
                     "name": char_file.replace(".md", ""),
                     "preview": content,
                 })
-    
+
     # 大纲
     outline_file = os.path.join(settings_dir, "outline.md")
-    if os.path.exists(outline_file):
-        with open(outline_file, "r", encoding="utf-8") as f:
-            settings["outline"] = f.read()[:500]
+    content = storage.read_text(outline_file, default=None)
+    if content is not None:
+        settings["outline"] = content[:500]
     
     return settings
 

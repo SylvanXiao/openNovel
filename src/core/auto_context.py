@@ -7,6 +7,7 @@ import os
 import json
 import re
 from typing import Dict, List, Optional, Tuple
+from src.core import storage
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -62,11 +63,9 @@ class AutoContextManager:
     def _load_world_setting(self):
         """加载世界观设定"""
         world_file = os.path.join(self.project_dir, "settings", "world.md")
-        if not os.path.exists(world_file):
+        content = storage.read_text(world_file, default=None)
+        if content is None:
             return
-        
-        with open(world_file, "r", encoding="utf-8") as f:
-            content = f.read()
         
         # 提取关键设定点
         key_points = self._extract_key_points(content)
@@ -82,18 +81,17 @@ class AutoContextManager:
     def _load_characters(self):
         """加载角色设定"""
         characters_dir = os.path.join(self.project_dir, "settings", "characters")
-        if not os.path.exists(characters_dir):
+        if not storage.exists(characters_dir):
             return
-        
-        for char_file in os.listdir(characters_dir):
+
+        for char_file in storage.list_dir(characters_dir):
             if not char_file.endswith(".md"):
                 continue
-            
+
             char_name = char_file.replace(".md", "")
             char_path = os.path.join(characters_dir, char_file)
-            
-            with open(char_path, "r", encoding="utf-8") as f:
-                content = f.read()
+
+            content = storage.read_text(char_path, default="") or ""
             
             # 提取角色关键信息
             summary = self._summarize_character(content)
@@ -109,11 +107,9 @@ class AutoContextManager:
     def _load_outline(self):
         """加载大纲"""
         outline_file = os.path.join(self.project_dir, "settings", "outline.md")
-        if not os.path.exists(outline_file):
+        content = storage.read_text(outline_file, default=None)
+        if content is None:
             return
-        
-        with open(outline_file, "r", encoding="utf-8") as f:
-            content = f.read()
         
         # 提取大纲关键节点
         key_points = self._extract_key_points(content)
@@ -129,26 +125,25 @@ class AutoContextManager:
     def _scan_chapters(self):
         """扫描章节，提取伏笔和关键情节"""
         chapters_dir = os.path.join(self.project_dir, "chapters")
-        if not os.path.exists(chapters_dir):
+        if not storage.exists(chapters_dir):
             # 兼容旧目录
             chapters_dir = os.path.join(self.project_dir, "章节")
-            if not os.path.exists(chapters_dir):
+            if not storage.exists(chapters_dir):
                 return
-        
+
         # 只扫描最近几章
         recent_chapters = []
-        for volume in sorted(os.listdir(chapters_dir))[-2:]:
+        for volume in sorted(storage.list_dir(chapters_dir))[-2:]:
             volume_path = os.path.join(chapters_dir, volume)
             if not os.path.isdir(volume_path):
                 continue
-            for chapter in sorted(os.listdir(volume_path))[-5:]:
+            for chapter in sorted(storage.list_dir(volume_path))[-5:]:
                 if chapter.endswith(".md"):
                     recent_chapters.append(os.path.join(volume_path, chapter))
-        
+
         # 从最近章节提取伏笔
         for chapter_path in recent_chapters[-3:]:
-            with open(chapter_path, "r", encoding="utf-8") as f:
-                content = f.read()
+            content = storage.read_text(chapter_path, default="") or ""
             
             # 提取伏笔
             foreshadowings = self._extract_foreshadowing(content)

@@ -7,6 +7,7 @@ import os
 import json
 import hashlib
 from typing import Dict, List, Optional, Tuple
+from src.core import storage
 from dataclasses import dataclass, asdict
 from datetime import datetime
 
@@ -58,12 +59,11 @@ class KnowledgeBase:
         self.entries = {}
         
         kb_file = os.path.join(self.kb_dir, "index.json")
-        if os.path.exists(kb_file):
-            with open(kb_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for entry_data in data.get("entries", []):
-                    entry = KnowledgeEntry(**entry_data)
-                    self.entries[entry.id] = entry
+        data = storage.read_json(kb_file, default=None)
+        if isinstance(data, dict):
+            for entry_data in data.get("entries", []):
+                entry = KnowledgeEntry(**entry_data)
+                self.entries[entry.id] = entry
         
         self._loaded = True
     
@@ -78,8 +78,7 @@ class KnowledgeBase:
             "entries": [e.to_dict() for e in self.entries.values()],
         }
         
-        with open(kb_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        storage.write_json(kb_file, data)
     
     def add_entry(self, title: str, content: str, category: str = "reference",
                   source: str = "user", tags: List[str] = None) -> KnowledgeEntry:

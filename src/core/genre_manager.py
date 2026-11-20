@@ -13,6 +13,7 @@
 import os
 import json
 from typing import Dict, Any, List, Optional
+from src.core import storage
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 
@@ -436,15 +437,16 @@ class GenreManager:
     
     def _load_custom_configs(self):
         """加载自定义题材配置"""
-        if os.path.exists(self.config_dir):
-            for filename in os.listdir(self.config_dir):
+        if storage.exists(self.config_dir):
+            for filename in storage.list_dir(self.config_dir):
                 if filename.endswith(".json"):
                     filepath = os.path.join(self.config_dir, filename)
                     try:
-                        with open(filepath, "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                            config = GenreConfig.from_dict(data)
-                            self.custom_configs[config.name] = config
+                        data = storage.read_json(filepath, default=None)
+                        if not isinstance(data, dict):
+                            continue
+                        config = GenreConfig.from_dict(data)
+                        self.custom_configs[config.name] = config
                     except Exception as e:
                         print(f"Failed to load genre config {filename}: {e}")
     
@@ -469,11 +471,10 @@ class GenreManager:
     
     def save_custom_genre(self, config: GenreConfig):
         """保存自定义题材配置"""
-        os.makedirs(self.config_dir, exist_ok=True)
+        storage.make_dirs(self.config_dir)
         filepath = os.path.join(self.config_dir, f"{config.name}.json")
-        
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(config.to_dict(), f, ensure_ascii=False, indent=2)
+
+        storage.write_json(filepath, config.to_dict())
         
         self.custom_configs[config.name] = config
     

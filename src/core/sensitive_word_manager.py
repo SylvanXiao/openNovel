@@ -6,6 +6,7 @@
 import os
 import json
 from typing import Dict, List, Optional
+from src.core import storage
 from dataclasses import dataclass, asdict
 from datetime import datetime
 
@@ -77,12 +78,11 @@ class SensitiveWordManager:
         
         # 加载用户自定义词库
         custom_file = os.path.join(self.data_dir, "custom_words.json")
-        if os.path.exists(custom_file):
-            with open(custom_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for word_data in data.get("words", []):
-                    word = SensitiveWord(**word_data)
-                    self.words[word.word] = word
+        data = storage.read_json(custom_file, default=None)
+        if isinstance(data, dict):
+            for word_data in data.get("words", []):
+                word = SensitiveWord(**word_data)
+                self.words[word.word] = word
         
         self._loaded = True
     
@@ -102,8 +102,7 @@ class SensitiveWordManager:
             "words": list(custom_words.values()),
         }
         
-        with open(custom_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        storage.write_json(custom_file, data)
     
     def add_word(self, word: str, category: str = "自定义",
                  level: int = 2) -> SensitiveWord:

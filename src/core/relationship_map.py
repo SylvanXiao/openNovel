@@ -6,6 +6,7 @@
 import os
 import json
 from typing import Dict, List, Optional, Tuple
+from src.core import storage
 from dataclasses import dataclass, asdict
 from datetime import datetime
 
@@ -78,21 +79,19 @@ class CharacterRelationshipMap:
         
         # 加载角色
         char_file = os.path.join(self.rm_dir, "characters.json")
-        if os.path.exists(char_file):
-            with open(char_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for char_data in data.get("characters", []):
-                    char = Character(**char_data)
-                    self.characters[char.name] = char
-        
+        data = storage.read_json(char_file, default=None)
+        if isinstance(data, dict):
+            for char_data in data.get("characters", []):
+                char = Character(**char_data)
+                self.characters[char.name] = char
+
         # 加载关系
         rel_file = os.path.join(self.rm_dir, "relationships.json")
-        if os.path.exists(rel_file):
-            with open(rel_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for rel_data in data.get("relationships", []):
-                    rel = Relationship(**rel_data)
-                    self.relationships.append(rel)
+        data = storage.read_json(rel_file, default=None)
+        if isinstance(data, dict):
+            for rel_data in data.get("relationships", []):
+                rel = Relationship(**rel_data)
+                self.relationships.append(rel)
         
         self._loaded = True
     
@@ -107,8 +106,7 @@ class CharacterRelationshipMap:
             "updated_at": datetime.now().isoformat(),
             "characters": [asdict(c) for c in self.characters.values()],
         }
-        with open(char_file, "w", encoding="utf-8") as f:
-            json.dump(char_data, f, ensure_ascii=False, indent=2)
+        storage.write_json(char_file, char_data)
         
         # 保存关系
         rel_file = os.path.join(self.rm_dir, "relationships.json")
@@ -117,8 +115,7 @@ class CharacterRelationshipMap:
             "updated_at": datetime.now().isoformat(),
             "relationships": [asdict(r) for r in self.relationships],
         }
-        with open(rel_file, "w", encoding="utf-8") as f:
-            json.dump(rel_data, f, ensure_ascii=False, indent=2)
+        storage.write_json(rel_file, rel_data)
     
     def add_character(self, name: str, role: str = "配角",
                       description: str = "") -> Character:

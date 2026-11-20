@@ -13,6 +13,7 @@ import asyncio
 import aiohttp
 import logging
 from typing import Dict, List, Optional, Any, Callable
+from src.core import storage
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
@@ -170,9 +171,9 @@ class ModelRouter:
         """加载配置"""
         import os
         try:
-            with open(self.config_path, "r", encoding="utf-8-sig") as f:
-                config = json.load(f)
-            
+            config = storage.read_json(self.config_path, encoding="utf-8-sig", default=None)
+            if config is None:
+                config = {}
             credentials = config.get("model_credentials", [])
             
             for cred in credentials:

@@ -5,6 +5,7 @@
 """
 import os
 import json
+from src.core import storage
 from typing import Dict, List, Optional
 from dataclasses import dataclass, asdict
 from datetime import datetime
@@ -51,12 +52,11 @@ class StoryTimeline:
         self.events = []
         
         tl_file = os.path.join(self.timeline_dir, "timeline.json")
-        if os.path.exists(tl_file):
-            with open(tl_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for event_data in data.get("events", []):
-                    event = TimelineEvent(**event_data)
-                    self.events.append(event)
+        data = storage.read_json(tl_file, default=None)
+        if isinstance(data, dict):
+            for event_data in data.get("events", []):
+                event = TimelineEvent(**event_data)
+                self.events.append(event)
         
         self._loaded = True
     
@@ -71,8 +71,7 @@ class StoryTimeline:
             "events": [asdict(e) for e in self.events],
         }
         
-        with open(tl_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        storage.write_json(tl_file, data)
     
     def add_event(self, chapter: str, story_time: str, event: str,
                   characters: List[str] = None, importance: int = 2) -> TimelineEvent:

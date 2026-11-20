@@ -11,6 +11,7 @@
 import os
 import json
 import re
+from src.core import storage
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -296,14 +297,9 @@ class MemoryManager:
             status: 状态过滤 (planted/resolved/pending)，None则返回全部
         """
         foreshadow_file = os.path.join(self.tracking_dir, "伏笔追踪.json")
-        
-        if not os.path.exists(foreshadow_file):
-            return []
-        
-        try:
-            with open(foreshadow_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except:
+
+        data = storage.read_json(foreshadow_file, default=None)
+        if not isinstance(data, dict):
             return []
         
         results = []
@@ -334,14 +330,9 @@ class MemoryManager:
     def get_character_states(self) -> List[MemoryItem]:
         """获取角色当前状态"""
         state_file = os.path.join(self.tracking_dir, "角色状态.json")
-        
-        if not os.path.exists(state_file):
-            return []
-        
-        try:
-            with open(state_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except:
+
+        data = storage.read_json(state_file, default=None)
+        if not isinstance(data, dict):
             return []
         
         results = []
@@ -551,12 +542,11 @@ class MemoryManager:
                 filename = source or f"{item_type}.md"
             
             # 确保目录存在
-            os.makedirs(save_dir, exist_ok=True)
-            
+            storage.make_dirs(save_dir)
+
             # 写入文件
             filepath = os.path.join(save_dir, filename)
-            with open(filepath, "w", encoding="utf-8") as f:
-                f.write(content)
+            storage.write_text(filepath, content)
             
             # 清除缓存，确保下次读取最新内容
             self._cache.pop(filepath, None)
@@ -580,13 +570,12 @@ class MemoryManager:
         """读取文件（带缓存）"""
         if filepath in self._cache:
             return self._cache[filepath]
-        
+
         try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                content = f.read()
+            content = storage.read_text(filepath, default="")
             self._cache[filepath] = content
             return content
-        except Exception as e:
+        except Exception:
             return ""
     
     def _extract_section(self, content: str, topic: str) -> Optional[str]:

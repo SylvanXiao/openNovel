@@ -9,6 +9,8 @@ import shutil
 from datetime import datetime
 from typing import Optional, List, Dict
 
+from src.core import storage
+
 
 class VersionManager:
     """章节版本管理器"""
@@ -41,7 +43,7 @@ class VersionManager:
             版本信息
         """
         version_dir = self._get_chapter_version_dir(project_id, volume, chapter)
-        os.makedirs(version_dir, exist_ok=True)
+        storage.make_dirs(version_dir)
         
         # 获取当前版本号
         versions = self.list_versions(project_id, volume, chapter)
@@ -53,9 +55,8 @@ class VersionManager:
         meta_file = os.path.join(version_dir, f"v{version_num:03d}_{timestamp}.json")
         
         # 保存内容
-        with open(version_file, 'w', encoding='utf-8') as f:
-            f.write(content)
-        
+        storage.write_text(version_file, content)
+
         # 保存元数据
         meta = {
             "version": version_num,
@@ -65,8 +66,7 @@ class VersionManager:
             "word_count": len(content),
             "note": note or "自动保存",
         }
-        with open(meta_file, 'w', encoding='utf-8') as f:
-            json.dump(meta, f, ensure_ascii=False, indent=2)
+        storage.write_json(meta_file, meta)
         
         return meta
     
@@ -82,13 +82,13 @@ class VersionManager:
             return []
         
         versions = []
-        for filename in os.listdir(version_dir):
+        for filename in storage.list_dir(version_dir):
             if filename.endswith('.json'):
                 filepath = os.path.join(version_dir, filename)
                 try:
-                    with open(filepath, 'r', encoding='utf-8') as f:
-                        meta = json.load(f)
-                    versions.append(meta)
+                    meta = storage.read_json(filepath, default=None)
+                    if isinstance(meta, dict):
+                        versions.append(meta)
                 except:
                     pass
         
@@ -109,21 +109,21 @@ class VersionManager:
             return None
         
         # 查找对应版本的文件
-        for filename in os.listdir(version_dir):
+        for filename in storage.list_dir(version_dir):
             if filename.startswith(f"v{version:03d}_") and filename.endswith('.json'):
                 meta_file = os.path.join(version_dir, filename)
                 md_filename = filename.replace('.json', '.md')
                 md_file = os.path.join(version_dir, md_filename)
                 
                 try:
-                    with open(meta_file, 'r', encoding='utf-8') as f:
-                        meta = json.load(f)
-                    
+                    meta = storage.read_json(meta_file, default=None)
+                    if not isinstance(meta, dict):
+                        continue
+
                     content = ""
-                    if os.path.exists(md_file):
-                        with open(md_file, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                    
+                    if storage.exists(md_file):
+                        content = storage.read_text(md_file, default="") or ""
+
                     meta["content"] = content
                     return meta
                 except:
@@ -155,16 +155,15 @@ class VersionManager:
         current_content = ""
         current_title = target.get("title", "")
         
-        if os.path.exists(chapter_dir):
-            for filename in os.listdir(chapter_dir):
+        if storage.exists(chapter_dir):
+            for filename in storage.list_dir(chapter_dir):
                 if filename.endswith('.md'):
                     # 查找对应章节
                     import re
                     match = re.match(rf'第{chapter:03d}章', filename)
                     if match:
                         filepath = os.path.join(chapter_dir, filename)
-                        with open(filepath, 'r', encoding='utf-8') as f:
-                            current_content = f.read()
+                        current_content = storage.read_text(filepath, default="") or ""
                         # 提取标题
                         lines = current_content.strip().split('\n')
                         if lines and lines[0].startswith('#'):
@@ -179,15 +178,14 @@ class VersionManager:
         )
         
         # 写入回滚内容
-        if os.path.exists(chapter_dir):
-            for filename in os.listdir(chapter_dir):
+        if storage.exists(chapter_dir):
+            for filename in storage.list_dir(chapter_dir):
                 if filename.endswith('.md'):
                     import re
                     match = re.match(rf'第{chapter:03d}章', filename)
                     if match:
                         filepath = os.path.join(chapter_dir, filename)
-                        with open(filepath, 'w', encoding='utf-8') as f:
-                            f.write(target["content"])
+                        storage.write_text(filepath, target["content"])
                         break
         
         return {
@@ -219,7 +217,7 @@ class VersionManager:
                 md_file = os.path.join(version_dir, f"v{version_num:03d}_{timestamp}.md")
                 json_file = os.path.join(version_dir, f"v{version_num:03d}_{timestamp}.json")
                 
-                if os.path.exists(md_file):
-                    os.remove(md_file)
-                if os.path.exists(json_file):
-                    os.remove(json_file)
+                if storage.exists(md_file):
+                    storage.delete(md_file)
+                if storage.exists(json_file):
+                    storage.delete(json_file)

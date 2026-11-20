@@ -4,6 +4,7 @@
 """
 import json
 import os
+from src.core import storage
 from src.utils.atomic_io import atomic_write_json
 from datetime import datetime
 from typing import Dict, Any, List, Optional
@@ -97,28 +98,25 @@ class TrackingManager:
         """加载追踪数据"""
         # 加载伏笔
         foreshadow_file = os.path.join(self.tracking_dir, "伏笔追踪.json")
-        if os.path.exists(foreshadow_file):
-            with open(foreshadow_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.foreshadows = {
-                    k: Foreshadow.from_dict(v) for k, v in data.get("foreshadows", {}).items()
-                }
-        
+        data = storage.read_json(foreshadow_file, default=None)
+        if isinstance(data, dict):
+            self.foreshadows = {
+                k: Foreshadow.from_dict(v) for k, v in data.get("foreshadows", {}).items()
+            }
+
         # 加载角色状态
         character_file = os.path.join(self.tracking_dir, "角色状态.json")
-        if os.path.exists(character_file):
-            with open(character_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.characters = {
-                    k: CharacterState.from_dict(v) for k, v in data.get("characters", {}).items()
-                }
-        
+        data = storage.read_json(character_file, default=None)
+        if isinstance(data, dict):
+            self.characters = {
+                k: CharacterState.from_dict(v) for k, v in data.get("characters", {}).items()
+            }
+
         # 加载创作日志
         log_file = os.path.join(self.tracking_dir, "创作日志.json")
-        if os.path.exists(log_file):
-            with open(log_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.logs = [CreationLog(**log) for log in data.get("logs", [])]
+        data = storage.read_json(log_file, default=None)
+        if isinstance(data, dict):
+            self.logs = [CreationLog(**log) for log in data.get("logs", [])]
     
     def _save_foreshadows(self):
         """保存伏笔数据"""
@@ -485,46 +483,41 @@ class TruthFileManager:
         """加载所有真相文件"""
         # 加载世界状态
         state_file = os.path.join(self.tracking_dir, "current_state.json")
-        if os.path.exists(state_file):
-            with open(state_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.world_state = WorldState.from_dict(data)
-        
+        data = storage.read_json(state_file, default=None)
+        if isinstance(data, dict):
+            self.world_state = WorldState.from_dict(data)
+
         # 加载章节摘要
         summary_file = os.path.join(self.tracking_dir, "chapter_summaries.json")
-        if os.path.exists(summary_file):
-            with open(summary_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.chapter_summaries = [
-                    ChapterSummary.from_dict(s) for s in data.get("summaries", [])
-                ]
-        
+        data = storage.read_json(summary_file, default=None)
+        if isinstance(data, dict):
+            self.chapter_summaries = [
+                ChapterSummary.from_dict(s) for s in data.get("summaries", [])
+            ]
+
         # 加载资源账本
         resource_file = os.path.join(self.tracking_dir, "particle_ledger.json")
-        if os.path.exists(resource_file):
-            with open(resource_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.resources = {
-                    k: ResourceLedger.from_dict(v) for k, v in data.get("resources", {}).items()
-                }
-        
+        data = storage.read_json(resource_file, default=None)
+        if isinstance(data, dict):
+            self.resources = {
+                k: ResourceLedger.from_dict(v) for k, v in data.get("resources", {}).items()
+            }
+
         # 加载角色交互矩阵
         matrix_file = os.path.join(self.tracking_dir, "character_matrix.json")
-        if os.path.exists(matrix_file):
-            with open(matrix_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.interactions = [
-                    CharacterInteraction.from_dict(i) for i in data.get("interactions", [])
-                ]
-        
+        data = storage.read_json(matrix_file, default=None)
+        if isinstance(data, dict):
+            self.interactions = [
+                CharacterInteraction.from_dict(i) for i in data.get("interactions", [])
+            ]
+
         # 加载情感弧线
         arc_file = os.path.join(self.tracking_dir, "emotional_arcs.json")
-        if os.path.exists(arc_file):
-            with open(arc_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                self.emotional_arcs = [
-                    EmotionalArc.from_dict(a) for a in data.get("arcs", [])
-                ]
+        data = storage.read_json(arc_file, default=None)
+        if isinstance(data, dict):
+            self.emotional_arcs = [
+                EmotionalArc.from_dict(a) for a in data.get("arcs", [])
+            ]
     
     # ========== 世界状态 ==========
     
@@ -843,11 +836,10 @@ class TruthFileManager:
             self.snapshots_dir,
             f"chapter_{volume:02d}_{chapter:03d}.json"
         )
-        if not os.path.exists(snapshot_file):
+        if not storage.exists(snapshot_file):
             return None
-        
-        with open(snapshot_file, "r", encoding="utf-8") as f:
-            return json.load(f)
+
+        return storage.read_json(snapshot_file, default=None)
     
     def restore_from_snapshot(self, chapter: int, volume: int = 1) -> bool:
         """从快照恢复状态"""
@@ -881,17 +873,18 @@ class TruthFileManager:
     def list_snapshots(self) -> List[Dict[str, Any]]:
         """列出所有快照"""
         snapshots = []
-        for filename in os.listdir(self.snapshots_dir):
+        for filename in storage.list_dir(self.snapshots_dir):
             if filename.startswith("chapter_") and filename.endswith(".json"):
                 filepath = os.path.join(self.snapshots_dir, filename)
-                with open(filepath, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    snapshots.append({
-                        "file": filename,
-                        "chapter": data.get("chapter"),
-                        "volume": data.get("volume"),
-                        "created_at": data.get("created_at")
-                    })
+                data = storage.read_json(filepath, default=None)
+                if not isinstance(data, dict):
+                    continue
+                snapshots.append({
+                    "file": filename,
+                    "chapter": data.get("chapter"),
+                    "volume": data.get("volume"),
+                    "created_at": data.get("created_at")
+                })
         return sorted(snapshots, key=lambda s: (s["volume"], s["chapter"]))
     
     # ========== 综合查询 ==========

@@ -6,6 +6,7 @@
 import os
 import json
 import re
+from src.core import storage
 from typing import Dict, List, Optional
 from dataclasses import dataclass, asdict
 from datetime import datetime
@@ -69,12 +70,11 @@ class ForeshadowingTracker:
         self.items = []
         
         fs_file = os.path.join(self.fs_dir, "foreshadowings.json")
-        if os.path.exists(fs_file):
-            with open(fs_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for item_data in data.get("items", []):
-                    item = Foreshadowing(**item_data)
-                    self.items.append(item)
+        data = storage.read_json(fs_file, default=None)
+        if isinstance(data, dict):
+            for item_data in data.get("items", []):
+                item = Foreshadowing(**item_data)
+                self.items.append(item)
         
         self._loaded = True
     
@@ -89,9 +89,7 @@ class ForeshadowingTracker:
             "items": [asdict(item) for item in self.items],
         }
         
-        with open(fs_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    
+        storage.write_json(fs_file, data)    
     def extract_from_text(self, text: str, chapter: str) -> List[Foreshadowing]:
         """
         从章节文本中提取伏笔

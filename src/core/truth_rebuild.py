@@ -10,6 +10,7 @@ import os
 import re
 from typing import Any, Dict
 
+from src.core import storage
 from src.agents.bimo_agent import _SUMMARY_PLACEHOLDER_ITEMS
 from src.core.tracking_manager import ChapterSummary
 from src.utils.output_cleaner import count_effective_chars
@@ -54,8 +55,9 @@ async def rebuild_chapter_summary(project_dir: str, volume: int, chapter: int,
         return {"ok": False, "error": f"卷{volume}第{chapter}章未找到"}
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            raw = f.read()
+        raw = storage.read_text(path, default=None)
+        if raw is None:
+            return {"ok": False, "error": "读取章节失败: 文件不可读"}
     except Exception as e:
         return {"ok": False, "error": f"读取章节失败: {e}"}
 

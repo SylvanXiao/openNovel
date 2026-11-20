@@ -104,6 +104,34 @@ async def require_auth(request: Request) -> dict:
     return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
 
 
+def user_can_access_project(user, project_id: str) -> bool:
+    """判断用户是否有权访问指定项目。
+
+    规则：admin 放行；其余按 user_projects 归属表判定。
+    归属关系是创建项目时写入的（auth.add_project_to_user）。
+    """
+    if not user or not project_id:
+        return False
+    uid = user.get("id") if isinstance(user, dict) else getattr(user, "id", None)
+    role = (user.get("role") if isinstance(user, dict) else getattr(user, "role", "user")) or "user"
+    if not uid:
+        return False
+    if role == "admin":
+        return True
+    try:
+        from src.core import user_store
+        return project_id in set(user_store.get_user_projects(uid))
+    except Exception:  # noqa: BLE001
+        # 归属表不可用时按拒绝处理，避免越权读取
+        return False
+
+
+def assert_project_access(user, project_id: str) -> None:
+    """无权访问时抛出 403（供依赖或中间件复用）"""
+    if not user_can_access_project(user, project_id):
+        raise HTTPException(status_code=403, detail="无权访问该项目")
+
+
 def _attach_policy(d: dict) -> None:
     """附加用户「对话自动调用」档位（默认 balanced），供意图执行三档链路使用。"""
     try:

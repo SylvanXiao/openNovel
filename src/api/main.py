@@ -60,6 +60,7 @@ from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
     get_memory_manager, _validate_project_id, require_auth,
+    user_can_access_project,
 )
 
 from src.core.auth import (
@@ -99,6 +100,15 @@ async def _is_public_path(path: str, method: str = "GET") -> bool:
         return True
     return False
 
+
+# 从路径中提取项目 ID：/projects/<id>/...（兼容带 /api 前缀的调用）
+_PROJECT_PATH_RE = re.compile(r"^/(?:api/)?projects/([A-Za-z0-9_-]{1,64})(?:/|$)")
+
+
+def _project_id_from_path(path: str) -> str | None:
+    m = _PROJECT_PATH_RE.match(path)
+    return m.group(1) if m else None
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """认证中间件 — 自动保护所有非公开端点"""
     async def dispatch(self, request: Request, call_next):
@@ -130,6 +140,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
         
         # 将用户信息注入 request state
         request.state.user = user
+
+        # 项目级归属校验：路径里带 project_id 的接口，非本人项目一律 403。
+        # 公开路径（如封面 GET）在上面已跳过，不会走到这里。
+        project_id = _project_id_from_path(path)
+        if project_id and not user_can_access_project(user, project_id):
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=403, content={"detail": "无权访问该项目"})
+
         return await call_next(request)
 
 

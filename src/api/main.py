@@ -144,11 +144,18 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # 项目级归属校验：路径里带 project_id 的接口，非本人项目一律 403。
         # 公开路径（如封面 GET）在上面已跳过，不会走到这里。
         project_id = _project_id_from_path(path)
-        if project_id and not user_can_access_project(user, project_id):
-            from fastapi.responses import JSONResponse
-            return JSONResponse(status_code=403, content={"detail": "无权访问该项目"})
+        if project_id:
+            if not user_can_access_project(user, project_id):
+                from fastapi.responses import JSONResponse
+                return JSONResponse(status_code=403, content={"detail": "无权访问该项目"})
+            # 把「当前项目」绑定到本次请求上下文：并发请求各持一份，不再互相覆盖
+            project_manager.set_current_project(project_id)
 
-        return await call_next(request)
+        try:
+            return await call_next(request)
+        finally:
+            if project_id:
+                project_manager.clear_current_project()
 
 
 class RequestLogMiddleware(BaseHTTPMiddleware):

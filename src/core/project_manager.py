@@ -2,6 +2,7 @@
 import json
 import os
 import threading
+import contextvars
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, asdict
@@ -66,12 +67,37 @@ class ProjectManager:
     """
     def __init__(self, projects_root="./projects"):
         self.projects_root = projects_root
-        self.current_project = None
+        # current_project 改为「请求上下文内」状态：同一个进程内不同请求
+        # 各持一份，互不覆盖（原实现是进程级单值，多用户并发会串项目）。
+        self._current_var: contextvars.ContextVar = contextvars.ContextVar(
+            f"current_project_{id(self)}", default=None
+        )
         self.world_settings = {}
         self.characters = []
         self.volumes = []
         self._lock = threading.RLock()
         os.makedirs(projects_root, exist_ok=True)
+
+    @property
+    def current_project(self):
+        """当前请求上下文里的项目（进程内按请求隔离，非全局共享）"""
+        return self._current_var.get()
+
+    @current_project.setter
+    def current_project(self, value):
+        self._current_var.set(value)
+
+    def set_current_project(self, project_id: Optional[str]) -> Optional["ProjectInfo"]:
+        """按 project_id 显式设置上下文项目；传 None 表示清空。返回该项目的 ProjectInfo"""
+        if not project_id:
+            self._current_var.set(None)
+            return None
+        info = self._read_project(project_id)
+        self._current_var.set(info)
+        return info
+
+    def clear_current_project(self) -> None:
+        self._current_var.set(None)
 
     def create_project(self, name, genre, style, mode="inspiration", target_words=500000, chapter_words=3000):
         project_id = str(uuid.uuid4())[:8]

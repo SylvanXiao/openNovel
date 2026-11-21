@@ -11,7 +11,6 @@ COPY . .
 # Next 的 rewrites 在构建时固化，运行时再传 BACKEND_URL 不生效
 ARG BACKEND_URL=http://backend:8003
 ENV BACKEND_URL=$BACKEND_URL
-ENV NEXT_PUBLIC_API_URL=http://localhost:8003
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

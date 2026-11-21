@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { API_BASE } from '@/lib/apiBase';
 
 export interface ChapterMetadata {
   volume: number;
@@ -55,7 +56,7 @@ export function useChapterContext(options: UseChapterContextOptions = {}) {
     setError(null);
 
     try {
-      const data = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010'}/projects/${projectId}/chapters/${volume}/${chapter}/metadata`, { headers: getAuthHeaders() });
+      const data = await fetch(`${API_BASE}/projects/${projectId}/chapters/${volume}/${chapter}/metadata`, { headers: getAuthHeaders() });
       const result = await data.json();
 
       if (result) {
@@ -79,7 +80,7 @@ export function useChapterContext(options: UseChapterContextOptions = {}) {
     setError(null);
 
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
+      const apiUrl = API_BASE;
       const response = await fetch(`${apiUrl}/projects/${projectId}/chapters/${volume}/${chapter}`, { headers: getAuthHeaders() });
 
       if (response.ok) {
@@ -117,7 +118,7 @@ export function useChapterContext(options: UseChapterContextOptions = {}) {
     setError(null);
 
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
+      const apiUrl = API_BASE;
       const response = await fetch(`${apiUrl}/projects/${projectId}/chapters/${volume}/${chapter}/content`, {
         method: 'PUT',
         headers: getAuthHeaders(true),

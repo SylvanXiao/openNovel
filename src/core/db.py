@@ -89,10 +89,20 @@ def connect() -> Any:
 def _is_alive(conn: Any) -> bool:
     try:
         if dialect() == "postgres":
-            return not conn.closed
+            return not conn.closed and not getattr(conn, "broken", False)
         return True
     except Exception:
         return False
+
+
+def _drop_after_failure() -> None:
+    """连接出错后丢弃本线程连接：下次调用重新建连。
+
+    PG 重启/网络闪断后，旧 socket 可能既不 closed 也不 broken，只有真正执行 SQL
+    才报错。这里主动丢弃，保证「依赖恢复后下一次请求可用」，而不是要重启整个进程。
+    """
+    if dialect() == "postgres":
+        close()
 
 
 def _close_quietly(conn: Any) -> None:
@@ -138,21 +148,33 @@ def _q(sql: str) -> str:
 def execute(sql: str, params: Sequence[Any] = (), commit: bool = True) -> Any:
     """执行写语句，返回游标（rowcount 可用）"""
     with _lock:
-        conn = connect()
-        cur = conn.execute(_q(sql), tuple(params))
-        if commit:
-            conn.commit()
-        return cur
+        try:
+            conn = connect()
+            cur = conn.execute(_q(sql), tuple(params))
+            if commit:
+                conn.commit()
+            return cur
+        except Exception:
+            _drop_after_failure()
+            raise
 
 
 def fetchone(sql: str, params: Sequence[Any] = ()) -> Optional[Any]:
     with _lock:
-        return connect().execute(_q(sql), tuple(params)).fetchone()
+        try:
+            return connect().execute(_q(sql), tuple(params)).fetchone()
+        except Exception:
+            _drop_after_failure()
+            raise
 
 
 def fetchall(sql: str, params: Sequence[Any] = ()) -> List[Any]:
     with _lock:
-        return connect().execute(_q(sql), tuple(params)).fetchall()
+        try:
+            return connect().execute(_q(sql), tuple(params)).fetchall()
+        except Exception:
+            _drop_after_failure()
+            raise
 
 
 def script(sql: str) -> None:
@@ -246,26 +268,31 @@ def healthcheck() -> dict:
     """就绪检查用：真实读写一次，返回结构化结果（异常抛出由调用方处理）
 
     写入后立即清空探测表，避免每次探活都堆积行（/ready 可能被每 30 秒调用一次）。
+    失败时丢弃连接，依赖恢复后的下一次探活即可重新连上。
     """
     start = time.perf_counter()
-    conn = connect()
-    ts = str(time.time())
-    if dialect() == "sqlite":
-        conn.execute("SELECT 1").fetchone()
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS _health_probe (id INTEGER PRIMARY KEY, ts TEXT)"
-        )
-        conn.execute("INSERT INTO _health_probe (ts) VALUES (?)", (ts,))
-        conn.execute("DELETE FROM _health_probe")
-        conn.commit()
-    else:
-        conn.execute("SELECT 1").fetchone()
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS _health_probe (id BIGSERIAL PRIMARY KEY, ts TEXT)"
-        )
-        conn.execute("INSERT INTO _health_probe (ts) VALUES (%s)", (ts,))
-        conn.execute("DELETE FROM _health_probe")
-        conn.commit()
+    try:
+        conn = connect()
+        ts = str(time.time())
+        if dialect() == "sqlite":
+            conn.execute("SELECT 1").fetchone()
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS _health_probe (id INTEGER PRIMARY KEY, ts TEXT)"
+            )
+            conn.execute("INSERT INTO _health_probe (ts) VALUES (?)", (ts,))
+            conn.execute("DELETE FROM _health_probe")
+            conn.commit()
+        else:
+            conn.execute("SELECT 1").fetchone()
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS _health_probe (id BIGSERIAL PRIMARY KEY, ts TEXT)"
+            )
+            conn.execute("INSERT INTO _health_probe (ts) VALUES (%s)", (ts,))
+            conn.execute("DELETE FROM _health_probe")
+            conn.commit()
+    except Exception:
+        _drop_after_failure()
+        raise
     return {
         "dialect": dialect(),
         "latency_ms": round((time.perf_counter() - start) * 1000, 1),

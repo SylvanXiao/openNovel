@@ -54,6 +54,7 @@ web/w48_dev.bat
 
 # Secrets：模型凭证不入库（含历史泄露，须轮换 Key 后清理历史）
 config/agent-config.json
+config/*.bak*
 
 # Test screenshots
 *.jpg

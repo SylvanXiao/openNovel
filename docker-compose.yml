@@ -30,6 +30,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       AGNES_API_KEY: ${AGNES_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      SENSENOVA_API_KEY: ${SENSENOVA_API_KEY:-}
       OPENNOVEL_ENV: production
       # 数据库：默认 PostgreSQL；如需回退 SQLite，把 OPENNOVEL_DB_URL 置空并保留 data 卷
       OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
@@ -43,6 +45,7 @@ services:
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
+      - ./config:/app/config
       # 如使用密钥文件 .opennovel/.env（宿主机），按需挂载：
       # - ${USERPROFILE}/.opennovel/.env:/app/.env:ro
     depends_on:
@@ -67,6 +70,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       AGNES_API_KEY: ${AGNES_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      SENSENOVA_API_KEY: ${SENSENOVA_API_KEY:-}
       OPENNOVEL_ENV: production
       OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -74,6 +79,7 @@ services:
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
+      - ./config:/app/config
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,6 +104,7 @@ services:
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
+      - ./config:/app/config
     depends_on:
       postgres:
         condition: service_healthy

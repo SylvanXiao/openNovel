@@ -121,8 +121,10 @@ async def _run_job(job: Dict[str, Any], worker_id: str) -> None:
             pass
 
     timeout = int(job.get("timeout_sec") or 900)
+    from src.core import usage_scope
     try:
-        result = await asyncio.wait_for(handler(job["payload"], _progress), timeout=timeout)
+        with usage_scope.scope(job.get("owner_id"), job.get("project_id")):
+            result = await asyncio.wait_for(handler(job["payload"], _progress), timeout=timeout)
         jobs.complete(jid, result)
         logger.info("job %s (%s) succeeded", jid, kind)
     except asyncio.TimeoutError:

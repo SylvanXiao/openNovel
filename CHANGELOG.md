@@ -29,6 +29,11 @@
 - **调度独立（P0-4）**：调度只负责扫描入队，支持独立进程 `scripts/run_scheduler.py` 与多副本（同一时间槽唯一 job）；`OPENNOVEL_SCHEDULER_IN_WEB=0` 关闭 Web 内嵌调度；compose 增加 `worker` / `scheduler` 服务。
 - **补跑安全**：重启后的错过触发默认 `CATCHUP=none` 只记 skipped，不再批量补写；定时章节默认强制 `dry_run`，只有显式 `OPENNOVEL_SCHEDULE_ALLOW_WRITE=1` 才自动落盘。
 - **手动执行异步化**：`POST /schedules/{id}/run` 与 `POST /tasks/{id}/run` 改为入队并返回 `job_id`，前端轮询进度/结果，不再阻塞数分钟。
+- **模型网关（P0-6）**：新增 `model_usage_ledger` / `model_limits`，每次模型尝试（含重试、降级、限流、超时、失败）记录用户、项目、模型、token、耗时、成本与降级标记；非流式取供应商 `usage`，流式按字符估算。
+  - 额度支持用户 / 项目 / 全局三层，调用前硬检查；超限返回 `quota_exceeded` 与明确中文原因，不再先调模型；默认 0=不限，可用 `OPENNOVEL_DEFAULT_*` 或管理员接口配置。
+  - 新增 `GET /model-gateway/usage`、`/limits`、`/stats` 与 `PUT /model-gateway/limits`；普通用户只能查自己，管理员可查全量并改额度。
+  - 归属打通请求上下文：鉴权绑定用户、路径或 `load_project` 绑定项目、worker 按 job 归属绑定，后台脚本归 `global`。
+  - 两个调用路径（`ModelRouter` 与 `ModelManager` 直连兜底）都记账，避免直连漏成本。
 - **密钥存储改为系统密钥环（推荐方式）**：新增 `src/core/secret_store.py`，API Key 默认写入 Windows 凭据管理器 / macOS Keychain / Linux SecretService，配置文件与 `.env` 中只保留 `@keyring:xxx` 引用，避免密钥随网盘同步 / 备份 / 误提交外泄。
   - 新增 `scripts/migrate_keys_to_keyring.py`：扫描明文 → 备份到项目外 `~/.opennovel/backups/` → 写入密钥环 → 改写配置为引用。支持 `--dry-run` / `--yes` / `--revert` / `--set REF=VALUE`。
   - `config/agent-config.json` 与 `.env` 中的明文保存路径（`POST /config/models`、CLI）会在落盘前自动转入密钥环。

@@ -166,9 +166,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
             # 把「当前项目」绑定到本次请求上下文：并发请求各持一份，不再互相覆盖
             project_manager.set_current_project(project_id)
 
+        # P0-6：把请求的用户/项目绑定到用量上下文，模型网关据此记账与限额
+        from src.core import usage_scope
+        uid = user.get("id") if isinstance(user, dict) else getattr(user, "id", None)
+        tokens = usage_scope.bind(uid, project_id)
         try:
             return await call_next(request)
         finally:
+            usage_scope.reset(tokens)
             if project_id:
                 project_manager.clear_current_project()
 
@@ -312,6 +317,7 @@ from src.api.routers.publish import router as publish_router
 from src.api.routers.dialogs import router as dialogs_router
 from src.api.routers.schedules import router as schedules_router
 from src.api.routers.jobs import router as jobs_router
+from src.api.routers.model_gateway import router as model_gateway_router
 from src.api.routers.notifications import router as notifications_router
 from src.api.routers.story_tools import router as story_tools_router
 from src.api.routers.chapter_editor import router as chapter_editor_router
@@ -345,6 +351,7 @@ app.include_router(config_router)
 app.include_router(extras_router)
 app.include_router(tasks_router)
 app.include_router(jobs_router)
+app.include_router(model_gateway_router)
 app.include_router(abilities_router)
 app.include_router(publish_router)
 app.include_router(dialogs_router)

@@ -12,7 +12,7 @@ import uuid
 # 回收站保留天数：软删项目到期自动清空（彻底删除）
 RECYCLE_RETAIN_DAYS = 90
 
-from src.core import storage
+from src.core import storage, usage_scope
 
 class ProjectStatus(Enum):
     INIT = "init"
@@ -88,11 +88,17 @@ class ProjectManager:
     @current_project.setter
     def current_project(self, value):
         self._current_var.set(value)
+        # P0-6：项目归属同步给模型网关用量上下文（body 传 project_id 的接口也能记账到项目）
+        try:
+            usage_scope.set_project(getattr(value, "project_id", None) if value else None)
+        except Exception:  # noqa: BLE001
+            pass
 
     def set_current_project(self, project_id: Optional[str]) -> Optional["ProjectInfo"]:
         """按 project_id 显式设置上下文项目；传 None 表示清空。返回该项目的 ProjectInfo"""
         if not project_id:
             self._current_var.set(None)
+            usage_scope.set_project(None)
             return None
         info = self._read_project(project_id)
         self._current_var.set(info)
@@ -100,6 +106,7 @@ class ProjectManager:
 
     def clear_current_project(self) -> None:
         self._current_var.set(None)
+        usage_scope.set_project(None)
 
     def create_project(self, name, genre, style, mode="inspiration", target_words=500000, chapter_words=3000):
         project_id = str(uuid.uuid4())[:8]

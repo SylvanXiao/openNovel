@@ -14,6 +14,7 @@ import aiohttp
 import logging
 from typing import Dict, List, Optional, Any, Callable
 from src.core import storage
+from src.core import model_gateway as gateway
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
@@ -81,6 +82,9 @@ class ModelInfo:
     context_window: int = 8192
     # 代理地址（访问 Anthropic/OpenAI 等海外 API 时使用，可为空）
     proxy: str = ""
+    # 计价（每百万 token 美元）；为空时按 cost_tier 估算
+    input_per_1m: float = 0
+    output_per_1m: float = 0
     
     # 运行时状态
     status: ModelStatus = ModelStatus.UNKNOWN
@@ -104,6 +108,7 @@ class ModelCallResult:
     fallback_used: bool = False
     original_model: str = ""
     error: str = ""
+    error_code: str = ""
 
 
 class ModelRouter:
@@ -199,6 +204,12 @@ class ModelRouter:
                 complexity = self._infer_complexity(model_name)
                 cost_tier = self._infer_cost_tier(model_name)
                 context_window = self._infer_context_window(model_name)
+                pricing = cred.get("pricing") or {}
+                try:
+                    input_per_1m = float(pricing.get("input_per_1m", 0) or 0)
+                    output_per_1m = float(pricing.get("output_per_1m", 0) or 0)
+                except (TypeError, ValueError):
+                    input_per_1m = output_per_1m = 0
                 
                 self.models[model_name] = ModelInfo(
                     name=model_name,
@@ -210,6 +221,8 @@ class ModelRouter:
                     cost_tier=cost_tier,
                     context_window=context_window,
                     proxy=proxy,
+                    input_per_1m=input_per_1m,
+                    output_per_1m=output_per_1m,
                 )
         
         except Exception as e:
@@ -419,6 +432,27 @@ class ModelRouter:
     
     # ========== 模型调用 ==========
     
+    def _record_attempt(self, model_name: str, task_type: Optional[str],
+                        result: Dict[str, Any], response_time: float,
+                        fallback: bool, attempt: int) -> None:
+        """P0-6：每次模型尝试都记账（成功/限流/超时/失败都留记录）。"""
+        model = self.models.get(model_name)
+        if not model:
+            return
+        status = "success" if result.get("success") else gateway.classify_error(result.get("error") or "")
+        try:
+            gateway.record_call(
+                provider=model.provider, model=model_name, task_type=task_type or "",
+                status=status, error=result.get("error") or "",
+                prompt_tokens=int(result.get("prompt_tokens") or 0),
+                completion_tokens=int(result.get("completion_tokens") or 0),
+                latency_ms=int(response_time * 1000), fallback=fallback, attempt=attempt,
+                cost_tier=model.cost_tier, input_per_1m=model.input_per_1m,
+                output_per_1m=model.output_per_1m,
+            )
+        except Exception as e:  # 记账失败不能中断模型调用
+            logger.warning("[model_router] 记账失败 %s: %s", model_name, e)
+
     async def call(
         self,
         prompt: str,
@@ -448,6 +482,15 @@ class ModelRouter:
         original_model = preferred_model
         attempts = 0
         last_error = ""
+        retries = gateway.max_same_model_retries()
+
+        # P0-6：额度检查在选模型之前，超限明确报错，不做静默降级
+        try:
+            gateway.check_quota()
+        except gateway.QuotaExceeded as e:
+            return ModelCallResult(
+                success=False, error=str(e), error_code=gateway.QuotaExceeded.code,
+                original_model=original_model or "")
         
         while attempts < self.max_fallback_attempts:
             attempts += 1
@@ -468,15 +511,18 @@ class ModelRouter:
                     original_model=original_model or ""
                 )
             
-            # 调用模型：瞬时类错误（余额误判/限流/网络抖动）同模型重试最多 3 次，再切换模型
+            # 调用模型：瞬时类错误（余额误判/限流/网络抖动）同模型重试（默认 3 次），再切换模型
             last_result = None
-            for r in range(3):
+            for r in range(retries):
                 start_time = datetime.now()
                 result = await self._call_model(model_name, prompt, max_tokens, messages=messages, **kwargs)
                 response_time = (datetime.now() - start_time).total_seconds()
                 
                 # 更新统计
                 self._update_model_stats(model_name, result["success"], response_time, result.get("error") or "")
+                is_fallback = (model_name != original_model) if original_model else attempts > 1
+                self._record_attempt(model_name, task_type, result, response_time,
+                                     is_fallback, (attempts - 1) * retries + r + 1)
                 
                 if result["success"]:
                     return ModelCallResult(
@@ -489,7 +535,7 @@ class ModelRouter:
                     )
                 
                 last_result = result
-                if r < 2 and _is_retryable_error(result.get("error") or ""):
+                if r < retries - 1 and _is_retryable_error(result.get("error") or ""):
                     await asyncio.sleep(0.6 * (r + 1))
                     continue
                 break  # 非瞬时错误或重试用尽 → 切换模型
@@ -529,7 +575,7 @@ class ModelRouter:
         url, headers, body = self._build_http_request(model, prompt, max_tokens, messages)
 
         try:
-            timeout = aiohttp.ClientTimeout(total=120)
+            timeout = aiohttp.ClientTimeout(total=gateway.call_timeout_sec())
             async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
                 post_kwargs = {"json": body, "headers": headers}
                 if model.proxy:
@@ -651,11 +697,25 @@ class ModelRouter:
             return limit
         return max_tokens
 
+    @staticmethod
+    def _usage_dict(prompt_tokens: int = 0, completion_tokens: int = 0, total_tokens: int = 0) -> Dict[str, int]:
+        prompt = max(0, int(prompt_tokens or 0))
+        completion = max(0, int(completion_tokens or 0))
+        return {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": max(0, int(total_tokens or 0)) or (prompt + completion),
+        }
+
     def _parse_openai_response(self, status: int, result: Dict[str, Any]) -> Dict[str, Any]:
         """解析 OpenAI 兼容响应"""
         if "choices" in result and result["choices"]:
             msg = result["choices"][0].get("message", {})
             content = msg.get("content", "") or ""
+            usage = result.get("usage") or {}
+            tokens = self._usage_dict(
+                usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
+                usage.get("total_tokens", 0))
             if not content:
                 # 推理模型 reasoning_content 过长耗尽 max_tokens 时 content 为空。
                 # 不能让推理链冒充正文：否则 success=True 会掩盖失败，且路由的换模型兜底永不触发。
@@ -668,8 +728,8 @@ class ModelRouter:
                     }
                 if reason == "length":
                     return {"success": False, "error": "模型推理输出过长，max_tokens 不足（推理已占用全部额度，正文为空）；请调大 max_tokens 或缩短输入"}
-                return {"success": False, "error": "模型返回空内容"}
-            return {"success": True, "content": content}
+                return {"success": False, "error": "模型返回空内容", **tokens}
+            return {"success": True, "content": content, **tokens}
         if "error" in result:
             err = result["error"]
             return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
@@ -683,7 +743,10 @@ class ModelRouter:
                 for block in result.get("content", [])
                 if block.get("type") == "text"
             ]
-            return {"success": True, "content": "".join(texts)}
+            usage = result.get("usage") or {}
+            tokens = self._usage_dict(
+                usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+            return {"success": True, "content": "".join(texts), **tokens}
         if "error" in result:
             err = result["error"]
             return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
@@ -696,7 +759,11 @@ class ModelRouter:
             parts = (candidates[0].get("content") or {}).get("parts") or []
             text = "".join(p.get("text", "") for p in parts if p.get("text"))
             if text:
-                return {"success": True, "content": text}
+                usage = result.get("usageMetadata") or {}
+                tokens = self._usage_dict(
+                    usage.get("promptTokenCount", 0), usage.get("candidatesTokenCount", 0),
+                    usage.get("totalTokenCount", 0))
+                return {"success": True, "content": text, **tokens}
         if "error" in result:
             err = result["error"]
             return {"success": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
@@ -730,6 +797,16 @@ class ModelRouter:
         original_model = preferred_model
         attempts = 0
         model_errors = {}
+        out_chars = 0
+        prompt_est = len((prompt or "") + json.dumps(messages or [], ensure_ascii=False)) // 4
+        retries = gateway.max_same_model_retries()
+
+        # P0-6：流式调用同样先过额度
+        try:
+            gateway.check_quota()
+        except gateway.QuotaExceeded as e:
+            yield {"type": "error", "error": str(e), "error_code": gateway.QuotaExceeded.code}
+            return
 
         while attempts < self.max_fallback_attempts:
             attempts += 1
@@ -748,9 +825,9 @@ class ModelRouter:
 
             yield {"type": "model", "model": model_name}
 
-            # 瞬时类错误（余额误判/限流/网络抖动）同模型重试最多 3 次，再切换模型
+            # 瞬时类错误（余额误判/限流/网络抖动）同模型重试（默认 3 次），再切换模型
             last_error = ""
-            for r in range(3):
+            for r in range(retries):
                 start_time = datetime.now()
                 got_delta = False
                 stream_failed = False
@@ -762,6 +839,7 @@ class ModelRouter:
                     ):
                         if event.get("type") == "delta":
                             got_delta = True
+                            out_chars += len(event.get("content") or "")
                             yield event
                         elif event.get("type") == "error":
                             stream_failed = True
@@ -774,6 +852,25 @@ class ModelRouter:
 
                 response_time = (datetime.now() - start_time).total_seconds()
                 self._update_model_stats(model_name, not stream_failed, response_time)
+                # 流式响应不返回 usage，按字符数估算 token（约 4 字符/token），口径标注为估算
+                model = self.models.get(model_name)
+                if model:
+                    try:
+                        gateway.record_call(
+                            provider=model.provider, model=model_name,
+                            task_type=task_type or "",
+                            status="success" if not stream_failed else gateway.classify_error(error_msg),
+                            error=error_msg,
+                            prompt_tokens=prompt_est,
+                            completion_tokens=(out_chars + 3) // 4,
+                            latency_ms=int(response_time * 1000),
+                            fallback=((model_name != original_model) if original_model else attempts > 1),
+                            attempt=(attempts - 1) * retries + r + 1,
+                            cost_tier=model.cost_tier,
+                            input_per_1m=model.input_per_1m, output_per_1m=model.output_per_1m,
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("[model_router] 流式记账失败 %s: %s", model_name, e)
 
                 if not stream_failed:
                     yield {"type": "done", "model": model_name}
@@ -786,7 +883,7 @@ class ModelRouter:
 
                 last_error = error_msg
                 model_errors[model_name] = error_msg
-                if r < 2 and _is_retryable_error(error_msg):
+                if r < retries - 1 and _is_retryable_error(error_msg):
                     yield {"type": "retry", "model": model_name, "attempt": r + 2}
                     await asyncio.sleep(0.6 * (r + 1))
                     continue
@@ -823,7 +920,7 @@ class ModelRouter:
             model, prompt, max_tokens, messages, stream=True
         )
 
-        timeout = aiohttp.ClientTimeout(total=300, sock_read=60)
+        timeout = aiohttp.ClientTimeout(total=gateway.stream_timeout_sec(), sock_read=gateway.stream_read_timeout_sec())
         try:
             async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
                 post_kwargs = {"json": body, "headers": headers}

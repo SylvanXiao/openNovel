@@ -55,9 +55,28 @@ def check() -> Tuple[List[str], List[str]]:
     # 模型配置文件：存在则必须是合法 JSON（缺失不阻断，模型可由入库配置提供）
     if CONFIG_PATH.exists():
         try:
-            json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+            config = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+            plain = [
+                str(c.get("model_name") or "?")
+                for c in (config.get("model_credentials") or [])
+                if (c.get("api_key") or "").strip()
+                and not str(c.get("api_key")).startswith("@keyring:")
+                and not str(c.get("api_key")).startswith("${")
+            ]
+            if plain:
+                warnings.append(
+                    "模型密钥仍为明文（建议迁移到系统密钥环）："
+                    + ", ".join(plain[:6])
+                    + (" 等" if len(plain) > 6 else ""))
         except Exception as exc:
             errors.append(f"模型配置无法解析：{CONFIG_PATH}（{exc}）")
+
+    # 模型网关表：启动时确保可创建，避免首次调用才发现数据库权限/方言问题
+    try:
+        from src.core import model_gateway
+        model_gateway.init_db()
+    except Exception as exc:
+        errors.append(f"模型网关表初始化失败：{exc}")
 
     # 生产环境提示：CORS 仍只放行 localhost 时外网前端会被浏览器拦截
     origins = os.getenv("OPENNOVEL_CORS_ORIGINS", "")

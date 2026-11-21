@@ -1025,7 +1025,8 @@ async def chat_with_coordinator(request: ChatInput, user: dict = Depends(require
             return {
                 "success": False,
                 "response": "抱歉，我暂时无法处理您的请求。请稍后再试。",
-                "error": result.error
+                "error": result.error,
+                "error_code": result.error_code,
             }
             
     except Exception as e:

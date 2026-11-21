@@ -10,9 +10,11 @@
 import json
 import asyncio
 import logging
+import time
 import aiohttp
 from typing import Dict, List, Optional, Any
 from src.core import storage
+from src.core import model_gateway as gateway
 from functools import lru_cache
 from .model_router import ModelRouter, TaskComplexity, ModelCallResult
 from .secret_store import resolve_secret
@@ -120,6 +122,27 @@ class ModelManager:
     def get_model_for_role(self, role: str) -> str:
         return self.role_model_map.get(role, self.default_model)
     
+    def _record_direct(self, model_name: str, cred: Dict[str, Any],
+                       result: Dict[str, Any], elapsed: float, fallback: bool) -> None:
+        """P0-6：未启用 router 的直连路径也要记账，避免成本口径漏账。"""
+        try:
+            gateway.record_call(
+                provider=str(cred.get("provider", "openai")),
+                model=model_name,
+                task_type="",
+                status="success" if result.get("success") else gateway.classify_error(result.get("error") or ""),
+                error=result.get("error") or "",
+                prompt_tokens=int(result.get("prompt_tokens") or 0),
+                completion_tokens=int(result.get("completion_tokens") or 0),
+                latency_ms=int(elapsed * 1000),
+                fallback=fallback,
+                cost_tier=int(cred.get("cost_tier") or 5),
+                input_per_1m=float((cred.get("pricing") or {}).get("input_per_1m", 0) or 0),
+                output_per_1m=float((cred.get("pricing") or {}).get("output_per_1m", 0) or 0),
+            )
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger(__name__).warning("直连模型记账失败 %s: %s", model_name, e)
+
     async def call_model(self, model_name: str, prompt: str, single_timeout: int = 30, **kwargs) -> Dict[str, Any]:
         """
         调用模型（支持自动路由）
@@ -143,17 +166,26 @@ class ModelManager:
                 "error": result.error if not result.success else None,
                 "model_used": result.model_used,
                 "fallback_used": result.fallback_used,
-                "original_model": result.original_model
+                "original_model": result.original_model,
+                "error_code": result.error_code,
             }
         
         # 直接调用（不使用路由器）
         cred = self.credentials.get(model_name)
         if not cred:
             return {"success": False, "error": f"No credentials for {model_name}"}
+        # P0-6：直连路径同样先过额度
+        try:
+            gateway.check_quota()
+        except gateway.QuotaExceeded as e:
+            return {"success": False, "error": str(e),
+                    "error_code": gateway.QuotaExceeded.code}
         provider = str(cred.get("provider", "openai") or "openai").strip()
         # 单模型给 30 秒：实测 glm-5.3 的 900 token 输出要 13 秒、短问答波动到 28 秒，
         # 18 秒会把本来能成的请求判死；又不能让单次无上限，否则限流时一直挂住。
+        started = time.perf_counter()
         result = await self._call_with_timeout(cred, provider, prompt, timeout=single_timeout, **kwargs)
+        self._record_direct(model_name, cred, result, time.perf_counter() - started, False)
         if result.get("success"):
             return result
 
@@ -169,7 +201,9 @@ class ModelManager:
                     continue
                 alt_cred = self.credentials.get(alt) or {}
                 alt_provider = str(alt_cred.get("provider", "openai") or "openai").strip()
+                alt_started = time.perf_counter()
                 alt_result = await self._call_with_timeout(alt_cred, alt_provider, prompt, timeout=single_timeout, **kwargs)
+                self._record_direct(alt, alt_cred, alt_result, time.perf_counter() - alt_started, True)
                 if alt_result.get("success"):
                     alt_result["fallback_from"] = model_name
                     return alt_result
@@ -357,7 +391,10 @@ class ModelManager:
         async with session.post(url, json=data, headers=headers) as resp:
             result = await resp.json()
             if "choices" in result:
-                return {"success": True, "response": result["choices"][0]["message"]["content"]}
+                usage = result.get("usage") or {}
+                return {"success": True, "response": result["choices"][0]["message"]["content"],
+                        "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+                        "completion_tokens": int(usage.get("completion_tokens", 0) or 0)}
             return {"success": False, "error": str(result)}
 
     async def _call_openai(self, cred, prompt, **kwargs):
@@ -369,5 +406,8 @@ class ModelManager:
         async with session.post(url, json=data, headers=headers) as resp:
             result = await resp.json()
             if "choices" in result:
-                return {"success": True, "response": result["choices"][0]["message"]["content"]}
+                usage = result.get("usage") or {}
+                return {"success": True, "response": result["choices"][0]["message"]["content"],
+                        "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+                        "completion_tokens": int(usage.get("completion_tokens", 0) or 0)}
             return {"success": False, "error": str(result)}

@@ -130,6 +130,10 @@ start.bat -stop     # 停止 8003 / 3001 上的服务
 | `POST` | `/config/models` | 更新模型配置 |
 | `GET` | `/config/agents` | 获取Agent配置 |
 | `POST` | `/config/agents/{agent_name}/model` | 设置Agent使用的模型 |
+| `GET` | `/model-gateway/usage` | 按用户/项目查模型调用、token 与成本 |
+| `GET` | `/model-gateway/limits` | 查当前用户/项目额度 |
+| `GET` | `/model-gateway/stats` | 当前用户本月模型成本汇总 |
+| `PUT` | `/model-gateway/limits` | 管理员设置用户/项目/全局额度 |
 
 ### 其他
 

@@ -99,16 +99,39 @@ export default function SchedulesPage({ embedded, embeddedProjectId }: { embedde
     if (runningId) return; // 同一时间只跑一个，避免连点重复触发
     setRunningId(s.id);
     setError(null);
-    setLastResult({ title: `「${s.title}」正在执行`, detail: '已提交，等待执行结果（模型慢时可能需要几十秒）' });
+    setLastResult({ title: `「${s.title}」已入队`, detail: '正在排队执行，可在下方查看进度' });
     try {
       const r: any = await api.runScheduleNow(s.id);
-      const res = r?.result || {};
-      if (res.created_task) {
-        setLastResult({ title: `「${s.title}」已执行`, detail: `创建任务 ${res.created_task}（阶段 ${res.phase || '—'} · 主导 ${res.leader || '—'}）` });
-      } else if (res.note) {
-        setLastResult({ title: `「${s.title}」已执行`, detail: res.note });
-      } else {
+      const jobId = r?.job_id;
+      if (!jobId) {
         setLastResult({ title: `「${s.title}」已触发`, detail: r.message || '动作已执行' });
+        await load();
+        return;
+      }
+      // P0-3：入队即返回，轮询 job 直到收敛（最长约 10 分钟）
+      for (let i = 0; i < 300; i++) {
+        await new Promise((res) => setTimeout(res, 2000));
+        const job = await api.getJob(jobId);
+        if (job.status === 'queued' || job.status === 'running') {
+          setLastResult({
+            title: `「${s.title}」${job.status === 'queued' ? '排队中' : '执行中'}`,
+            detail: `${job.progress ?? 0}% ${job.progress_message || ''}`.trim(),
+          });
+          continue;
+        }
+        if (job.status === 'succeeded') {
+          const res = job.result || {};
+          setLastResult({
+            title: `「${s.title}」已执行`,
+            detail: res.created_task
+              ? `创建任务 ${res.created_task}（阶段 ${res.phase || '—'} · 主导 ${res.leader || '—'}）`
+              : (res.note || '已完成'),
+          });
+        } else {
+          setError(job.error || `执行${job.status === 'cancelled' ? '已取消' : '失败'}`);
+          setLastResult({ title: `「${s.title}」未完成`, detail: job.error || job.status });
+        }
+        break;
       }
       await load();
     } catch (e: any) {

@@ -37,6 +37,11 @@ services:
       OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
       OPENNOVEL_CORS_ORIGINS: ${OPENNOVEL_CORS_ORIGINS:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # P0-3/P0-4：Web 只入队；worker 与 scheduler 作为独立服务运行
+      OPENNOVEL_WORKER_IN_WEB: "0"
+      OPENNOVEL_SCHEDULER_IN_WEB: "0"
+      OPENNOVEL_SCHEDULE_CATCHUP: ${OPENNOVEL_SCHEDULE_CATCHUP:-none}
+      OPENNOVEL_SCHEDULE_ALLOW_WRITE: ${OPENNOVEL_SCHEDULE_ALLOW_WRITE:-0}
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
@@ -53,6 +58,54 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opennovel-worker
+    command: ["python", "scripts/run_worker.py"]
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      AGNES_API_KEY: ${AGNES_API_KEY:-}
+      OPENNOVEL_ENV: production
+      OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OPENNOVEL_WORKER_POLL: ${OPENNOVEL_WORKER_POLL:-2}
+    volumes:
+      - ./projects:/app/projects
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opennovel-scheduler
+    command: ["python", "scripts/run_scheduler.py"]
+    environment:
+      OPENNOVEL_ENV: production
+      OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # 重启补跑：none=只记 skipped；last=补最后一次；章节自动落盘需显式 ALLOW_WRITE=1
+      OPENNOVEL_SCHEDULE_CATCHUP: ${OPENNOVEL_SCHEDULE_CATCHUP:-none}
+      OPENNOVEL_SCHEDULE_ALLOW_WRITE: ${OPENNOVEL_SCHEDULE_ALLOW_WRITE:-0}
+      OPENNOVEL_SCHEDULER_POLL: ${OPENNOVEL_SCHEDULER_POLL:-10}
+    volumes:
+      - ./projects:/app/projects
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
 
   frontend:
     build:

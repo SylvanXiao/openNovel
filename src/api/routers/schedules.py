@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from src.api.deps import require_auth
-from src.core import platform_store
+from src.core import platform_store, jobs
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["定时任务"])
@@ -200,23 +200,29 @@ async def update_schedule(schedule_id: str, payload: ScheduleUpdate, user: dict 
 
 @router.post("/schedules/{schedule_id}/run")
 async def run_now(schedule_id: str, user: dict = Depends(require_auth)):
-    """立即执行（手动触发，不等 cron）。v1.63：归属校验。"""
+    """立即执行（手动触发，不等 cron）：只入队，由 worker 异步执行。
+
+    P0-3：HTTP 不再承担模型调用，入队毫秒级返回；前端拿 job_id 轮询进度。
+    连点两次由 active_key 去重，第二次返回同一个 job_id（不重复执行）。
+    """
     data = platform_store.get(NS, schedule_id)
     if not data:
         raise HTTPException(404, "定时任务不存在")
     _ensure_owner(data, user)
-    # 注意：不能先写 last_run 再执行。之前就是这么做的——模型不可用（429 重试）时
-    # 接口长时间不返回，作者看到「上次：刚刚」，实际没有任何产出，会误以为今天已经跑过。
-    # 现在改成执行返回之后再记，失败不留执行痕迹。
-    try:
-        exec_result = await execute_action(schedule_id, data)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(500, f"执行失败：{e}")
-    data["last_run"] = datetime.now().isoformat()
-    data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
-    data["updated_at"] = datetime.now().isoformat()
-    platform_store.put(NS, schedule_id, data)
-    return {"ok": True, "message": f"已触发「{data['title']}」（动作：{data['action']}）", "result": exec_result}
+    job, created = jobs.enqueue(
+        "schedule.run",
+        {"schedule_id": schedule_id, "schedule": data, "trigger": "manual",
+         "dry_run": bool(data.get("dry_run"))},
+        owner_id=data.get("owner_id") or user.get("id"),
+        project_id=data.get("project_id"),
+        schedule_id=schedule_id,
+        active_key=f"sched-manual:{schedule_id}",
+    )
+    return {
+        "ok": True, "queued": True, "job_id": job["id"], "deduped": not created,
+        "message": (f"已入队「{data['title']}」（动作：{data['action']}），job {job['id']}"
+                    + ("" if created else "，已有未完成任务，复用该任务")),
+    }
 
 
 def _detach_tasks(schedule_id: str) -> int:
@@ -252,7 +258,8 @@ async def delete_schedule(schedule_id: str, user: dict = Depends(require_auth)):
 # ── 后台调度线程：每 10s 扫描到期任务，到期执行真实动作 ──
 
 
-async def execute_action(schedule_id: str, data: dict, existing_task_id: str | None = None, notify: bool = True) -> dict:
+async def execute_action(schedule_id: str, data: dict, existing_task_id: str | None = None,
+                         notify: bool = True, progress_cb=None) -> dict:
     """到期动作真实执行（不依赖 HTTP 路由，直接经 platform_store 落库）：
     - 执行任务：按定时任务动作创建任务，并按 phase 真实调用模型产出（v1.40）：
         章节 → 生成整章正文写入章节文件（已存在先备份版本记录可回滚）
@@ -263,6 +270,15 @@ async def execute_action(schedule_id: str, data: dict, existing_task_id: str | N
     """
     action = data.get("action", "执行任务")
     result = {"ok": True, "schedule_id": schedule_id, "action": action, "at": datetime.now().isoformat()}
+
+    def _prog(pct: int, msg: str) -> None:
+        if progress_cb:
+            try:
+                progress_cb(pct, msg)
+            except Exception:  # noqa: BLE001
+                pass
+
+    _prog(20, f"开始执行：{action}")
     # 执行产出摘要：所有 action 分支共用（供对话流 note / 通知摘要使用），
     # 必须在分支外初始化，否则「发布检查 / 生成灵感」等分支会 UnboundLocalError
     outputs: list = []
@@ -282,6 +298,7 @@ async def execute_action(schedule_id: str, data: dict, existing_task_id: str | N
         detail: dict = {}
         try:
             if phase == "章节" and pid:
+                _prog(35, "生成章节正文")
                 # 自动定位下一章：取项目最大卷 / 最大章 → +1；空项目从 卷1-第001章 开始
                 vol, ch = 1, 1
                 proj_dir = os.path.join(project_manager.projects_root, pid)
@@ -418,6 +435,7 @@ async def execute_action(schedule_id: str, data: dict, existing_task_id: str | N
         except Exception as e:  # noqa: BLE001
             outputs.append(f"真实产出失败：{str(e)}；任务仍落库")
         # 执行在同一请求内已完成，状态按结果落库：失败→阻塞（需人工介入），成功→待验收
+        _prog(75, "整理执行结果")
         failed = any(("失败" in o) or ("未返回" in o) or ("未落盘" in o) for o in outputs)
         # 同一调度已有未收敛的任务时更新该条，而不是每触发一次就新增一条：
         # 否则一个每日任务会把任务中心刷满重复的「待验收 / 阻塞」，真实待办被淹没。
@@ -587,36 +605,108 @@ async def _generate_idea(data: dict) -> str:
     return result.content if result.success else ""
 
 
-async def _tick() -> None:
+def _skip_overdue(sid: str, data: dict, scheduled_for: str, reason: str) -> None:
+    """补跑策略 none：把错过的触发记成 skipped，推进 next_run，不调用模型。"""
+    now = datetime.now()
+    run_key = f"{sid}#skip#{uuid.uuid4().hex[:4]}"
+    platform_store.put(NS_RUNS, run_key, {
+        "ok": True, "skipped": True, "schedule_id": sid,
+        "action": data.get("action", "执行任务"),
+        "scheduled_for": scheduled_for,
+        "at": now.isoformat(),
+        "note": f"未执行：{reason}",
+    })
+    data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
+    if data.get("freq") == ScheduleFreq.ONCE:
+        data["enabled"] = False
+    data["updated_at"] = now.isoformat()
+    platform_store.put(NS, sid, data)
+    logger.info("定时任务跳过 %s（%s）：%s", data.get("title"), sid, reason)
+
+
+async def tick_once() -> None:
+    """扫描一次到期任务：只入队，不执行（P0-3 / P0-4）。
+
+    - 幂等键 = 调度 id + 本次应触发时间槽，多个副本同时扫描也只会产生一个 job
+    - 补跑策略 OPENNOVEL_SCHEDULE_CATCHUP=none（默认）/ last；超过 grace 的旧触发
+      在 none 下直接记为 skipped，避免重启后批量补写章节
+    - 章节阶段默认强制 dry_run；只有显式 OPENNOVEL_SCHEDULE_ALLOW_WRITE=1 才允许自动落盘
+    """
+    now = datetime.now()
+    try:
+        jobs.recover_stale()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("recover stale jobs failed: %s", e)
+    catchup = (os.getenv("OPENNOVEL_SCHEDULE_CATCHUP") or "none").strip().lower()
+    try:
+        grace = int(os.getenv("OPENNOVEL_SCHEDULE_GRACE_SEC", "120"))
+    except ValueError:
+        grace = 120
+    allow_write = (os.getenv("OPENNOVEL_SCHEDULE_ALLOW_WRITE") or "0").strip().lower() in ("1", "true", "yes")
+
+    for sid, data in platform_store.list_all(NS).items():
+        if not isinstance(data, dict) or not data.get("enabled"):
+            continue
+        nxt = data.get("next_run")
+        if not nxt:
+            continue
+        try:
+            due = datetime.fromisoformat(nxt)
+        except ValueError:
+            continue
+        if due > now:
+            continue
+        overdue = (now - due).total_seconds()
+        if overdue > grace and catchup != "last":
+            _skip_overdue(sid, data, nxt,
+                          f"服务恢复时已错过 {int(overdue)} 秒，补跑策略=none")
+            continue
+
+        phase = data.get("phase", "章节")
+        dry_run = bool(data.get("dry_run"))
+        if data.get("action") == "执行任务" and phase == "章节" and not allow_write:
+            dry_run = True
+        job, created = jobs.enqueue(
+            "schedule.run",
+            {"schedule_id": sid, "schedule": data, "trigger": "schedule", "dry_run": dry_run},
+            owner_id=data.get("owner_id"),
+            project_id=data.get("project_id"),
+            schedule_id=sid,
+            idempotency_key=f"sched:{sid}:{nxt}",
+            active_key=f"sched-active:{sid}",
+        )
+        data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
+        if data.get("freq") == ScheduleFreq.ONCE:
+            data["enabled"] = False
+        data["updated_at"] = now.isoformat()
+        platform_store.put(NS, sid, data)
+        logger.info("定时任务入队：%s（%s）→ job %s%s",
+                    data.get("title"), sid, job["id"],
+                    "" if created else "（已存在，未重复入队）")
+
+
+async def run_scheduler_forever(interval: float = 10) -> None:
     while True:
         try:
-            now = datetime.now()
-            for sid, data in platform_store.list_all(NS).items():
-                if not data.get("enabled"):
-                    continue
-                nxt = data.get("next_run")
-                if nxt and datetime.fromisoformat(nxt) <= now:
-                    data["last_run"] = now.isoformat()
-                    data["next_run"] = _next_run(ScheduleFreq(data["freq"]), data.get("cron"))
-                    if data.get("freq") == ScheduleFreq.ONCE:
-                        data["enabled"] = False   # 仅执行一次：触发后自动停用
-                    platform_store.put(NS, sid, data)
-                    await execute_action(sid, data)
-                    logger.info("定时任务触发：%s（%s）→ %s", data.get("title"), sid, data.get("action"))
+            await tick_once()
         except Exception as e:  # noqa: BLE001
             logger.warning("scheduler tick error: %s", e)
-        await asyncio.sleep(10)
+        await asyncio.sleep(max(1.0, float(interval)))
 
 
 def start_scheduler() -> None:
-    """应用启动时调用一次；幂等。"""
+    """应用启动时调用一次；幂等。多副本部署时设 OPENNOVEL_SCHEDULER_IN_WEB=0，
+    由独立进程 `python scripts/run_scheduler.py` 承担。"""
     if getattr(start_scheduler, "_started", False):
         return
     start_scheduler._started = True
+    if os.getenv("OPENNOVEL_SCHEDULER_IN_WEB", "1").strip().lower() in ("0", "false", "no"):
+        logger.info("Web 内嵌调度已关闭（OPENNOVEL_SCHEDULER_IN_WEB=0）")
+        return
 
     def _run():
         try:
-            asyncio.run(_tick())
+            asyncio.run(run_scheduler_forever())
         except Exception as e:  # noqa: BLE001
             logger.warning("scheduler loop exited: %s", e)
 

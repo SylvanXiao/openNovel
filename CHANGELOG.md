@@ -25,6 +25,10 @@
 - **迁移与回滚脚本**：新增 `scripts/db_migrate.py`，支持 `--dry-run` 演练、SQLite→PostgreSQL 幂等迁移与行数核对、`--export-sqlite` 回滚导出；迁移步骤见 `docs/部署与迁移.md`。已在 PostgreSQL 16.6 上完成真实迁移、重启持久化、停机 503 与恢复验证。
 - **连接自愈**：PostgreSQL 报错后丢弃当前线程连接，数据库恢复后下一次请求自动重连，无需重启进程。
 - **容器化**：`docker-compose.yml` 新增 `postgres:16-alpine`（健康检查 + 命名卷），后端 `depends_on: service_healthy`，healthcheck 改用 `/ready`；镜像设置 `PYTHONUNBUFFERED=1` 与 `LOG_LEVEL`，日志统一输出 stdout。
+- **任务队列（P0-3）**：新增 `job_queue` 持久化队列（SQLite/PostgreSQL 通用）。HTTP 只入队，worker 执行；状态机 `queued/running/succeeded/failed/cancelled` + 进度；定时触发按「调度 id + 时间槽」幂等，手动触发连点两次复用同一 job；失败最多重试 3 次、指数退避；worker 租约超时自动回队或标失败；新增 `/jobs` 查询、统计、取消接口，以及 `scripts/run_worker.py`。
+- **调度独立（P0-4）**：调度只负责扫描入队，支持独立进程 `scripts/run_scheduler.py` 与多副本（同一时间槽唯一 job）；`OPENNOVEL_SCHEDULER_IN_WEB=0` 关闭 Web 内嵌调度；compose 增加 `worker` / `scheduler` 服务。
+- **补跑安全**：重启后的错过触发默认 `CATCHUP=none` 只记 skipped，不再批量补写；定时章节默认强制 `dry_run`，只有显式 `OPENNOVEL_SCHEDULE_ALLOW_WRITE=1` 才自动落盘。
+- **手动执行异步化**：`POST /schedules/{id}/run` 与 `POST /tasks/{id}/run` 改为入队并返回 `job_id`，前端轮询进度/结果，不再阻塞数分钟。
 - **密钥存储改为系统密钥环（推荐方式）**：新增 `src/core/secret_store.py`，API Key 默认写入 Windows 凭据管理器 / macOS Keychain / Linux SecretService，配置文件与 `.env` 中只保留 `@keyring:xxx` 引用，避免密钥随网盘同步 / 备份 / 误提交外泄。
   - 新增 `scripts/migrate_keys_to_keyring.py`：扫描明文 → 备份到项目外 `~/.opennovel/backups/` → 写入密钥环 → 改写配置为引用。支持 `--dry-run` / `--yes` / `--revert` / `--set REF=VALUE`。
   - `config/agent-config.json` 与 `.env` 中的明文保存路径（`POST /config/models`、CLI）会在落盘前自动转入密钥环。

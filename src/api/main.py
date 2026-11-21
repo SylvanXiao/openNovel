@@ -311,6 +311,7 @@ from src.api.routers.abilities import router as abilities_router
 from src.api.routers.publish import router as publish_router
 from src.api.routers.dialogs import router as dialogs_router
 from src.api.routers.schedules import router as schedules_router
+from src.api.routers.jobs import router as jobs_router
 from src.api.routers.notifications import router as notifications_router
 from src.api.routers.story_tools import router as story_tools_router
 from src.api.routers.chapter_editor import router as chapter_editor_router
@@ -343,6 +344,7 @@ app.include_router(truth_router)
 app.include_router(config_router)
 app.include_router(extras_router)
 app.include_router(tasks_router)
+app.include_router(jobs_router)
 app.include_router(abilities_router)
 app.include_router(publish_router)
 app.include_router(dialogs_router)
@@ -374,7 +376,9 @@ app.include_router(chapter_card_router)
 # ============== 启动配置 ==============
 
 from src.api.routers.schedules import start_scheduler
+from src.core.job_runner import start_worker
 start_scheduler()
+start_worker()
 
 _maybe_backup_on_start()
 

@@ -1800,8 +1800,25 @@ class ApiClient {
     });
   }
 
-  async runScheduleNow(scheduleId: string): Promise<{ ok: boolean; message: string }> {
+  async runScheduleNow(scheduleId: string): Promise<{ ok: boolean; message: string; job_id?: string; deduped?: boolean }> {
     return this.request(`/schedules/${scheduleId}/run`, { method: 'POST' });
+  }
+
+  // P0-3：任务队列（入队后轮询进度）
+  async getJob(jobId: string): Promise<any> {
+    return this.request(`/jobs/${jobId}`);
+  }
+
+  async listJobs(params?: { status?: string; kind?: string; limit?: number }): Promise<any> {
+    const q = new URLSearchParams();
+    if (params?.status) q.set('status', params.status);
+    if (params?.kind) q.set('kind', params.kind);
+    if (params?.limit) q.set('limit', String(params.limit));
+    return this.request(`/jobs?${q.toString()}`);
+  }
+
+  async cancelJob(jobId: string): Promise<any> {
+    return this.request(`/jobs/${jobId}/cancel`, { method: 'POST' });
   }
 
   async listScheduleRuns(scheduleId?: string): Promise<any[]> {

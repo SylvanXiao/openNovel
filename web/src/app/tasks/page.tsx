@@ -138,12 +138,29 @@ export default function TasksPage({ embeddedProjectId }: { embeddedProjectId?: s
     }
   };
 
-  // 手工任务「开始执行」：执行是同步的（后端在同一请求内跑完模型），完成后回读任务刷新产物
+  // 手工任务「开始执行」：P0-3 改为入队 + 轮询 job，HTTP 不再同步跑模型
   const runTask = async (id: string) => {
     setRunning(true);
     setError(null);
     try {
-      await api.runTask(id);
+      const r: any = await api.runTask(id);
+      const jobId = r?.job_id;
+      if (!jobId) {
+        await load();
+        return;
+      }
+      for (let i = 0; i < 300; i++) {
+        await new Promise((res) => setTimeout(res, 2000));
+        const job = await api.getJob(jobId);
+        if (job.status === 'queued' || job.status === 'running') {
+          setRunning(true);
+          continue;
+        }
+        if (job.status !== 'succeeded') {
+          setError(job.error || '执行失败');
+        }
+        break;
+      }
       await load();
       const fresh = await api.request<Task>(`/tasks/${id}`);
       setSelected(fresh);

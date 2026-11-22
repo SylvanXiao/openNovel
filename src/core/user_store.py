@@ -10,7 +10,7 @@ OpenNovel 用户数据存储层（SQLite / PostgreSQL 双后端）
 
 表结构：
 - users(id, username UNIQUE, password_hash, email, created_at, role, agent_policy)
-- tokens(token PK, user_id, expires_at)
+- tokens(token PK, user_id, expires_at, created_at)
 - user_projects(user_id, project_id, PK(user_id, project_id))
 """
 import json
@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS tokens (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    expires_at TEXT
+    expires_at TEXT,
+    created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS user_projects (
     user_id TEXT NOT NULL,
@@ -85,7 +86,29 @@ def init_db() -> None:
     _ensure_users_schema()
     _ensure_column("users", "role", "TEXT NOT NULL DEFAULT 'user'")
     _ensure_column("users", "agent_policy", "TEXT NOT NULL DEFAULT 'balanced'")
+    _ensure_column("tokens", "created_at", "TEXT")
+    _backfill_token_created_at()
     _migrate_from_json()
+
+
+def _backfill_token_created_at() -> None:
+    """给历史 token 补 created_at（按签发时的 7 天有效期反推；无法解析时用当前时间）"""
+    from datetime import datetime, timedelta
+
+    rows = db.fetchall(
+        "SELECT token, expires_at FROM tokens WHERE created_at IS NULL OR created_at = ''"
+    )
+    for token, expires_at in rows:
+        created_at = datetime.now()
+        if expires_at:
+            try:
+                created_at = datetime.fromisoformat(expires_at) - timedelta(hours=168)
+            except (ValueError, TypeError):
+                pass
+        db.execute(
+            "UPDATE tokens SET created_at = ? WHERE token = ?",
+            (created_at.isoformat(), token),
+        )
 
 
 def _migrate_from_json() -> None:
@@ -123,9 +146,19 @@ def _migrate_from_json() -> None:
                     user_id = value
                     expires_at = (now + timedelta(hours=168)).isoformat()
                 if user_id:
+                    created_at = None
+                    if isinstance(value, dict):
+                        created_at = value.get("created_at")
+                    if not created_at:
+                        try:
+                            created_at = (
+                                datetime.fromisoformat(expires_at) - timedelta(hours=168)
+                            ).isoformat() if expires_at else now.isoformat()
+                        except (ValueError, TypeError):
+                            created_at = now.isoformat()
                     db.insert_ignore(
-                        "tokens", ["token", "user_id", "expires_at"],
-                        (token, user_id, expires_at),
+                        "tokens", ["token", "user_id", "expires_at", "created_at"],
+                        (token, user_id, expires_at, created_at),
                         conflict_columns=["token"],
                     )
         except (json.JSONDecodeError, OSError):
@@ -202,9 +235,12 @@ def save_users(users: dict) -> None:
 # ============== tokens ==============
 
 def load_tokens() -> dict:
-    """返回 {token: {"user_id":..., "expires_at":...}}"""
-    rows = db.fetchall("SELECT token, user_id, expires_at FROM tokens")
-    return {row[0]: {"user_id": row[1], "expires_at": row[2]} for row in rows}
+    """返回 {token: {"user_id":..., "expires_at":..., "created_at":...}}"""
+    rows = db.fetchall("SELECT token, user_id, expires_at, created_at FROM tokens")
+    return {
+        row[0]: {"user_id": row[1], "expires_at": row[2], "created_at": row[3]}
+        for row in rows
+    }
 
 
 def save_tokens(tokens: dict) -> None:
@@ -213,22 +249,32 @@ def save_tokens(tokens: dict) -> None:
     for token, entry in tokens.items():
         user_id = entry.get("user_id") if isinstance(entry, dict) else entry
         expires_at = entry.get("expires_at") if isinstance(entry, dict) else None
+        created_at = entry.get("created_at") if isinstance(entry, dict) else None
         if user_id:
-            insert_token(token, user_id, expires_at)
+            insert_token(token, user_id, expires_at, created_at)
 
 
-def insert_token(token: str, user_id: str, expires_at: Optional[str]) -> None:
+def insert_token(token: str, user_id: str, expires_at: Optional[str],
+                 created_at: Optional[str] = None) -> None:
     """只插入一个 token（不做全表重写，多进程签发互不覆盖）"""
-    db.upsert("tokens", ["token", "user_id", "expires_at"], (token, user_id, expires_at),
-              conflict_columns=["token"], update_columns=["token", "user_id", "expires_at"])
+    from datetime import datetime
+
+    created_at = created_at or datetime.now().isoformat()
+    db.upsert("tokens", ["token", "user_id", "expires_at", "created_at"],
+              (token, user_id, expires_at, created_at),
+              conflict_columns=["token"],
+              update_columns=["token", "user_id", "expires_at", "created_at"])
 
 
 def get_token(token: str) -> Optional[dict]:
     """按 token 单行读取（数据库为唯一权威，不走进程内缓存）"""
-    row = db.fetchone("SELECT token, user_id, expires_at FROM tokens WHERE token = ?", (token,))
+    row = db.fetchone(
+        "SELECT token, user_id, expires_at, created_at FROM tokens WHERE token = ?",
+        (token,),
+    )
     if not row:
         return None
-    return {"user_id": row[1], "expires_at": row[2]}
+    return {"user_id": row[1], "expires_at": row[2], "created_at": row[3]}
 
 
 def delete_token(token: str) -> None:
@@ -243,6 +289,36 @@ def delete_expired_tokens(before_iso: str) -> int:
         (before_iso,),
     )
     return cur.rowcount or 0
+
+
+def prune_user_tokens(user_id: str, max_tokens: int, now_iso: str) -> int:
+    """清理该用户的过期 token，并只保留最近 max_tokens 个有效 token。
+
+    按 created_at 倒序保留最新签发；created_at 相同时按 expires_at、token 倒序稳定取舍。
+    返回删除条数。
+    """
+    keep = max(1, int(max_tokens))
+    removed = db.execute(
+        "DELETE FROM tokens WHERE user_id = ? AND expires_at IS NOT NULL "
+        "AND expires_at != '' AND expires_at < ?",
+        (user_id, now_iso),
+    ).rowcount or 0
+
+    rows = db.fetchall(
+        "SELECT token FROM tokens WHERE user_id = ? "
+        "ORDER BY created_at DESC, expires_at DESC, token DESC",
+        (user_id,),
+    )
+    for (token,) in rows[keep:]:
+        delete_token(token)
+        removed += 1
+    return removed
+
+
+def prune_all_users_tokens(max_tokens: int, now_iso: str) -> int:
+    """对所有持有 token 的用户执行 prune_user_tokens，返回总删除条数。"""
+    user_ids = [row[0] for row in db.fetchall("SELECT DISTINCT user_id FROM tokens")]
+    return sum(prune_user_tokens(uid, max_tokens, now_iso) for uid in user_ids)
 
 
 # ============== user_projects ==============

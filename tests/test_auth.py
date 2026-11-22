@@ -81,6 +81,62 @@ class TestUserLogin:
         assert result["success"] is False
 
 
+class TestTokenGovernance:
+    """Token 生命周期治理"""
+
+    def test_token_records_created_at(self):
+        """新签发 token 必须记录 created_at"""
+        username = unique_name("tokentime")
+        result = register_user(username, "tokenpass1")
+        token = result["token"]
+        from src.core.auth import _load_tokens
+        entry = _load_tokens()[token]
+        assert entry["created_at"]
+
+    def test_token_limit_keeps_newest(self, monkeypatch):
+        """超过单用户上限时淘汰最旧 token，新 token 仍可用"""
+        import src.core.auth as auth
+        from src.core import user_store
+        from src.core.auth import _load_tokens
+
+        monkeypatch.setattr(auth, "TOKEN_MAX_PER_USER", 2)
+        username = unique_name("tokenlimit")
+        t1 = register_user(username, "tokenpass1")["token"]
+        t2 = login_user(username, "tokenpass1")["token"]
+        t3 = login_user(username, "tokenpass1")["token"]
+
+        assert get_user_by_token(t1) is None
+        assert get_user_by_token(t2) is not None
+        assert get_user_by_token(t3) is not None
+
+        user = user_store.get_user_by_username(username)
+        count = sum(
+            1 for entry in _load_tokens().values()
+            if entry["user_id"] == user["id"]
+        )
+        assert count == 2
+
+    def test_login_prunes_expired_token(self):
+        """过期 token 在签发新 token 时被清理"""
+        import uuid
+        from datetime import datetime, timedelta
+        from src.core import user_store
+        from src.core.auth import _load_tokens
+
+        username = unique_name("tokenexpire")
+        result = register_user(username, "tokenpass1")
+        user = user_store.get_user_by_username(username)
+        old_token = f"expired_{uuid.uuid4().hex}"
+        past = datetime.now() - timedelta(days=1)
+        user_store.insert_token(
+            old_token, user["id"], past.isoformat(),
+            (past - timedelta(days=7)).isoformat(),
+        )
+        login_user(username, "tokenpass1")
+
+        assert old_token not in _load_tokens()
+
+
 class TestTokenValidation:
     """Token 验证测试"""
     

@@ -25,7 +25,17 @@ USER_PROJECTS_FILE = os.path.join(_DATA_DIR, "user_projects.json")
 os.makedirs(_DATA_DIR, exist_ok=True)
 
 # Token 有效期（小时），默认 7 天，与 src/config.py TOKEN_EXPIRE_HOURS 保持一致
-TOKEN_EXPIRE_HOURS = int(os.getenv("TOKEN_EXPIRE_HOURS", "168"))
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    """读取正整数环境变量，非法值回退默认，避免配置错误导致进程启动失败。"""
+    try:
+        return max(minimum, int(os.getenv(name, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+TOKEN_EXPIRE_HOURS = _env_int("TOKEN_EXPIRE_HOURS", 168)
+# 单用户最多保留的有效 token 数；超出时淘汰最旧签发，避免每次登录无限堆积
+TOKEN_MAX_PER_USER = _env_int("TOKEN_MAX_PER_USER", 5)
 
 
 # 文件锁：保护存储并发读写（多线程 / 多 worker 场景）
@@ -37,9 +47,10 @@ _projects_lock = threading.RLock()
 from src.core import user_store
 user_store.init_db()
 
-# 启动时清理已过期 token（单行删除替代早期的全表重写）
+# 启动时清理已过期 token 并收敛单用户上限（单行删除替代早期的全表重写）
 try:
-    user_store.delete_expired_tokens(datetime.now().isoformat())
+    now_iso = datetime.now().isoformat()
+    user_store.prune_all_users_tokens(TOKEN_MAX_PER_USER, now_iso)
 except Exception:
     pass
 
@@ -200,10 +211,12 @@ def _get_tokens() -> Dict[str, Dict[str, str]]:
 
 
 def _issue_token(user_id: str) -> str:
-    """生成并保存带过期时间的 token（单行插入）"""
+    """生成并保存带过期时间的 token（单行插入），并收敛该用户的历史 token。"""
+    now = datetime.now()
     token = _generate_token()
-    expires_at = (datetime.now() + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
-    user_store.insert_token(token, user_id, expires_at)
+    expires_at = (now + timedelta(hours=TOKEN_EXPIRE_HOURS)).isoformat()
+    user_store.insert_token(token, user_id, expires_at, now.isoformat())
+    user_store.prune_user_tokens(user_id, TOKEN_MAX_PER_USER, now.isoformat())
     return token
 
 

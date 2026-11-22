@@ -32,46 +32,52 @@ API_BASE = "http://127.0.0.1:8003"
 
 # ============== Fixtures ==============
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def test_user():
     return {"username": "test_new_api", "password": "test123456", "email": "test_new_api@example.com"}
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def auth_headers(test_user):
-    """获取认证头"""
+    """获取认证头（全部走真实 API，避免测试进程本地 SQLite 与 API PostgreSQL 分离）"""
     import requests
-    from src.core.auth import register_user, login_user
 
-    # 注册用户
-    try:
-        register_user(test_user["username"], test_user["password"], test_user["email"])
-    except:
-        pass
+    # 注册用户；已存在时忽略 400，后续统一走登录
+    requests.post(f"{API_BASE}/auth/register", json=test_user, timeout=10)
 
     # 登录获取token
     r = requests.post(f"{API_BASE}/auth/login", json={
         "username": test_user["username"],
         "password": test_user["password"]
-    })
-    if r.status_code == 200:
-        return {"Authorization": f"Bearer {r.json()['token']}"}
-    return {}
+    }, timeout=10)
+    assert r.status_code == 200, f"测试账号登录失败：{r.status_code} {r.text}"
+    token = r.json().get("token")
+    assert token, f"登录响应缺少 token：{r.text}"
+    return {"Authorization": f"Bearer {token}"}
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def test_project_id(auth_headers):
-    """创建测试项目并返回项目ID"""
+    """通过真实 API 创建测试项目（自动绑定当前用户），整个测试会话复用"""
     import requests
-    from src.core.project_manager import ProjectManager
 
-    pm = ProjectManager(projects_root="./projects")
-    result = pm.create_project(
-        name="API测试项目",
-        genre="科幻",
-        style="硬核"
+    r = requests.post(
+        f"{API_BASE}/projects",
+        headers=auth_headers,
+        json={
+            "name": "API测试项目",
+            "genre": "科幻",
+            "style": "硬核",
+            "target_words": 500000,
+            "chapter_words": 3000,
+            "project_idea": "用于 API 回归测试的隔离项目",
+        },
+        timeout=30,
     )
-    return result.project_id
+    assert r.status_code == 200, f"创建测试项目失败：{r.status_code} {r.text}"
+    project_id = r.json()["project"]["project_id"]
+    print(f"\n[TEST_PROJECT_ID] {project_id}")
+    return project_id
 
 
 @pytest.fixture

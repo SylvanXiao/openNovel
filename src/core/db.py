@@ -14,6 +14,11 @@
 
 环境变量：
 - OPENNOVEL_DB_URL     例如 postgresql://opennovel:secret@db:5432/opennovel
+- OPENNOVEL_DB_HOST    未设 URL 时按分项拼 URL（容器部署推荐，避免整条 URL 进 environment）
+- OPENNOVEL_DB_PORT    默认 5432
+- OPENNOVEL_DB_NAME    默认 opennovel
+- OPENNOVEL_DB_USER    默认 opennovel
+- OPENNOVEL_DB_PASSWORD_FILE  Docker secret 文件；也可用 OPENNOVEL_DB_PASSWORD
 - OPENNOVEL_DB         可写 sqlite / postgres（仅用于显式声明，缺省按 URL 推断）
 - OPENNOVEL_SQLITE_PATH 覆盖 SQLite 文件路径（默认 <DATA_DIR>/opennovel.db）
 """
@@ -23,7 +28,9 @@ import os
 import sqlite3
 import threading
 import time
+from pathlib import Path
 from typing import Any, List, Optional, Sequence
+from urllib.parse import quote
 
 from src.config import DATA_DIR as _CONFIG_DATA_DIR
 
@@ -38,8 +45,41 @@ class DatabaseError(RuntimeError):
     """数据库不可用（连接失败、驱动缺失、方言不支持等）"""
 
 
+def _read_secret(path: str) -> str:
+    p = Path(path)
+    if not p.is_file():
+        raise DatabaseError(f"数据库密码文件不存在：{path}")
+    return p.read_text(encoding="utf-8-sig").strip()
+
+
 def db_url() -> str:
-    return (os.getenv("OPENNOVEL_DB_URL") or "").strip()
+    """优先用完整 URL；否则用分项配置拼 PostgreSQL URL。
+
+    分项模式让 Docker secrets 只提供密码文件，容器 environment 里不再出现
+    带密码的 OPENNOVEL_DB_URL。
+    """
+    url = (os.getenv("OPENNOVEL_DB_URL") or "").strip()
+    if url:
+        return url
+
+    host = (os.getenv("OPENNOVEL_DB_HOST") or "").strip()
+    if not host:
+        return ""
+
+    user = (os.getenv("OPENNOVEL_DB_USER") or "opennovel").strip()
+    password = (os.getenv("OPENNOVEL_DB_PASSWORD") or "").strip()
+    password_file = (os.getenv("OPENNOVEL_DB_PASSWORD_FILE") or "").strip()
+    if not password and password_file:
+        password = _read_secret(password_file)
+    if not password:
+        raise DatabaseError("OPENNOVEL_DB_HOST 已设置，但缺少 OPENNOVEL_DB_PASSWORD 或 OPENNOVEL_DB_PASSWORD_FILE")
+
+    port = (os.getenv("OPENNOVEL_DB_PORT") or "5432").strip()
+    name = (os.getenv("OPENNOVEL_DB_NAME") or "opennovel").strip()
+    return (
+        f"postgresql://{quote(user, safe='')}:{quote(password, safe='')}"
+        f"@{host}:{port}/{quote(name, safe='')}"
+    )
 
 
 def dialect() -> str:
@@ -51,7 +91,7 @@ def dialect() -> str:
         return "postgres"
     forced = (os.getenv("OPENNOVEL_DB") or "").strip().lower()
     if forced in ("postgres", "postgresql"):
-        raise DatabaseError("OPENNOVEL_DB=postgres 但未设置 OPENNOVEL_DB_URL")
+        raise DatabaseError("OPENNOVEL_DB=postgres 但未设置 OPENNOVEL_DB_URL 或 OPENNOVEL_DB_HOST")
     return "sqlite"
 
 
@@ -70,7 +110,7 @@ def _pg_driver():
         return psycopg
     except ImportError as exc:  # pragma: no cover - 仅在 PG 部署且未装驱动时触发
         raise DatabaseError(
-            "已配置 OPENNOVEL_DB_URL，但缺少 PostgreSQL 驱动：pip install 'psycopg[binary]>=3.1'"
+            "已配置 PostgreSQL，但缺少驱动：pip install 'psycopg[binary]>=3.1'"
         ) from exc
 
 

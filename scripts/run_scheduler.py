@@ -16,6 +16,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from src.core.secret_files import load_secret_files  # noqa: E402
+load_secret_files()
+
 from src.api.routers.schedules import run_scheduler_forever  # noqa: E402
 from src.core import jobs  # noqa: E402
 

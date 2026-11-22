@@ -10,6 +10,10 @@ __pycache__
 .env
 .env.*
 !.env.example
+# Docker secrets 只通过 Compose 挂载，绝不能 COPY 进镜像层
+secrets
+config/agent-config.json
+config/*.bak*
 node_modules
 .next
 projects

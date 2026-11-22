@@ -4,10 +4,13 @@ services:
     container_name: opennovel-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-opennovel}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opennovel}
+      # 密码只从 Docker secret 读取，不出现在 environment / docker inspect
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
       POSTGRES_DB: ${POSTGRES_DB:-opennovel}
       # 中文书名/章节名按 UTF8 存储，避免排序与导出乱码
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    secrets:
+      - db_password
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -26,15 +29,19 @@ services:
     ports:
       - "8003:8003"
     environment:
-      # 从宿主机 .env 注入（可选：也可用 env_file）
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      AGNES_API_KEY: ${AGNES_API_KEY:-}
-      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
-      SENSENOVA_API_KEY: ${SENSENOVA_API_KEY:-}
+      # 供应商密钥只传 _FILE 路径；启动时由 src.core.secret_files 读入
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+      DEEPSEEK_API_KEY_FILE: /run/secrets/deepseek_api_key
+      AGNES_API_KEY_FILE: /run/secrets/agnes_api_key
+      NVIDIA_API_KEY_FILE: /run/secrets/nvidia_api_key
+      SENSENOVA_API_KEY_FILE: /run/secrets/sensenova_api_key
       OPENNOVEL_ENV: production
-      # 数据库：默认 PostgreSQL；如需回退 SQLite，把 OPENNOVEL_DB_URL 置空并保留 data 卷
-      OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
+      # 数据库：分项连接，密码只从 /run/secrets/db_password 读取
+      OPENNOVEL_DB_HOST: postgres
+      OPENNOVEL_DB_PORT: "5432"
+      OPENNOVEL_DB_NAME: ${POSTGRES_DB:-opennovel}
+      OPENNOVEL_DB_USER: ${POSTGRES_USER:-opennovel}
+      OPENNOVEL_DB_PASSWORD_FILE: /run/secrets/db_password
       OPENNOVEL_CORS_ORIGINS: ${OPENNOVEL_CORS_ORIGINS:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # P0-3/P0-4：Web 只入队；worker 与 scheduler 作为独立服务运行
@@ -49,6 +56,13 @@ services:
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
       # 市场审核：auto=机审直接通过（默认）/ manual=进人工审核队列
       MARKET_MODERATION_MODE: ${MARKET_MODERATION_MODE:-auto}
+    secrets:
+      - db_password
+      - openai_api_key
+      - deepseek_api_key
+      - agnes_api_key
+      - nvidia_api_key
+      - sensenova_api_key
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
@@ -74,15 +88,26 @@ services:
     container_name: opennovel-worker
     command: ["python", "scripts/run_worker.py"]
     environment:
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      AGNES_API_KEY: ${AGNES_API_KEY:-}
-      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
-      SENSENOVA_API_KEY: ${SENSENOVA_API_KEY:-}
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+      DEEPSEEK_API_KEY_FILE: /run/secrets/deepseek_api_key
+      AGNES_API_KEY_FILE: /run/secrets/agnes_api_key
+      NVIDIA_API_KEY_FILE: /run/secrets/nvidia_api_key
+      SENSENOVA_API_KEY_FILE: /run/secrets/sensenova_api_key
       OPENNOVEL_ENV: production
-      OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
+      OPENNOVEL_DB_HOST: postgres
+      OPENNOVEL_DB_PORT: "5432"
+      OPENNOVEL_DB_NAME: ${POSTGRES_DB:-opennovel}
+      OPENNOVEL_DB_USER: ${POSTGRES_USER:-opennovel}
+      OPENNOVEL_DB_PASSWORD_FILE: /run/secrets/db_password
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       OPENNOVEL_WORKER_POLL: ${OPENNOVEL_WORKER_POLL:-2}
+    secrets:
+      - db_password
+      - openai_api_key
+      - deepseek_api_key
+      - agnes_api_key
+      - nvidia_api_key
+      - sensenova_api_key
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
@@ -102,12 +127,18 @@ services:
     command: ["python", "scripts/run_scheduler.py"]
     environment:
       OPENNOVEL_ENV: production
-      OPENNOVEL_DB_URL: ${OPENNOVEL_DB_URL:-postgresql://${POSTGRES_USER:-opennovel}:${POSTGRES_PASSWORD:-opennovel}@postgres:5432/${POSTGRES_DB:-opennovel}}
+      OPENNOVEL_DB_HOST: postgres
+      OPENNOVEL_DB_PORT: "5432"
+      OPENNOVEL_DB_NAME: ${POSTGRES_DB:-opennovel}
+      OPENNOVEL_DB_USER: ${POSTGRES_USER:-opennovel}
+      OPENNOVEL_DB_PASSWORD_FILE: /run/secrets/db_password
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # 重启补跑：none=只记 skipped；last=补最后一次；章节自动落盘需显式 ALLOW_WRITE=1
       OPENNOVEL_SCHEDULE_CATCHUP: ${OPENNOVEL_SCHEDULE_CATCHUP:-none}
       OPENNOVEL_SCHEDULE_ALLOW_WRITE: ${OPENNOVEL_SCHEDULE_ALLOW_WRITE:-0}
       OPENNOVEL_SCHEDULER_POLL: ${OPENNOVEL_SCHEDULER_POLL:-10}
+    secrets:
+      - db_password
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data
@@ -133,6 +164,20 @@ services:
       # 容器内后端服务名；前端 /api 代理到 backend:8003
       BACKEND_URL: http://backend:8003
     restart: unless-stopped
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+  openai_api_key:
+    file: ./secrets/openai_api_key.txt
+  deepseek_api_key:
+    file: ./secrets/deepseek_api_key.txt
+  agnes_api_key:
+    file: ./secrets/agnes_api_key.txt
+  nvidia_api_key:
+    file: ./secrets/nvidia_api_key.txt
+  sensenova_api_key:
+    file: ./secrets/sensenova_api_key.txt
 
 volumes:
   pgdata:

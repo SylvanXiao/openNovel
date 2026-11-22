@@ -85,6 +85,24 @@ def check() -> Tuple[List[str], List[str]]:
         warnings.append("OPENNOVEL_ENV=production 但未设置 OPENNOVEL_CORS_ORIGINS，"
                         "外网前端会被 CORS 拦截")
 
+    # 密钥形态：生产环境优先 Docker secret / 文件注入，避免 docker inspect 可见
+    if is_prod:
+        from src.core.secret_files import SECRET_ENV_NAMES, secret_presence
+        if os.getenv("OPENNOVEL_DB_URL"):
+            warnings.append("OPENNOVEL_DB_URL 含数据库密码且位于 environment；"
+                            "建议改用 OPENNOVEL_DB_HOST + OPENNOVEL_DB_PASSWORD_FILE")
+        elif os.getenv("OPENNOVEL_DB_PASSWORD"):
+            warnings.append("数据库密码仍以 environment 明文注入；建议改用 OPENNOVEL_DB_PASSWORD_FILE")
+        plain_keys = [
+            n for n in SECRET_ENV_NAMES
+            if os.getenv(n) and not os.getenv(f"{n}_FILE")
+        ]
+        if plain_keys:
+            warnings.append("模型密钥仍以 environment 明文注入（建议 *_FILE）："
+                            + ", ".join(plain_keys))
+        if not any(secret_presence().values()):
+            warnings.append("未检测到任何模型供应商密钥（可稍后在设置页配置）")
+
     if db.dialect() == "sqlite":
         warnings.append(f"数据库方言为 SQLite（单机文件库）：{db.sqlite_path()}")
     return errors, warnings

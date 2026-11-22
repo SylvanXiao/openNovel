@@ -53,6 +53,15 @@ try:
 except ImportError:
     pass
 
+# Docker secrets：Compose 只传 <NAME>_FILE 路径，这里在读配置前载入真实值。
+# 缺失文件直接退出，避免服务带着空密钥启动。
+from src.core.secret_files import load_secret_files
+try:
+    load_secret_files()
+except RuntimeError as exc:
+    logger.critical("密钥文件加载失败：%s", exc)
+    raise SystemExit(1)
+
 # 启动自检放在所有组件实例化之前：数据库/目录/配置不可用时给出明确原因并退出，
 # 而不是在 import deps 时抛一段 FileNotFoundError 栈（P0-7）
 from src.core import deploy_check

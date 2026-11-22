@@ -52,17 +52,10 @@ def test_health():
     print("[PASS] Health check")
 
 
-def test_login():
-    """测试登录"""
-    r = requests.post(
-        f"{API_BASE}/auth/login",
-        json={"username": TEST_USER, "password": TEST_PASSWORD}
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert "token" in data
+def test_login(token):
+    """测试登录（未配置测试账号时由 token fixture 跳过）"""
+    assert token
     print("[PASS] Login")
-    return data["token"]
 
 
 def test_projects(token):

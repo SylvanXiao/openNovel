@@ -7,7 +7,6 @@
 """
 import asyncio
 import os
-import sys
 
 import aiohttp
 import json
@@ -17,7 +16,8 @@ API_KEY = os.getenv("IFLOW_API_KEY", "")
 
 if not API_KEY:
     print("未设置 IFLOW_API_KEY 环境变量，跳过模型探测。")
-    sys.exit(0)
+    import pytest
+    pytest.skip("未设置 IFLOW_API_KEY，跳过 iFlow 模型探测", allow_module_level=True)
 
 # 常见的模型名称
 MODELS_TO_TEST = [

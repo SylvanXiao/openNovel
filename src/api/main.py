@@ -6,17 +6,20 @@ OpenNovel API - AI小说家后端服务
 """
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import sys
 import os
 import json
 import re
+import time
 from datetime import datetime
 import asyncio
 import logging
 from collections import OrderedDict
+
+_PROCESS_START = time.monotonic()
 
 # 配置日志（结构化格式：时间 / 级别 / logger / 消息；容器内统一输出到 stdout）
 logging.basicConfig(
@@ -37,6 +40,7 @@ _stats = {
     "by_method": {},
     "by_status": {},
     "total_duration_ms": 0.0,
+    "rate_limited": 0,
 }
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -194,11 +198,40 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
         if not _stats["started_at"]:
             from datetime import datetime as _dt
             _stats["started_at"] = _dt.now().isoformat()
-        # 跳过健康检查与静态资源，避免噪音
-        if path in ("/", "/health", "/ready") or path.startswith(("/docs", "/redoc", "/openapi.json", "/static/")):
+        # 跳过健康检查、指标抓取与静态资源，避免噪音与自限流
+        if path in ("/", "/health", "/ready", "/metrics") or path.startswith(
+            ("/docs", "/redoc", "/openapi.json", "/static/")
+        ):
             return await call_next(request)
 
-        import time
+        # 跨副本限流：计数写共享数据库，两个 backend 看到同一份额度
+        from src.core import distributed_rate_limit
+        decision = None
+        if distributed_rate_limit.enabled():
+            try:
+                decision = distributed_rate_limit.check(
+                    distributed_rate_limit.identity_from_request(request),
+                    limit=distributed_rate_limit.limit_per_minute(),
+                )
+            except Exception:
+                # 限流存储故障时放行并告警，避免整站不可用；监控看 rate_limit_enabled 与错误日志
+                logger.exception("限流检查失败，本请求放行")
+                decision = None
+            if decision is not None and not decision["allowed"]:
+                _stats["rate_limited"] += 1
+                logger.warning("限流命中 %s %s (%s/%s)",
+                               request.method, path, decision["count"], decision["limit"])
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "请求过于频繁，请稍后再试",
+                             "retry_after_seconds": decision["retry_after"]},
+                    headers={
+                        "Retry-After": str(decision["retry_after"]),
+                        "X-RateLimit-Limit": str(decision["limit"]),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
         start = time.perf_counter()
         try:
             response = await call_next(request)
@@ -207,6 +240,9 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             raise
         duration_ms = (time.perf_counter() - start) * 1000
         status = response.status_code
+        if decision is not None:
+            response.headers["X-RateLimit-Limit"] = str(decision["limit"])
+            response.headers["X-RateLimit-Remaining"] = str(decision["remaining"])
         # 更新统计
         _stats["total_requests"] += 1
         _stats["total_duration_ms"] += duration_ms
@@ -231,26 +267,12 @@ app = FastAPI(
 
 @app.get("/metrics")
 async def metrics():
-    """进程内请求统计（轻量可观测，无外部依赖）"""
-    total = _stats["total_requests"]
-    avg_ms = round(_stats["total_duration_ms"] / total, 1) if total else 0.0
-    return {
-        "service": "opennovel-api",
-        "uptime_seconds": _uptime_seconds(),
-        "requests": {
-            "total": total,
-            "by_method": _stats["by_method"],
-            "by_status": _stats["by_status"],
-        },
-        "errors": {
-            "total": _stats["total_errors"],
-            "rate_pct": round(100.0 * _stats["total_errors"] / total, 2) if total else 0.0,
-        },
-        "latency_ms": {
-            "avg": avg_ms,
-            "slow_requests_over_2s": _stats["slow_requests"],
-        },
-    }
+    """Prometheus 文本指标：HTTP、任务队列、模型账本、备份状态。"""
+    from src.core import metrics as _metrics
+    return PlainTextResponse(
+        _metrics.render(_stats, _uptime_seconds()),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 def _maybe_backup_on_start() -> None:
@@ -259,10 +281,10 @@ def _maybe_backup_on_start() -> None:
     if _os.getenv("BACKUP_ON_START", "").lower() not in ("1", "true", "yes"):
         return
     try:
-        from scripts.backup import backup
+        from scripts.backup import backup, default_out_dir
         import sys as _sys
         root = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-        backup(root, _os.path.join(_os.path.expanduser("~"), ".opennovel", "backups"), keep=10)
+        backup(root, default_out_dir(), keep=10)
     except Exception as _e:
         logger.warning("启动自动备份失败: %s", _e)
     else:
@@ -270,15 +292,8 @@ def _maybe_backup_on_start() -> None:
 
 
 def _uptime_seconds() -> int:
-    """距首个请求的时间（秒），进程存活时长近似值"""
-    if not _stats["started_at"]:
-        return 0
-    try:
-        from datetime import datetime
-        start = datetime.fromisoformat(_stats["started_at"])
-        return int((datetime.now() - start).total_seconds())
-    except Exception:
-        return 0
+    """进程存活时长（秒）。"""
+    return max(0, int(time.monotonic() - _PROCESS_START))
 
 
 # 添加限流器状态
@@ -396,6 +411,12 @@ from src.core.job_runner import start_worker
 start_scheduler()
 start_worker()
 
+try:
+    from src.core import distributed_rate_limit
+    distributed_rate_limit.init_db()
+except Exception as _rate_err:
+    logger.warning("限流表初始化失败（请求将跳过限流）：%s", _rate_err)
+
 _maybe_backup_on_start()
 
 
@@ -424,9 +445,14 @@ def _start_backup_scheduler() -> None:
                 nxt += timedelta(days=1)
             _time.sleep(max(1, (nxt - now).total_seconds()))
             try:
-                from scripts.backup import backup
+                from scripts.backup import backup, default_out_dir
                 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-                backup(root, os.path.join(os.path.expanduser("~"), ".opennovel", "backups"), keep=keep)
+                backup(root, default_out_dir(), keep=keep)
+                try:
+                    from src.core import distributed_rate_limit
+                    distributed_rate_limit.prune(older_than_seconds=3600)
+                except Exception:
+                    pass
                 logger.info("定时备份完成（每日 %02d:00）", hour)
             except Exception as _e:
                 logger.warning("定时备份失败: %s", _e)

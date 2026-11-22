@@ -199,6 +199,24 @@ def execute(sql: str, params: Sequence[Any] = (), commit: bool = True) -> Any:
             raise
 
 
+def execute_returning(sql: str, params: Sequence[Any] = ()) -> Optional[Any]:
+    """执行带 RETURNING 的写语句，先取回结果再提交。
+
+    SQLite 在 RETURNING 游标未取完时 commit 会报
+    "cannot commit transaction - SQL statements in progress"。
+    """
+    with _lock:
+        try:
+            conn = connect()
+            cur = conn.execute(_q(sql), tuple(params))
+            row = cur.fetchone()
+            conn.commit()
+            return row
+        except Exception:
+            _drop_after_failure()
+            raise
+
+
 def fetchone(sql: str, params: Sequence[Any] = ()) -> Optional[Any]:
     with _lock:
         try:

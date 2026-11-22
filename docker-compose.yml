@@ -56,6 +56,16 @@ services:
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
       # 市场审核：auto=机审直接通过（默认）/ manual=进人工审核队列
       MARKET_MODERATION_MODE: ${MARKET_MODERATION_MODE:-auto}
+      # 跨副本限流：计数落 PostgreSQL，默认 120 次/分钟/用户（匿名按 IP）
+      OPENNOVEL_RATE_LIMIT_ENABLED: ${OPENNOVEL_RATE_LIMIT_ENABLED:-1}
+      OPENNOVEL_RATE_LIMIT_PER_MINUTE: ${OPENNOVEL_RATE_LIMIT_PER_MINUTE:-120}
+      OPENNOVEL_TRUST_PROXY: ${OPENNOVEL_TRUST_PROXY:-0}
+      # 备份：数据库 dump + projects，落到宿主机 ./data/backups，保留 10 份
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-1}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_KEEP: ${BACKUP_KEEP:-10}
+      BACKUP_DIR: /app/data/backups
+      BACKUP_STATUS_FILE: /app/data/backups/backup_status.json
     secrets:
       - db_password
       - openai_api_key

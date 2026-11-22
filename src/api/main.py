@@ -91,7 +91,7 @@ from src.core.rate_limiter import limiter, rate_limit_exceeded_handler
 PUBLIC_PATHS = {
     "/", "/health", "/ready",
     "/metrics",
-    "/auth/register", "/auth/login", "/auth/me",
+    "/auth/register", "/auth/login", "/auth/me", "/auth/registration-mode",
     "/docs", "/openapi.json", "/redoc",
 }
 

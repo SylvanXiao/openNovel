@@ -8,8 +8,9 @@ import json
 import re
 import asyncio
 import logging
+import secrets
 from collections import OrderedDict
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request, Header
@@ -24,14 +25,15 @@ from src.core import (
 from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
-    get_memory_manager, _validate_project_id, require_auth,
+    get_memory_manager, _validate_project_id, require_auth, require_admin,
     get_tracking_manager, get_truth_manager,
 )
 from src.core.auth import (
     UserRegister, UserLogin, User,
     register_user, login_user, get_user_by_token, add_project_to_user,
-    refresh_token,
+    refresh_token, registration_mode,
 )
+from src.core import user_store
 from src.agents import (
     ShijianAgent, QingceAgent, RensheAgent, BimoAgent,
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
@@ -39,13 +41,85 @@ from src.agents import (
 
 router = APIRouter(tags=["认证"])
 
+
+class InviteCreateRequest(BaseModel):
+    expires_in_days: int = 7
+    note: Optional[str] = None
+
+
+def _generate_invite_code() -> str:
+    """生成易抄写的邀请码：INV-XXXX-XXXX-XXXX（去除 0/O/1/I）。"""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    groups = ["".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3)]
+    return "INV-" + "-".join(groups)
+
+
+def _invite_view(inv: dict) -> dict:
+    return {
+        "code": inv.get("code"),
+        "created_by": inv.get("created_by"),
+        "created_at": inv.get("created_at"),
+        "expires_at": inv.get("expires_at"),
+        "used_by": inv.get("used_by"),
+        "used_at": inv.get("used_at"),
+        "revoked_at": inv.get("revoked_at"),
+        "note": inv.get("note"),
+        "state": user_store.invitation_state(inv),
+    }
+
+
+@router.get("/auth/registration-mode")
+async def get_registration_mode():
+    """公开注册模式，供登录页决定是否展示邀请码/注册入口。"""
+    mode = registration_mode()
+    return {
+        "success": True,
+        "mode": mode,
+        "invite_required": mode == "invite",
+        "registration_open": mode != "closed",
+    }
+
+
 @router.post("/auth/register")
 async def register(request: UserRegister):
-    """用户注册"""
-    result = register_user(request.username, request.password, request.email)
+    """用户注册（邀请制下必须携带 invite_code）"""
+    result = register_user(request.username, request.password, request.email, request.invite_code)
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["error"])
     return result
+
+
+@router.post("/admin/invitations")
+async def create_invitation(request: InviteCreateRequest, user: dict = Depends(require_admin)):
+    """管理员生成邀请码（一码一用）。"""
+    days = int(request.expires_in_days or 7)
+    if days < 1 or days > 90:
+        raise HTTPException(status_code=400, detail="有效期需在 1-90 天之间")
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+    for _ in range(10):
+        code = _generate_invite_code()
+        if not user_store.get_invitation(code):
+            inv = user_store.create_invitation(
+                code, created_by=user.get("id") or user.get("username") or "admin",
+                expires_at=expires_at, note=request.note,
+            )
+            return {"success": True, "invitation": _invite_view(inv)}
+    raise HTTPException(status_code=500, detail="邀请码生成失败，请重试")
+
+
+@router.get("/admin/invitations")
+async def list_invitations(limit: int = 50, user: dict = Depends(require_admin)):
+    """管理员查看最近生成的邀请码及状态。"""
+    items = [_invite_view(inv) for inv in user_store.list_invitations(limit=limit)]
+    return {"success": True, "items": items, "count": len(items)}
+
+
+@router.post("/admin/invitations/{code}/revoke")
+async def revoke_invitation(code: str, user: dict = Depends(require_admin)):
+    """管理员作废未使用的邀请码。"""
+    if not user_store.revoke_invitation(code):
+        raise HTTPException(status_code=400, detail="邀请码不存在、已使用或已作废")
+    return {"success": True, "code": code, "state": "revoked"}
 
 @router.post("/auth/login")
 async def login(request: UserLogin):

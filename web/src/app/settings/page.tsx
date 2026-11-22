@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
-import { Settings, User, Palette, Cpu, Bell, Shield, Mail, ArrowRight, Check } from 'lucide-react';
+import { Settings, User, Users, Palette, Cpu, Bell, Shield, Mail, ArrowRight, Check } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { THEME_STORAGE_KEY } from '@/store';
 import { api } from '@/lib/api';
@@ -26,11 +26,20 @@ export default function SettingsPage() {
   const [mail, setMail] = useState<any>({ enabled: false, smtp_host: '', smtp_port: 587, smtp_user: '', smtp_pass: '', from_addr: '', to_addr: '' });
   const [mailTip, setMailTip] = useState<[string, 'ok' | 'err'] | null>(null);
   const [notiPerm, setNotiPerm] = useState<string>(() => (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'));
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [invites, setInvites] = useState<any[]>([]);
+  const [inviteDays, setInviteDays] = useState(7);
+  const [inviteNote, setInviteNote] = useState('');
+  const [inviteTip, setInviteTip] = useState<[string, 'ok' | 'err'] | null>(null);
 
   useEffect(() => {
     try {
       const u = localStorage.getItem('user');
-      if (u) setUser((JSON.parse(u) as any).username || 'demo');
+      if (u) {
+        const parsed = JSON.parse(u);
+        setUser(parsed.username || 'demo');
+        setIsAdmin(parsed.role === 'admin');
+      }
     } catch { /* ignore */ }
     api.getNotificationSettings().then((s) => {
       setChannels((prev: any) => ({ ...prev, ...s }));
@@ -39,6 +48,41 @@ export default function SettingsPage() {
       setMail((prev: any) => ({ ...prev, ...m }));
     }).catch(() => { /* 邮件配置读取失败不阻塞 */ });
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    api.listInvitations().then((r) => setInvites(r.items || [])).catch(() => { /* 列表失败不阻塞设置页 */ });
+  }, [isAdmin]);
+
+  const loadInvites = async () => {
+    try {
+      const r = await api.listInvitations();
+      setInvites(r.items || []);
+    } catch (e: any) {
+      setInviteTip([e.message || '读取邀请码失败', 'err']);
+    }
+  };
+
+  const genInvite = async () => {
+    try {
+      const r = await api.createInvitation({ expires_in_days: inviteDays, note: inviteNote || undefined });
+      setInviteTip([`已生成 ${r.invitation.code}（有效期 ${inviteDays} 天，一码一用）`, 'ok']);
+      setInviteNote('');
+      await loadInvites();
+    } catch (e: any) {
+      setInviteTip([e.message || '生成失败', 'err']);
+    }
+  };
+
+  const revokeInvite = async (code: string) => {
+    try {
+      await api.revokeInvitation(code);
+      setInviteTip([`已作废 ${code}`, 'ok']);
+      await loadInvites();
+    } catch (e: any) {
+      setInviteTip([e.message || '作废失败', 'err']);
+    }
+  };
 
   const saveNoti = async () => {
     try {
@@ -238,6 +282,54 @@ export default function SettingsPage() {
             {mailTip && <span style={{ fontSize: 12, color: mailTip[1] === 'ok' ? '#059669' : '#dc2626' }}>{mailTip[0]}</span>}
           </div>
         </section>
+
+        {/* 邀请码管理（仅管理员） */}
+        {isAdmin && (
+          <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 16, background: 'var(--card)' }}>
+            <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Users size={15} color="#6366f1" /> 邀请码管理
+              <span style={{ fontSize: 11, fontWeight: 400, color: '#999' }}>邀请制下新用户凭码注册，一码一用</span>
+            </h2>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <label style={{ fontSize: 12, color: '#666' }}>
+                有效期
+                <input type="number" min={1} max={90} value={inviteDays} onChange={(e) => setInviteDays(Number(e.target.value) || 7)}
+                  style={{ width: 64, marginLeft: 6, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)' }} />
+                天
+              </label>
+              <input value={inviteNote} onChange={(e) => setInviteNote(e.target.value)} placeholder="备注（可选，如：给作者 A"
+                style={{ flex: 1, minWidth: 160, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 12.5, background: 'var(--background)', color: 'var(--foreground)' }} />
+              <button onClick={genInvite} style={{ padding: '6px 16px', borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                生成邀请码
+              </button>
+              <button onClick={loadInvites} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--foreground)', cursor: 'pointer', fontSize: 12 }}>
+                刷新
+              </button>
+            </div>
+            {inviteTip && <p style={{ fontSize: 12, margin: '10px 0 0', color: inviteTip[1] === 'ok' ? '#059669' : '#dc2626', wordBreak: 'break-all' }}>{inviteTip[0]}</p>}
+            <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
+              {invites.length === 0 ? (
+                <p style={{ fontSize: 12, color: '#999', margin: 0 }}>还没有邀请码。</p>
+              ) : invites.map((inv) => {
+                const stateLabel: Record<string, string> = { unused: '未使用', used: '已使用', revoked: '已作废', expired: '已过期', missing: '不存在' };
+                const color = inv.state === 'unused' ? '#059669' : inv.state === 'used' ? '#6366f1' : '#999';
+                return (
+                  <div key={inv.code} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, flexWrap: 'wrap' }}>
+                    <code style={{ fontWeight: 700, letterSpacing: 0.5 }}>{inv.code}</code>
+                    <span style={{ color, fontWeight: 600 }}>{stateLabel[inv.state] || inv.state}</span>
+                    <span style={{ color: '#999' }}>有效期至 {inv.expires_at ? new Date(inv.expires_at).toLocaleString() : '不限'}</span>
+                    {inv.note && <span style={{ color: '#666' }}>备注：{inv.note}</span>}
+                    {inv.state === 'unused' && (
+                      <button onClick={() => revokeInvite(inv.code)} style={{ marginLeft: 'auto', padding: '3px 10px', borderRadius: 6, border: '1px solid #dc2626', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontSize: 11 }}>
+                        作废
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 关于 */}
         <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, background: 'var(--card)' }}>

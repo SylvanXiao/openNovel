@@ -24,6 +24,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,::1")
 os.environ.setdefault("no_proxy", "localhost,127.0.0.1,::1")
 
+# 单测默认开放注册；邀请制专项用例自行 monkeypatch REGISTRATION_MODE
+os.environ.setdefault("REGISTRATION_MODE", "open")
+
 # 测试隔离：未显式指定时，把 data/ 与 projects/ 指向临时目录，避免测试污染真实数据库
 # （历史上测试直接写生产 data/opennovel.db，累积了上百个 testuser_*/dupuser_* 残留账号）
 if not os.getenv("OPENNOVEL_DATA_DIR"):

@@ -4,6 +4,9 @@
 """
 import pytest
 import uuid
+from datetime import datetime, timedelta, timezone
+from src.core import auth as auth_module
+from src.core import user_store
 from src.core.auth import (
     register_user, login_user, get_user_by_token,
     _hash_password, _generate_token
@@ -119,7 +122,7 @@ class TestTokenGovernance:
     def test_login_prunes_expired_token(self):
         """过期 token 在签发新 token 时被清理"""
         import uuid
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
         from src.core import user_store
         from src.core.auth import _load_tokens
 
@@ -159,3 +162,63 @@ class TestTokenValidation:
         token = _generate_token()
         assert isinstance(token, str)
         assert len(token) > 0
+
+
+class TestInviteRegistration:
+    """邀请制注册：模式、邀请码生命周期与一次性消费"""
+
+    def _code(self) -> str:
+        return f"INV-TEST-{uuid.uuid4().hex[:8].upper()}"
+
+    def test_invite_mode_requires_code(self, monkeypatch):
+        monkeypatch.setattr(auth_module, "REGISTRATION_MODE", "invite")
+        result = register_user(unique_name("noinvite"), "invitepass1")
+        assert result["success"] is False
+        assert "邀请码" in result["error"]
+
+    def test_valid_code_registers_and_is_single_use(self, monkeypatch):
+        monkeypatch.setattr(auth_module, "REGISTRATION_MODE", "invite")
+        code = self._code()
+        expires = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+        user_store.create_invitation(code, "admin-test", expires, "unit test")
+
+        name = unique_name("inviteuser")
+        result = register_user(name, "invitepass1", invite_code=code)
+        assert result["success"] is True, result.get("error")
+        assert get_user_by_token(result["token"]).username == name
+        assert user_store.invitation_state(user_store.get_invitation(code)) == "used"
+
+        second = register_user(unique_name("reuse"), "invitepass1", invite_code=code)
+        assert second["success"] is False
+        assert "已被使用" in second["error"] or "失效" in second["error"]
+
+    def test_expired_code_rejected(self, monkeypatch):
+        monkeypatch.setattr(auth_module, "REGISTRATION_MODE", "invite")
+        code = self._code()
+        expires = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        user_store.create_invitation(code, "admin-test", expires)
+        result = register_user(unique_name("expiredinv"), "invitepass1", invite_code=code)
+        assert result["success"] is False
+        assert "过期" in result["error"]
+
+    def test_revoked_code_rejected(self, monkeypatch):
+        monkeypatch.setattr(auth_module, "REGISTRATION_MODE", "invite")
+        code = self._code()
+        user_store.create_invitation(code, "admin-test")
+        assert user_store.revoke_invitation(code) is True
+        result = register_user(unique_name("revokedinv"), "invitepass1", invite_code=code)
+        assert result["success"] is False
+        assert "作废" in result["error"]
+
+    def test_closed_mode_rejects_any_registration(self, monkeypatch):
+        monkeypatch.setattr(auth_module, "REGISTRATION_MODE", "closed")
+        code = self._code()
+        user_store.create_invitation(code, "admin-test")
+        result = register_user(unique_name("closedinv"), "invitepass1", invite_code=code)
+        assert result["success"] is False
+        assert "关闭" in result["error"]
+
+    def test_open_mode_registers_without_code(self, monkeypatch):
+        monkeypatch.setattr(auth_module, "REGISTRATION_MODE", "open")
+        result = register_user(unique_name("openreg"), "invitepass1")
+        assert result["success"] is True

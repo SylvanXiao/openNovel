@@ -11,10 +11,12 @@ OpenNovel 用户数据存储层（SQLite / PostgreSQL 双后端）
 表结构：
 - users(id, username UNIQUE, password_hash, email, created_at, role, agent_policy)
 - tokens(token PK, user_id, expires_at, created_at)
+- invitations(code PK, created_by, created_at, expires_at, used_by, used_at, revoked_at, note)
 - user_projects(user_id, project_id, PK(user_id, project_id))
 """
 import json
 import os
+from datetime import datetime, timezone
 from typing import Optional
 
 from src.core import db
@@ -50,6 +52,16 @@ CREATE TABLE IF NOT EXISTS user_projects (
     user_id TEXT NOT NULL,
     project_id TEXT NOT NULL,
     PRIMARY KEY (user_id, project_id)
+);
+CREATE TABLE IF NOT EXISTS invitations (
+    code TEXT PRIMARY KEY,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    used_by TEXT,
+    used_at TEXT,
+    revoked_at TEXT,
+    note TEXT
 );
 """
 
@@ -226,6 +238,11 @@ def upsert_user(u: dict) -> None:
               update_columns=_USER_COLUMNS)
 
 
+def delete_user(user_id: str) -> None:
+    """删除单个用户（仅用于注册补偿；不级联删除其他数据）"""
+    db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
 def save_users(users: dict) -> None:
     """全量写回（upsert，保持与原 JSON 语义一致）"""
     for u in users.values():
@@ -319,6 +336,88 @@ def prune_all_users_tokens(max_tokens: int, now_iso: str) -> int:
     """对所有持有 token 的用户执行 prune_user_tokens，返回总删除条数。"""
     user_ids = [row[0] for row in db.fetchall("SELECT DISTINCT user_id FROM tokens")]
     return sum(prune_user_tokens(uid, max_tokens, now_iso) for uid in user_ids)
+
+
+# ============== 邀请码 ==============
+
+_INVITATION_COLUMNS = [
+    "code", "created_by", "created_at", "expires_at",
+    "used_by", "used_at", "revoked_at", "note",
+]
+
+
+def _row_to_invitation(row) -> dict:
+    if not row:
+        return {}
+    if hasattr(row, "keys"):
+        return {k: row[k] for k in row.keys()}
+    return dict(zip(_INVITATION_COLUMNS, row))
+
+
+def create_invitation(code: str, created_by: str, expires_at: Optional[str] = None,
+                      note: Optional[str] = None) -> dict:
+    """写入一条邀请码；code 由调用方生成并保证唯一。"""
+    now = datetime.now(timezone.utc).isoformat()
+    db.insert_ignore("invitations", _INVITATION_COLUMNS,
+                     [code, created_by, now, expires_at, None, None, None, note],
+                     conflict_columns=["code"])
+    return get_invitation(code) or {}
+
+
+def get_invitation(code: str) -> Optional[dict]:
+    if not code:
+        return None
+    row = db.fetchone(
+        "SELECT code, created_by, created_at, expires_at, used_by, used_at, revoked_at, note "
+        "FROM invitations WHERE code = ?", (code.strip(),)
+    )
+    return _row_to_invitation(row) if row else None
+
+
+def list_invitations(limit: int = 50) -> list:
+    limit = max(1, min(int(limit or 50), 200))
+    rows = db.fetchall(
+        "SELECT code, created_by, created_at, expires_at, used_by, used_at, revoked_at, note "
+        "FROM invitations ORDER BY created_at DESC LIMIT ?", (limit,)
+    )
+    return [_row_to_invitation(r) for r in rows]
+
+
+def invitation_state(inv: Optional[dict], now_iso: Optional[str] = None) -> str:
+    """返回 unused / used / revoked / expired / missing。"""
+    if not inv:
+        return "missing"
+    if inv.get("revoked_at"):
+        return "revoked"
+    if inv.get("used_at") or inv.get("used_by"):
+        return "used"
+    now_iso = now_iso or datetime.now(timezone.utc).isoformat()
+    expires_at = inv.get("expires_at")
+    if expires_at and str(expires_at) <= now_iso:
+        return "expired"
+    return "unused"
+
+
+def consume_invitation(code: str, user_id: str, now_iso: Optional[str] = None) -> bool:
+    """原子消费邀请码；并发下只有一个调用能成功。"""
+    now_iso = now_iso or datetime.now(timezone.utc).isoformat()
+    cur = db.execute(
+        "UPDATE invitations SET used_by = ?, used_at = ? "
+        "WHERE code = ? AND used_by IS NULL AND used_at IS NULL AND revoked_at IS NULL "
+        "AND (expires_at IS NULL OR expires_at > ?)",
+        (user_id, now_iso, code.strip(), now_iso),
+    )
+    return bool(getattr(cur, "rowcount", 0))
+
+
+def revoke_invitation(code: str) -> bool:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cur = db.execute(
+        "UPDATE invitations SET revoked_at = ? "
+        "WHERE code = ? AND revoked_at IS NULL AND used_at IS NULL",
+        (now_iso, code.strip()),
+    )
+    return bool(getattr(cur, "rowcount", 0))
 
 
 # ============== user_projects ==============

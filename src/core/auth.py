@@ -37,6 +37,21 @@ TOKEN_EXPIRE_HOURS = _env_int("TOKEN_EXPIRE_HOURS", 168)
 # 单用户最多保留的有效 token 数；超出时淘汰最旧签发，避免每次登录无限堆积
 TOKEN_MAX_PER_USER = _env_int("TOKEN_MAX_PER_USER", 5)
 
+# 注册模式：invite=仅邀请码（默认）/ open=开放注册 / closed=关闭注册
+_VALID_REGISTRATION_MODES = {"invite", "open", "closed"}
+REGISTRATION_MODE = (
+    os.getenv("REGISTRATION_MODE")
+    or os.getenv("OPENNOVEL_REGISTRATION_MODE")
+    or "invite"
+).strip().lower()
+if REGISTRATION_MODE not in _VALID_REGISTRATION_MODES:
+    REGISTRATION_MODE = "invite"
+
+
+def registration_mode() -> str:
+    """当前注册模式（模块级常量，测试可 monkeypatch）。"""
+    return REGISTRATION_MODE
+
 
 # 文件锁：保护存储并发读写（多线程 / 多 worker 场景）
 _users_lock = threading.RLock()
@@ -91,6 +106,7 @@ class UserRegister(BaseModel):
     username: str
     password: str
     email: Optional[str] = None
+    invite_code: Optional[str] = None
 
 
 class UserLogin(BaseModel):
@@ -220,18 +236,40 @@ def _issue_token(user_id: str) -> str:
     return token
 
 
-def register_user(username: str, password: str, email: Optional[str] = None) -> Dict[str, Any]:
-    """注册用户（v1.55：入口参数校验）"""
+def register_user(username: str, password: str, email: Optional[str] = None,
+                  invite_code: Optional[str] = None) -> Dict[str, Any]:
+    """注册用户（v1.56：按 REGISTRATION_MODE 控制入口，邀请码一码一用）"""
     err = validate_register_input(username, password, email)
     if err:
         return {"success": False, "error": err}
+
+    mode = registration_mode()
+    if mode == "closed":
+        return {"success": False, "error": "注册已关闭，请联系管理员"}
+
+    invitation = None
+    code = (invite_code or "").strip()
+    if mode == "invite":
+        if not code:
+            return {"success": False, "error": "需要邀请码"}
+        invitation = user_store.get_invitation(code)
+        state = user_store.invitation_state(invitation)
+        if state == "missing":
+            return {"success": False, "error": "邀请码无效"}
+        if state == "revoked":
+            return {"success": False, "error": "邀请码已作废"}
+        if state == "used":
+            return {"success": False, "error": "邀请码已被使用"}
+        if state == "expired":
+            return {"success": False, "error": "邀请码已过期"}
+
     users = _get_users()
-    
+
     # 检查用户名是否已存在
     for user in users.values():
         if user.username == username:
             return {"success": False, "error": "用户名已存在"}
-    
+
     # 创建新用户
     user_id = secrets.token_hex(8)
     user = User(
@@ -241,13 +279,20 @@ def register_user(username: str, password: str, email: Optional[str] = None) -> 
         email=email,
         created_at=datetime.now().isoformat()
     )
-    
+
     users[user_id] = user
     _save_user(user)
-    
+
+    # 邀请码原子消费；并发落败时回滚刚创建的用户，避免占用用户名
+    if mode == "invite":
+        if not user_store.consume_invitation(code, user_id):
+            user_store.delete_user(user_id)
+            users.pop(user_id, None)
+            return {"success": False, "error": "邀请码已被使用或已失效"}
+
     # 生成 token（带过期时间）
     token = _issue_token(user_id)
-    
+
     return {
         "success": True,
         "user": user.model_dump(),

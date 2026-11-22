@@ -13,7 +13,7 @@ import re
 from collections import OrderedDict
 from typing import Dict, Any, Optional
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 
 from src.core import (
     ProjectManager, ModelManager, WorkflowEngine,
@@ -102,6 +102,14 @@ async def require_auth(request: Request) -> dict:
         _attach_policy(user)
         return user
     return {"id": getattr(user, 'id', ''), "username": getattr(user, 'username', '')}
+
+
+async def require_admin(user: dict = Depends(require_auth)) -> dict:
+    """仅允许 role=admin 的已登录用户访问管理端点。"""
+    role = (user.get("role") if isinstance(user, dict) else "user") or "user"
+    if role != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return user
 
 
 def user_can_access_project(user, project_id: str) -> bool:

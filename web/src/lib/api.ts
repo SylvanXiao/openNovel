@@ -1698,6 +1698,19 @@ class ApiClient {
     return this.request('/settings/mail/test', { method: 'POST' });
   }
 
+  // ── 邀请码管理（仅管理员） ──
+  async createInvitation(payload: { expires_in_days?: number; note?: string }): Promise<any> {
+    return this.request('/admin/invitations', { method: 'POST', body: JSON.stringify(payload) });
+  }
+
+  async listInvitations(limit = 50): Promise<any> {
+    return this.request(`/admin/invitations?limit=${limit}`);
+  }
+
+  async revokeInvitation(code: string): Promise<any> {
+    return this.request(`/admin/invitations/${encodeURIComponent(code)}/revoke`, { method: 'POST' });
+  }
+
   async bookDetail(bookId: string): Promise<any> {
     return this.request(`/market/books/${bookId}`);
   }

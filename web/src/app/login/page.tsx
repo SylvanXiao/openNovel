@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Eye, EyeOff, Feather, Users, Brain, BookOpen, ArrowLeft, Mail } from 'lucide-react';
@@ -18,12 +18,27 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [regMode, setRegMode] = useState<'invite' | 'open' | 'closed'>('invite');
 
   const [formData, setFormData] = useState({
     username: '',
     email: '',
     password: '',
+    invite_code: '',
   });
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`${API_BASE}/auth/registration-mode`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive) return;
+        if (d?.mode === 'open' || d?.mode === 'closed') setRegMode(d.mode);
+        else setRegMode('invite');
+      })
+      .catch(() => { /* 读取失败按最严格的邀请制处理 */ });
+    return () => { alive = false; };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,7 +49,12 @@ function LoginForm() {
       const endpoint = mode === 'login' ? '/auth/login' : '/auth/register';
       const body = mode === 'login'
         ? { username: formData.username, password: formData.password }
-        : { username: formData.username, email: formData.email || undefined, password: formData.password };
+        : {
+            username: formData.username,
+            email: formData.email || undefined,
+            password: formData.password,
+            invite_code: formData.invite_code.trim() || undefined,
+          };
 
       const response = await fetch(`${API_BASE}${endpoint}`, {
         method: 'POST',
@@ -173,16 +193,22 @@ function LoginForm() {
               >
                 登录
               </button>
-              <button
-                onClick={() => { setMode('register'); setError(null); }}
-                className={`flex-1 py-2.5 text-center font-medium transition-colors ${
-                  mode === 'register'
-                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-                    : 'hover:bg-[var(--muted)] text-[var(--muted-foreground)]'
-                }`}
-              >
-                注册
-              </button>
+              {regMode === 'closed' ? (
+                <div className="flex-1 py-2.5 text-center text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                  注册已关闭
+                </div>
+              ) : (
+                <button
+                  onClick={() => { setMode('register'); setError(null); }}
+                  className={`flex-1 py-2.5 text-center font-medium transition-colors ${
+                    mode === 'register'
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                      : 'hover:bg-[var(--muted)] text-[var(--muted-foreground)]'
+                  }`}
+                >
+                  注册
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5" autoComplete="on">
@@ -198,6 +224,24 @@ function LoginForm() {
                   className={fieldCls}
                 />
               </div>
+
+              {mode === 'register' && regMode === 'invite' && (
+                <div>
+                  <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--secondary-foreground)' }}>邀请码</label>
+                  <input
+                    type="text"
+                    value={formData.invite_code}
+                    onChange={(e) => setFormData({ ...formData, invite_code: e.target.value })}
+                    placeholder="请输入管理员提供的邀请码"
+                    required
+                    autoComplete="off"
+                    className={fieldCls}
+                  />
+                  <p className="mt-1.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    当前为邀请制，一码一用。没有邀请码请联系管理员。
+                  </p>
+                </div>
+              )}
 
               {mode === 'register' && (
                 <div>
@@ -251,7 +295,7 @@ function LoginForm() {
 
               <button
                 type="submit"
-                disabled={isLoading || !formData.username || !formData.password}
+                disabled={isLoading || !formData.username || !formData.password || (mode === 'register' && regMode === 'invite' && !formData.invite_code.trim())}
                 className="w-full py-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 flex items-center justify-center gap-2 transition-opacity shadow-sm"
               >
                 {isLoading ? (
@@ -266,17 +310,17 @@ function LoginForm() {
             </form>
 
             <p className="mt-6 text-center text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              {mode === 'login' ? (
+              {mode === 'login' && regMode !== 'closed' ? (
                 <>
                   还没有账号？
                   <button
                     onClick={() => setMode('register')}
                     className="text-[var(--primary)] hover:underline ml-1"
                   >
-                    立即注册
+                    {regMode === 'invite' ? '使用邀请码注册' : '立即注册'}
                   </button>
                 </>
-              ) : (
+              ) : mode === 'register' ? (
                 <>
                   已有账号？
                   <button
@@ -286,6 +330,8 @@ function LoginForm() {
                     立即登录
                   </button>
                 </>
+              ) : (
+                <span>当前仅限已有账号登录，注册暂未开放。</span>
               )}
             </p>
 

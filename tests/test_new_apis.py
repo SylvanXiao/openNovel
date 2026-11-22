@@ -39,20 +39,51 @@ def test_user():
 
 @pytest.fixture(scope="session")
 def auth_headers(test_user):
-    """获取认证头（全部走真实 API，避免测试进程本地 SQLite 与 API PostgreSQL 分离）"""
+    """获取认证头（全部走真实 API，避免测试进程本地 SQLite 与 API PostgreSQL 分离）
+
+    邀请制下优先登录已有测试账号；不存在时用测试管理员生成一次性邀请码再注册。
+    可通过 OPENNOVEL_TEST_ADMIN_USER / OPENNOVEL_TEST_ADMIN_PASSWORD 提供管理员，
+    或用 OPENNOVEL_TEST_INVITE_CODE 直接提供邀请码。
+    """
     import requests
 
-    # 注册用户；已存在时忽略 400，后续统一走登录
-    requests.post(f"{API_BASE}/auth/register", json=test_user, timeout=10)
+    def _login():
+        return requests.post(f"{API_BASE}/auth/login", json={
+            "username": test_user["username"],
+            "password": test_user["password"]
+        }, timeout=10)
 
-    # 登录获取token
-    r = requests.post(f"{API_BASE}/auth/login", json={
-        "username": test_user["username"],
-        "password": test_user["password"]
-    }, timeout=10)
-    assert r.status_code == 200, f"测试账号登录失败：{r.status_code} {r.text}"
-    token = r.json().get("token")
-    assert token, f"登录响应缺少 token：{r.text}"
+    login = _login()
+    if login.status_code != 200:
+        code = (os.getenv("OPENNOVEL_TEST_INVITE_CODE") or "").strip()
+        if not code:
+            admin_user = (os.getenv("OPENNOVEL_TEST_ADMIN_USER") or "").strip()
+            admin_pass = (os.getenv("OPENNOVEL_TEST_ADMIN_PASSWORD") or "").strip()
+            if admin_user and admin_pass:
+                admin_login = requests.post(f"{API_BASE}/auth/login", json={
+                    "username": admin_user, "password": admin_pass
+                }, timeout=10)
+                if admin_login.status_code == 200:
+                    inv = requests.post(
+                        f"{API_BASE}/admin/invitations",
+                        headers={"Authorization": f"Bearer {admin_login.json().get('token')}"},
+                        json={"expires_in_days": 1, "note": "pytest test_new_apis"},
+                        timeout=10,
+                    )
+                    if inv.status_code == 200:
+                        code = inv.json().get("invitation", {}).get("code", "")
+        if not code:
+            pytest.skip("邀请制下缺少测试邀请码或管理员凭据，跳过真实 API 测试")
+
+        reg = requests.post(f"{API_BASE}/auth/register", json={
+            **test_user, "invite_code": code
+        }, timeout=10)
+        assert reg.status_code == 200, f"测试账号注册失败：{reg.status_code} {reg.text}"
+        login = _login()
+
+    assert login.status_code == 200, f"测试账号登录失败：{login.status_code} {login.text}"
+    token = login.json().get("token")
+    assert token, f"登录响应缺少 token：{login.text}"
     return {"Authorization": f"Bearer {token}"}
 
 

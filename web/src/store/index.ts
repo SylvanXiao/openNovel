@@ -238,7 +238,7 @@ interface AppState {
   rehydrate: () => void;
   setUser: (user: User | null) => void;
   login: (username: string, password: string) => Promise<boolean>;
-  register: (username: string, password: string, email?: string) => Promise<boolean>;
+  register: (username: string, password: string, email?: string, inviteCode?: string) => Promise<boolean>;
   logout: () => void;
   
   // 主题
@@ -436,12 +436,12 @@ export const useAppStore = create<AppState>((set, get) => ({
         return false;
       }
     },  
-  register: async (username: string, password: string, email?: string) => {
+  register: async (username: string, password: string, email?: string, inviteCode?: string) => {
     try {
       const response = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, email }),
+        body: JSON.stringify({ username, password, email, invite_code: inviteCode }),
       });
       
       const data = await response.json();

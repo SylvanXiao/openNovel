@@ -1634,6 +1634,14 @@ class ApiClient {
     return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/reissue`, { method: 'POST' });
   }
 
+  // 已发布章节改稿后重新提交：manual 模式下旧快照继续对外可见
+  async resubmitChapter(bookId: string, vol: number, ch: number, data: { title?: string; content?: string } = {}): Promise<any> {
+    return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/resubmit`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   // 字数由服务端按章节正文计算，前端不再传 word_count
   async publishChapter(bookId: string, vol: number, ch: number, data: { title?: string; content?: string }): Promise<any> {
     return this.request(`/publish/chapters/${bookId}/${vol}/${ch}/publish`, {
@@ -1646,6 +1654,51 @@ class ApiClient {
     // 作者端用这个，不要用 discoverBooks：后者只返回已上架的书，
     // 下架后作者会看不到自己的书，再点「上架」就新建出一本空书。
     return this.request('/publish/my-books');
+  }
+
+  // ── 管理员：市场审核与举报 ──
+  async moderationQueue(status = 'pending', limit = 50): Promise<{ items: any[]; total: number }> {
+    return this.request(`/admin/moderation/queue?status=${encodeURIComponent(status)}&limit=${limit}`);
+  }
+
+  async approveModeration(queueId: string): Promise<any> {
+    return this.request(`/admin/moderation/${queueId}/approve`, { method: 'POST' });
+  }
+
+  async rejectModeration(queueId: string, reason: string): Promise<any> {
+    return this.request(`/admin/moderation/${queueId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async adminReports(status = 'pending', limit = 50): Promise<{ items: any[]; total: number }> {
+    return this.request(`/admin/reports?status=${encodeURIComponent(status)}&limit=${limit}`);
+  }
+
+  async resolveReport(reportId: string, note?: string): Promise<any> {
+    return this.request(`/admin/reports/${reportId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ note: note || null }),
+    });
+  }
+
+  async dismissReport(reportId: string, note?: string): Promise<any> {
+    return this.request(`/admin/reports/${reportId}/dismiss`, {
+      method: 'POST',
+      body: JSON.stringify({ note: note || null }),
+    });
+  }
+
+  async banBook(bookId: string, reason: string): Promise<any> {
+    return this.request(`/admin/books/${bookId}/ban`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async restoreBook(bookId: string): Promise<any> {
+    return this.request(`/admin/books/${bookId}/restore`, { method: 'POST' });
   }
 
   async discoverBooks(view?: 'follow' | 'star', q?: string, page = 1, pageSize = 20): Promise<{ items: any[]; total: number; page: number; page_size: number }> {

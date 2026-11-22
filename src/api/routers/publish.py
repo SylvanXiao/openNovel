@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-"""
-发布与小说市场路由（v1.10 研发骨架）
-对照 PRD 21.5「发布与小说市场」：先发布到本平台（整书上架 / 下架 / 章节发布 / 撤回 / 重发），
-市场侧支持 发现 / 追更 / 收藏 / 详情阅读 / 书评。
-内存态骨架：待接 SQLite（book / chapter / follow / star / review 表）+ 读者端统计聚合。
+"""发布与小说市场路由（v2：快照 + 审核状态机）。
+
+市场读的是 book_chapters 中审核通过的不可变快照，不再实时读作者项目正文；
+上架后改稿必须重新提交，旧快照在审核期间继续对外可见。
 """
 from typing import Optional, Dict, Any, List
-from datetime import datetime, date
+from datetime import datetime
 from enum import Enum
 import os
 import uuid
@@ -14,31 +13,30 @@ import uuid
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
-from src.api.deps import require_auth, project_manager
-from src.core import platform_store
+from src.api.deps import require_auth, require_admin, assert_project_access, project_manager
+from src.core import market_store
 from src.core.platform_rules import chapter_path
 from src.utils.output_cleaner import count_effective_chars
 from src.utils.word_stats import strip_chapter_title_line
 
 router = APIRouter(tags=["发布与市场"])
 
-NS_BOOKS = "books"
-NS_FOLLOWS = "follows"
-NS_STARS = "stars"
-NS_REVIEWS = "reviews"
-
-
-class BookStatus(str, Enum):
-    DRAFT = "未上架"
-    REVIEW = "审核中"
-    LIVE = "已上架"
-    DOWN = "已下架"
-
-
-class ChapterStatus(str, Enum):
-    DRAFT = "未发布"
-    LIVE = "已发布"
-    WITHDRAWN = "已撤回"
+# 兼容旧状态值；新增驳回与违规下架，前端未识别的状态按原值展示。
+BookStatus = Enum("BookStatus", {
+    "DRAFT": market_store.STATUS_DRAFT,
+    "REVIEW": market_store.STATUS_REVIEW,
+    "LIVE": market_store.STATUS_LIVE,
+    "DOWN": market_store.STATUS_DOWN,
+    "REJECTED": market_store.STATUS_REJECTED,
+    "BANNED": market_store.STATUS_BANNED,
+})
+ChapterStatus = Enum("ChapterStatus", {
+    "DRAFT": market_store.CHAPTER_DRAFT,
+    "REVIEW": market_store.CHAPTER_REVIEW,
+    "LIVE": market_store.CHAPTER_LIVE,
+    "WITHDRAWN": market_store.CHAPTER_WITHDRAWN,
+    "REJECTED": market_store.CHAPTER_REJECTED,
+})
 
 
 class BookCreate(BaseModel):
@@ -51,33 +49,6 @@ class BookCreate(BaseModel):
     cover: Optional[str] = None
 
 
-class ChapterOut(BaseModel):
-    book_id: str
-    vol: int
-    ch: int
-    title: str
-    status: ChapterStatus
-    published_at: Optional[datetime] = None
-    word_count: int = 0
-
-
-class BookOut(BaseModel):
-    id: str
-    project_id: str
-    title: str
-    author: str
-    genre: str
-    tags: List[str]
-    intro: str
-    cover: Optional[str] = None
-    status: BookStatus
-    owner_id: Optional[str] = None    # v1.55：作品归属（作者侧操作校验用）
-    stats: Dict[str, Any] = {}     # followers / stars / rating / readers
-    updated_at: datetime
-    created_at: Optional[datetime] = None   # 入库时间（收藏列表「收藏于」展示）
-    chapters: List[ChapterOut] = []
-
-
 class ReviewCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=500)
     rating: float = Field(5.0, ge=1.0, le=5.0)
@@ -88,312 +59,10 @@ class ReviewUpdate(BaseModel):
     rating: float = Field(5.0, ge=1.0, le=5.0)
 
 
-# ── 存储：platform_store（namespace=books / follows / stars / reviews） ──
-
-
-def _read_chapter_body(project_id: Optional[str], vol: int, ch: int) -> Optional[str]:
-    """读项目内真实章节正文；找不到返回 None（不返回空串，便于区分「没有文件」）。
-    路径解析统一走 platform_rules.chapter_path，与预检同源。"""
-    if not project_id:
-        return None
-    path = chapter_path(os.path.join(project_manager.projects_root, project_id), vol, ch)
-    if not path:
-        return None
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read()
-
-
-def _books() -> dict:
-    return platform_store.list_all(NS_BOOKS)
-
-
-def _follows() -> dict:
-    return platform_store.list_all(NS_FOLLOWS)
-
-
-def _stars() -> dict:
-    return platform_store.list_all(NS_STARS)
-
-
-def _review_author_name(uid: Optional[str]) -> str:
-    """书评作者展示名（不暴露用户 id）。"""
-    if not uid:
-        return "匿名读者"
-    try:
-        from src.core.auth import _get_users
-        u = _get_users().get(uid)
-        return u.username if u else uid[:8]
-    except Exception:
-        return uid[:8]
-
-
-def _reviews() -> dict:
-    return platform_store.list_all(NS_REVIEWS)
-
-
-def _ensure_review_ids(book_id: str, revs: List[dict]) -> None:
-    """存量书评无 id：按发布时间补稳定 id 并回写，保证删除/修改可定位。"""
-    changed = False
-    for r in revs:
-        if not r.get("id"):
-            r["id"] = f"legacy-{r.get('at') or datetime.utcnow().isoformat()}"
-            changed = True
-    if changed:
-        platform_store.put(NS_REVIEWS, book_id, revs)
-
-
-def _recalc_stats(book_id: str) -> None:
-    """删除/修改书评后重算均分与读者数（add_review 亦复用）。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        return
-    revs = _reviews().get(book_id, [])
-    ratings = [r["rating"] for r in revs]
-    b["stats"] = dict(b.get("stats") or {})
-    b["stats"]["rating"] = round(sum(ratings) / len(ratings), 1) if ratings else 0.0
-    b["stats"]["readers"] = len(_follows().get(book_id, [])) + len(revs)
-    platform_store.put(NS_BOOKS, book_id, b)
-
-
-def _demo_id() -> str:
-    """真实 demo 账号 id（预置追更/收藏用真实登录用户，登录后列表可见）。"""
-    try:
-        from src.core.user_store import load_users
-        for uid, u in load_users().items():
-            if u.get("username") == "demo":
-                return uid
-    except Exception:
-        pass
-    return "u-demo"
-
-
-def _merge_uids(existing, pool):
-    """现有（真实操作）∪ 预置池，去重保序。"""
-    return list(dict.fromkeys((existing or []) + pool))
-
-
-def _ensure_owner(book: dict, user: dict) -> None:
-    """v1.55 商用安全：作者侧操作归属校验。
-    - 书有 owner_id 且非当前用户 → 403（管理员放行）
-    - 旧数据无 owner_id → 放行（兼容，种子数据在 _seed 中补齐 owner_id）"""
-    owner = book.get("owner_id")
-    if owner and user.get("id") != owner and user.get("role") != "admin":
-        raise HTTPException(403, "无权操作他人作品")
-
-
-def _seed():
-    """v1.43：市场真实化——6 本样书（不同题材 / 连载状态 / 章节节奏 / 作者），
-    追更 / 收藏预置（u-demo + 虚拟读者池 u-r1..u-r5，stats 有量感）；
-    bk-xiao（萧远行传奇）接入真实项目 34c603d4 章节正文（第 1 卷 · 第 001 章.md）。"""
-    import uuid
-    now = datetime.utcnow()
-    def days(n):
-        from datetime import timedelta
-        return now - timedelta(days=n)
-    def hours(n):
-        from datetime import timedelta
-        return now - timedelta(hours=n)
-    def ch(book_id, vol, ch, title, published_at, words):
-        return ChapterOut(book_id=book_id, vol=vol, ch=ch, title=title,
-                          status=ChapterStatus.LIVE, published_at=published_at, word_count=words)
-    books = [
-        BookOut(id="bk-xiao", project_id="34c603d4", title="萧远行传奇", author="鸽巢信使",
-                genre="科幻 · 轻松", tags=["星际", "悬疑", "少年"], intro="鸽巢站小信使卷进一桩跨越八年的星际旧案。",
-                status=BookStatus.LIVE, updated_at=hours(3),
-                created_at=days(58),
-                chapters=[
-                    ch("bk-xiao", 1, 1, "启程", hours(3), 2450),
-                    ch("bk-xiao", 1, 2, "旧书", days(5), 2630),
-                ]),
-        BookOut(id="bk-guixu", project_id="bk-guixu-proj", title="归墟行舟", author="听潮生",
-                genre="东方玄幻", tags=["仙侠", "舟行", "长生"], intro="以舟为伴，渡尽归墟八千里。",
-                status=BookStatus.LIVE, updated_at=days(1),
-                created_at=days(43),
-                chapters=[ch("bk-guixu", 1, i, t, days(i), 3100 + i * 120)
-                          for i, t in enumerate(["雾渡", "钓星", "纸灯笼", "老船工", "夜航", "碑林", "借风", "归墟口"], 1)]),
-        BookOut(id="bk-xinghe", project_id="bk-xinghe-proj", title="星河客栈", author="鹿角灯",
-                genre="星际种田", tags=["经营", "群像", "完结"], intro="在银河边开一家只收故事的客栈。",
-                status=BookStatus.LIVE, updated_at=days(21),
-                created_at=days(90),
-                chapters=[ch("bk-xinghe", 1, i, t, days(21 + 12 - i), 2800 + i * 90)
-                          for i, t in enumerate(["打烊之后", "长夜菜单", "漂流客", "星尘账单", "午夜座", "失物招领", "柜台上的信", "最后一盏灯", "打烊之前", "尾声"], 1)]),
-        BookOut(id="bk-mengjing", project_id="bk-mengjing-proj", title="梦境管理局", author="橘子汽水",
-                genre="都市异能", tags=["治愈", "单元剧", "梦境"], intro="修梦师登记处：梦里坏掉的东西，都归我们管。",
-                status=BookStatus.LIVE, updated_at=hours(9),
-                created_at=days(30),
-                chapters=[ch("bk-mengjing", 1, i, t, hours(120 - i * 18), 2600 + i * 80)
-                          for i, t in enumerate(["一号窗口", "淋雨的电梯", "第七层", "糖果屋", "失眠者"], 1)]),
-        BookOut(id="bk-shanhai", project_id="bk-shanhai-proj", title="山海食堂", author="一碗风",
-                genre="美食治愈", tags=["美食", "山海经", "日常"], intro="山海经里的异兽，都在这家深夜食堂打过卡。",
-                status=BookStatus.LIVE, updated_at=days(2),
-                created_at=days(16),
-                chapters=[ch("bk-shanhai", 1, i, t, days(6 - i), 2400 + i * 60)
-                          for i, t in enumerate(["招牌是赑屃汤", "九尾狐的甜点", "烛阴打烊"], 1)]),
-        BookOut(id="bk-baigu", project_id="bk-baigu-proj", title="百骨歌", author="雾中客",
-                genre="暗黑奇幻", tags=["志怪", "复仇", "长夜"], intro="人骨为笔，血作墨，写一首百骨长歌。",
-                status=BookStatus.LIVE, updated_at=hours(30),
-                created_at=days(64),
-                chapters=[ch("bk-baigu", 1, i, t, hours(160 - i * 36), 3000 + i * 110)
-                          for i, t in enumerate(["第一根骨", "无名坟", "更夫", "灯下客"], 1)]),
-    ]
-    readers = ["u-demo", "u-r1", "u-r2", "u-r3", "u-r4", "u-r5"]
-    demo_owner = _demo_id()
-    for b in books:
-        b.owner_id = demo_owner  # v1.55：种子作品归属 demo（演示期间可操作；新建作品归属创建者）
-    for b in books:
-        old = platform_store.get(NS_BOOKS, b.id)
-        if b.id == "bk-xiao" and old:
-            # 升级旧种子：接入真实项目正文（34c603d4 · 第 001 章.md）与最新章节结构
-            old.update(b.model_dump(mode="json"))
-            platform_store.put(NS_BOOKS, b.id, old)
-            continue
-        if not old:
-            platform_store.put(NS_BOOKS, b.id, b.model_dump(mode="json"))
-        if not platform_store.get(NS_REVIEWS, b.id):
-            platform_store.put(NS_REVIEWS, b.id, [])
-    # 追更 / 收藏预置（幂等合并：现有真实操作 ∪ 预置池；demo 登录后可见）
-    demo = _demo_id()
-    pool = [demo, "u-r1", "u-r2", "u-r3", "u-r4", "u-r5"]
-    f_plan = {
-        "bk-xiao": pool[:4], "bk-guixu": pool[:4], "bk-mengjing": pool[:5],
-        "bk-shanhai": pool[:3], "bk-baigu": pool[:2],
-    }
-    s_plan = {
-        "bk-xiao": pool[:4], "bk-xinghe": pool[:5], "bk-mengjing": pool[:3],
-        "bk-shanhai": pool[:2], "bk-baigu": pool[:4],
-    }
-    for bid, want in f_plan.items():
-        platform_store.put(NS_FOLLOWS, bid, _merge_uids(_follows().get(bid), want))
-    for bid, want in s_plan.items():
-        platform_store.put(NS_STARS, bid, _merge_uids(_stars().get(bid), want))
-    # 已上架书评预置（仅补种）
-    if not _reviews().get("bk-xiao"):
-        platform_store.put(NS_REVIEWS, "bk-xiao", [
-            {"user": "u-r2", "content": "开篇的雾气和旧书线索埋得很舒服，追了。", "rating": 4.8, "at": days(6).isoformat()},
-            {"user": "u-r4", "content": "少年感很足，信使设定有新意。", "rating": 4.5, "at": days(2).isoformat()},
-        ])
-    if not _reviews().get("bk-xinghe"):
-        platform_store.put(NS_REVIEWS, "bk-xinghe", [
-            {"user": "u-r3", "content": "完结撒花，最后一盏灯看哭了。", "rating": 5.0, "at": days(14).isoformat()},
-        ])
-
-
-def _aggregate_stats(book_id: str, base: Dict[str, Any]) -> Dict[str, Any]:
-    """v1.43：stats 实时聚合——followers / stars / readers / rating 由真实数组计算，
-    书卡与详情数字随追更 / 收藏 / 书评实时变化（不再静态）。"""
-    follows = _follows().get(book_id, [])
-    stars = _stars().get(book_id, [])
-    revs = _reviews().get(book_id, [])
-    rating = round(sum(r["rating"] for r in revs) / len(revs), 1) if revs else float(base.get("rating") or 0)
-    return {
-        "followers": len(follows),
-        "stars": len(stars),
-        "readers": len(follows) + len(revs),
-        "rating": rating,
-    }
-
-
-def _latest_live(book: Dict[str, Any]):
-    """最新章节（已发布）→ (vol, ch, title, published_at)。"""
-    live = [c for c in book.get("chapters", []) if c.get("status") == ChapterStatus.LIVE.value]
-    if not live:
-        return None
-    return max(live, key=lambda c: (c.get("published_at") or "").__str__())
-
-
-_seed()
-
-
-@router.post("/publish/books")
-async def publish_book(payload: BookCreate, user: dict = Depends(require_auth)):
-    """作品上架（先本平台）：状态 审核中 → 已上架（演示直接上架）。
-    v1.55：作品归属创建者，author 默认取登录用户名。"""
-    import uuid
-    from src.core.content_review import review_book
-    ok, hits = review_book(payload.title, payload.intro, payload.tags)
-    if not ok:
-        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
-    bid = f"bk-{uuid.uuid4().hex[:4]}"
-    author = payload.author if payload.author and payload.author != "匿名作者" else user.get("username", "匿名作者")
-    b = BookOut(id=bid, project_id=payload.project_id, title=payload.title,
-                author=author, genre=payload.genre, tags=payload.tags, intro=payload.intro,
-                cover=payload.cover, status=BookStatus.LIVE, owner_id=user.get("id"),
-                stats={"followers": 0, "stars": 0, "rating": 0, "readers": 0},
-                updated_at=datetime.utcnow(), created_at=datetime.utcnow(), chapters=[])
-    platform_store.put(NS_BOOKS, bid, b.model_dump(mode="json"))
-    platform_store.put(NS_FOLLOWS, bid, [])
-    platform_store.put(NS_STARS, bid, [])
-    platform_store.put(NS_REVIEWS, bid, [])
-    return b
-
-
-@router.post("/publish/books/{book_id}/down")
-async def take_down(book_id: str, user: dict = Depends(require_auth)):
-    """整书下架（读者端不可见，作者侧保留）。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        raise HTTPException(404, "作品不存在")
-    _ensure_owner(b, user)
-    b["status"] = BookStatus.DOWN.value
-    platform_store.put(NS_BOOKS, book_id, b)
-    return b
-
-
-@router.post("/publish/books/{book_id}/relist")
-async def relist(book_id: str, user: dict = Depends(require_auth)):
-    """重新上架。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        raise HTTPException(404, "作品不存在")
-    _ensure_owner(b, user)
-    from src.core.content_review import review_book
-    ok, hits = review_book(b.get("title", ""), b.get("intro", ""), b.get("tags"))
-    if not ok:
-        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
-    b["status"] = BookStatus.LIVE.value
-    platform_store.put(NS_BOOKS, book_id, b)
-    return b
-
-
-@router.post("/publish/chapters/{book_id}/{vol}/{ch}/withdraw")
-async def withdraw_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(require_auth)):
-    """章节撤回（仅撤回单章，读者端该章不可读）。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        raise HTTPException(404, "作品不存在")
-    _ensure_owner(b, user)
-    for c in b.get("chapters", []):
-        if c["vol"] == vol and c["ch"] == ch:
-            c["status"] = ChapterStatus.WITHDRAWN.value
-            platform_store.put(NS_BOOKS, book_id, b)
-            return c
-    raise HTTPException(404, "章节不存在")
-
-
-@router.post("/publish/chapters/{book_id}/{vol}/{ch}/reissue")
-async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(require_auth)):
-    """章节重发。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        raise HTTPException(404, "作品不存在")
-    _ensure_owner(b, user)
-    for c in b.get("chapters", []):
-        if c["vol"] == vol and c["ch"] == ch:
-            c["status"] = ChapterStatus.LIVE.value
-            c["published_at"] = datetime.utcnow().isoformat()
-            # 重发时若正文已改，字数跟着正文走，避免目录沿用旧值
-            body = _read_chapter_body(b.get("project_id"), vol, ch)
-            if body and body.strip():
-                c["word_count"] = count_effective_chars(body)
-            platform_store.put(NS_BOOKS, book_id, b)
-            return c
-    raise HTTPException(404, "章节不存在")
-
-
 class ChapterPublishRequest(BaseModel):
     title: str = ""
     word_count: int = 0
-    content: Optional[str] = None  # 章节正文（可选，用于发布时内容审核；不传则读项目文件）
+    content: Optional[str] = None
 
 
 class PrecheckRequest(BaseModel):
@@ -406,73 +75,6 @@ class PrecheckRequest(BaseModel):
     book_id: Optional[str] = None
 
 
-@router.post("/publish/precheck")
-async def publish_precheck(payload: PrecheckRequest, user: dict = Depends(require_auth)):
-    """发布前内部预检：平台字数口径、内置违规词表、标题、序号连续性、重复章。
-
-    结论只代表“本地预检通过”，不覆盖平台专属审核项（词表不含政治敏感词），
-    不代表平台审核结果，也不承诺过审。
-    """
-    import os
-    from src.core.platform_rules import check_publish_readiness
-
-    project_dir = os.path.join(project_manager.projects_root, payload.project_id)
-    if not os.path.isdir(project_dir):
-        raise HTTPException(404, "项目不存在")
-
-    existing = None
-    if payload.book_id:
-        b = platform_store.get(NS_BOOKS, payload.book_id)
-        if b:
-            _ensure_owner(b, user)
-            existing = b.get("chapters") or []
-
-    return check_publish_readiness(
-        project_dir=project_dir,
-        vol=payload.vol,
-        ch=payload.ch,
-        platform=payload.platform,
-        title=payload.title,
-        content=payload.content,
-        existing_chapters=existing,
-    )
-
-
-@router.post("/publish/chapters/{book_id}/{vol}/{ch}/publish")
-async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPublishRequest,
-                          user: dict = Depends(require_auth)):
-    """章节首次发布：把项目章节注册进作品章节列表（已存在则提示走重发）。
-    发布前对标题 + 正文做内容审核（正文优先取 payload.content，缺省读项目章节文件）。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        raise HTTPException(404, "作品不存在")
-    _ensure_owner(b, user)
-    for c in b.get("chapters", []):
-        if c["vol"] == vol and c["ch"] == ch:
-            raise HTTPException(400, "章节已发布，请使用重发")
-    # ---- 正文来源：调用方传入优先，缺省读项目章节文件 ----
-    from src.core.content_review import review_chapter
-    body = payload.content
-    if body is None:
-        body = _read_chapter_body(b.get("project_id"), vol, ch)
-    if not (body or "").strip():
-        raise HTTPException(422, f"章节正文为空，无法发布：第 {vol} 卷第 {ch} 章在项目内没有正文内容")
-    ok, hits = review_chapter(payload.title, body)
-    if not ok:
-        raise HTTPException(422, f"章节未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
-    b.setdefault("chapters", []).append({
-        "book_id": book_id, "vol": vol, "ch": ch,
-        "title": payload.title or f"第 {ch} 章",
-        "status": ChapterStatus.LIVE.value,
-        "published_at": datetime.utcnow().isoformat(),
-        # 字数由服务端按正文重算（有效字口径），不采信调用方传入值，避免"作者自报"与正文脱节
-        "word_count": count_effective_chars(body),
-    })
-    b["updated_at"] = datetime.utcnow().isoformat()
-    platform_store.put(NS_BOOKS, book_id, b)
-    return b
-
-
 class BookUpdate(BaseModel):
     title: Optional[str] = None
     intro: Optional[str] = None
@@ -480,12 +82,221 @@ class BookUpdate(BaseModel):
     genre: Optional[str] = None
 
 
+class ModerationReject(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=300)
+
+
+class BanRequest(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=300)
+
+
+class ReportCreate(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=300)
+
+
+class ReportDecision(BaseModel):
+    note: Optional[str] = Field(None, max_length=300)
+
+
+# ── 初始化：建表 + 旧 platform_kv 数据迁移（幂等） ──
+market_store.init_db()
+market_store.migrate_from_platform_kv()
+
+
+def _moderation_mode() -> str:
+    """auto：机审通过即上架；manual：全部进人工队列。邀请期默认 auto。"""
+    value = (os.getenv("MARKET_MODERATION_MODE") or "auto").strip().lower()
+    return value if value in ("auto", "manual") else "auto"
+
+
+def _read_chapter_body(project_id: Optional[str], vol: int, ch: int) -> Optional[str]:
+    if not project_id:
+        return None
+    path = chapter_path(os.path.join(project_manager.projects_root, project_id), vol, ch)
+    if not path:
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def _ensure_owner(book: Dict[str, Any], user: Dict[str, Any]) -> None:
+    owner = book.get("owner_id")
+    if owner and user.get("id") != owner and user.get("role") != "admin":
+        raise HTTPException(403, "无权操作他人作品")
+    if book.get("status") == market_store.STATUS_BANNED and user.get("role") != "admin":
+        raise HTTPException(403, "作品已被平台违规下架，作者不可操作")
+
+
+def _book_or_404(book_id: str) -> Dict[str, Any]:
+    book = market_store.get_book(book_id)
+    if not book:
+        raise HTTPException(404, "作品不存在")
+    return book
+
+
+def _review_author_name(uid: Optional[str]) -> str:
+    if not uid:
+        return "匿名读者"
+    try:
+        from src.core.user_store import load_users
+        u = load_users().get(uid)
+        return u.username if u else uid[:8]
+    except Exception:
+        return uid[:8]
+
+
+def _chapter_payload(vol: int, ch: int, title: str, body: str) -> Dict[str, Any]:
+    clean = strip_chapter_title_line(body)
+    return {
+        "vol": vol, "ch": ch, "title": title or f"第 {ch} 章",
+        "content": clean,
+        "word_count": count_effective_chars(clean),
+    }
+
+
+def _apply_book_payload(item: Dict[str, Any], reviewer_id: Optional[str]) -> None:
+    book = market_store.get_book(item["book_id"])
+    if not book:
+        return
+    payload = item.get("payload") or {}
+    from_status = book.get("status")
+    now = datetime.utcnow().isoformat()
+    fields: Dict[str, Any] = {
+        "title": payload.get("title", book["title"]),
+        "author": payload.get("author", book["author"]),
+        "genre": payload.get("genre", book["genre"]),
+        "tags": payload.get("tags", book["tags"]),
+        "intro": payload.get("intro", book["intro"]),
+        "cover_url": payload.get("cover", book.get("cover")),
+        "updated_at": now,
+        "pending_update": 0,
+    }
+    if item["kind"] in ("book_create", "book_relist"):
+        fields.update({"status": market_store.STATUS_LIVE, "published_at": now,
+                       "status_reason": None})
+    market_store.update_book_fields(item["book_id"], **fields)
+    to_status = market_store.get_book(item["book_id"])["status"]
+    market_store._event(item["book_id"], from_status, to_status, reviewer_id)
+
+
+def _apply_chapter_payload(item: Dict[str, Any], reviewer_id: Optional[str]) -> None:
+    payload = item.get("payload") or {}
+    market_store.put_chapter(
+        item["book_id"], int(payload.get("vol") or 0), int(payload.get("ch") or 0),
+        payload.get("title") or "", payload.get("content") or "",
+        status=market_store.CHAPTER_LIVE,
+    )
+    book = market_store.get_book(item["book_id"])
+    if book:
+        market_store.update_book_fields(item["book_id"], updated_at=datetime.utcnow().isoformat())
+
+
+def _apply_queue_item(item: Dict[str, Any], reviewer_id: Optional[str]) -> None:
+    if item["kind"].startswith("book"):
+        _apply_book_payload(item, reviewer_id)
+    else:
+        _apply_chapter_payload(item, reviewer_id)
+
+
+def _submit(kind: str, book_id: str, payload: Dict[str, Any], user: Dict[str, Any],
+            vol: Optional[int] = None, ch: Optional[int] = None) -> Dict[str, Any]:
+    """提交审核：auto 模式立即通过并落快照，manual 模式留 pending。"""
+    auto = _moderation_mode() == "auto"
+    q = market_store.enqueue(kind, book_id, payload, user.get("id"), vol=vol, ch=ch,
+                             status=market_store.QUEUE_AUTO if auto else market_store.QUEUE_PENDING)
+    if auto:
+        _apply_queue_item(q, "system:auto")
+    return q
+
+
+def _pending_chapter_keys(book_id: str) -> set:
+    rows = market_store.db.fetchall(
+        "SELECT vol, ch FROM moderation_queue WHERE book_id=? AND status='pending' "
+        "AND kind IN ('chapter_create', 'chapter_update')", (book_id,)
+    )
+    return {(int(r[0]), int(r[1])) for r in rows if r[0] is not None and r[1] is not None}
+
+
+def _author_book(book: Dict[str, Any]) -> Dict[str, Any]:
+    item = market_store.serialize_book(book, include_chapters=True)
+    pending = _pending_chapter_keys(book["id"])
+    for c in item.get("chapters") or []:
+        c["pending_update"] = (c["vol"], c["ch"]) in pending
+    return item
+
+
+def _public_book(book: Dict[str, Any]) -> Dict[str, Any]:
+    """市场列表只暴露已发布章节；审核中/驳回的章节元数据也不外泄。"""
+    item = market_store.serialize_book(book, include_chapters=True)
+    item["chapters"] = [c for c in item.get("chapters") or []
+                        if c.get("status") == market_store.CHAPTER_LIVE]
+    return item
+
+
+# ── 作者侧 ──
+
+@router.post("/publish/books")
+async def publish_book(payload: BookCreate, user: dict = Depends(require_auth)):
+    """新建并提交作品。auto 模式审核通过即上架，manual 模式进入审核中。"""
+    from src.core.content_review import review_book
+    assert_project_access(user, payload.project_id)
+    ok, hits = review_book(payload.title, payload.intro, payload.tags)
+    if not ok:
+        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
+    bid = f"bk-{uuid.uuid4().hex[:4]}"
+    author = payload.author if payload.author and payload.author != "匿名作者" else user.get("username", "匿名作者")
+    now = datetime.utcnow().isoformat()
+    market_store.upsert_book({
+        "id": bid, "owner_id": user.get("id"), "project_id": payload.project_id,
+        "title": payload.title, "author": author, "genre": payload.genre,
+        "tags": payload.tags, "intro": payload.intro, "cover": payload.cover,
+        "status": market_store.STATUS_REVIEW, "published_at": None,
+        "created_at": now, "updated_at": now,
+    })
+    market_store._event(bid, None, market_store.STATUS_REVIEW, user.get("id"), "作者提交")
+    _submit("book_create", bid, {
+        "title": payload.title, "author": author, "genre": payload.genre,
+        "tags": payload.tags, "intro": payload.intro, "cover": payload.cover,
+    }, user)
+    return _author_book(_book_or_404(bid))
+
+
+@router.post("/publish/books/{book_id}/down")
+async def take_down(book_id: str, user: dict = Depends(require_auth)):
+    """作者下架（保留快照与历史，可重新提交）。"""
+    b = _book_or_404(book_id)
+    _ensure_owner(b, user)
+    market_store.update_book_fields(book_id, status=market_store.STATUS_DOWN,
+                                    status_reason="作者主动下架", pending_update=0,
+                                    updated_at=datetime.utcnow().isoformat())
+    market_store._event(book_id, b.get("status"), market_store.STATUS_DOWN, user.get("id"), "作者下架")
+    return _author_book(_book_or_404(book_id))
+
+
+@router.post("/publish/books/{book_id}/relist")
+async def relist(book_id: str, user: dict = Depends(require_auth)):
+    """重新提交上架；manual 模式重新审核，审核期间保持不可见。"""
+    b = _book_or_404(book_id)
+    _ensure_owner(b, user)
+    from src.core.content_review import review_book
+    ok, hits = review_book(b.get("title", ""), b.get("intro", ""), b.get("tags"))
+    if not ok:
+        raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
+    market_store.update_book_fields(book_id, status=market_store.STATUS_REVIEW,
+                                    status_reason=None, pending_update=0,
+                                    updated_at=datetime.utcnow().isoformat())
+    market_store._event(book_id, b.get("status"), market_store.STATUS_REVIEW, user.get("id"), "重新提交")
+    _submit("book_relist", book_id, {
+        "title": b["title"], "author": b["author"], "genre": b.get("genre"),
+        "tags": b.get("tags"), "intro": b.get("intro"), "cover": b.get("cover"),
+    }, user)
+    return _author_book(_book_or_404(book_id))
+
+
 @router.put("/publish/books/{book_id}")
 async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(require_auth)):
-    """编辑作品信息（标题 / 简介 / 标签 / 分类）。修改后重新审核。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b:
-        raise HTTPException(404, "作品不存在")
+    """编辑作品信息。auto 立即生效；manual 旧信息继续可见，新信息待审。"""
+    b = _book_or_404(book_id)
     _ensure_owner(b, user)
     from src.core.content_review import review_book
     new_title = payload.title if payload.title is not None else b.get("title", "")
@@ -494,230 +305,378 @@ async def update_book(book_id: str, payload: BookUpdate, user: dict = Depends(re
     ok, hits = review_book(new_title, new_intro, new_tags)
     if not ok:
         raise HTTPException(422, f"作品信息未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
+    changes = {}
     if payload.title is not None:
-        b["title"] = payload.title
+        changes["title"] = payload.title
     if payload.intro is not None:
-        b["intro"] = payload.intro
+        changes["intro"] = payload.intro
     if payload.tags is not None:
-        b["tags"] = payload.tags
+        changes["tags"] = payload.tags
     if payload.genre is not None:
-        b["genre"] = payload.genre
-    b["updated_at"] = datetime.utcnow().isoformat()
-    platform_store.put(NS_BOOKS, book_id, b)
-    return b
+        changes["genre"] = payload.genre
+    if not changes:
+        return _author_book(b)
+    merged = {
+        "title": changes.get("title", b["title"]),
+        "author": b["author"],
+        "genre": changes.get("genre", b.get("genre")),
+        "tags": changes.get("tags", b.get("tags")),
+        "intro": changes.get("intro", b.get("intro")),
+        "cover": b.get("cover"),
+    }
+    q = _submit("book_update", book_id, merged, user)
+    if q["status"] == market_store.QUEUE_PENDING:
+        market_store.update_book_fields(book_id, pending_update=1,
+                                        updated_at=datetime.utcnow().isoformat())
+    return _author_book(_book_or_404(book_id))
 
 
-# ── 市场侧 ──
+@router.post("/publish/chapters/{book_id}/{vol}/{ch}/withdraw")
+async def withdraw_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(require_auth)):
+    b = _book_or_404(book_id)
+    _ensure_owner(b, user)
+    c = market_store.get_chapter(book_id, vol, ch)
+    if not c:
+        raise HTTPException(404, "章节不存在")
+    market_store.set_chapter_status(book_id, vol, ch, market_store.CHAPTER_WITHDRAWN)
+    market_store.update_book_fields(book_id, updated_at=datetime.utcnow().isoformat())
+    return market_store.get_chapter(book_id, vol, ch, include_content=False)
+
+
+@router.post("/publish/chapters/{book_id}/{vol}/{ch}/reissue")
+async def reissue_chapter(book_id: str, vol: int, ch: int, user: dict = Depends(require_auth)):
+    """重发撤回章节：重新读取当前正文、过审并落新快照。"""
+    return await _resubmit(book_id, vol, ch, ChapterPublishRequest(), user, kind="chapter_create")
+
+
+@router.post("/publish/chapters/{book_id}/{vol}/{ch}/publish")
+async def publish_chapter(book_id: str, vol: int, ch: int, payload: ChapterPublishRequest,
+                          user: dict = Depends(require_auth)):
+    """章节首次发布：审核通过后落快照；已存在请走 resubmit。"""
+    b = _book_or_404(book_id)
+    _ensure_owner(b, user)
+    if market_store.get_chapter(book_id, vol, ch):
+        raise HTTPException(400, "章节已发布，请使用更新发布")
+    return await _publish_or_submit_chapter(book_id, vol, ch, payload, user, "chapter_create")
+
+
+@router.post("/publish/chapters/{book_id}/{vol}/{ch}/resubmit")
+async def resubmit_chapter(book_id: str, vol: int, ch: int, payload: ChapterPublishRequest,
+                           user: dict = Depends(require_auth)):
+    """更新已发布章节：重新审核；manual 模式旧快照继续对外可见。"""
+    return await _resubmit(book_id, vol, ch, payload, user, kind="chapter_update")
+
+
+async def _resubmit(book_id: str, vol: int, ch: int, payload: ChapterPublishRequest,
+                    user: Dict[str, Any], kind: str):
+    b = _book_or_404(book_id)
+    _ensure_owner(b, user)
+    if not market_store.get_chapter(book_id, vol, ch):
+        raise HTTPException(404, "章节不存在，请先发布")
+    return await _publish_or_submit_chapter(book_id, vol, ch, payload, user, kind)
+
+
+async def _publish_or_submit_chapter(book_id: str, vol: int, ch: int,
+                                     payload: ChapterPublishRequest, user: Dict[str, Any],
+                                     kind: str):
+    b = _book_or_404(book_id)
+    _ensure_owner(b, user)
+    body = payload.content
+    if body is None:
+        body = _read_chapter_body(b.get("project_id"), vol, ch)
+    if not (body or "").strip():
+        raise HTTPException(422, f"章节正文为空，无法发布：第 {vol} 卷第 {ch} 章在项目内没有正文内容")
+    from src.core.content_review import review_chapter
+    ok, hits = review_chapter(payload.title, body)
+    if not ok:
+        raise HTTPException(422, f"章节未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
+    data = _chapter_payload(vol, ch, payload.title, body)
+    if kind == "chapter_create" and _moderation_mode() == "manual":
+        # 首次发布先落审核中行，未过审不对外可见。
+        market_store.put_chapter(book_id, vol, ch, data["title"], data["content"],
+                                 status=market_store.CHAPTER_REVIEW)
+    _submit(kind, book_id, data, user, vol=vol, ch=ch)
+    if _moderation_mode() == "auto":
+        c = market_store.get_chapter(book_id, vol, ch, include_content=False)
+    else:
+        c = market_store.get_chapter(book_id, vol, ch, include_content=False) or {}
+        c["pending_review"] = True
+    return c
+
+
+@router.post("/publish/precheck")
+async def publish_precheck(payload: PrecheckRequest, user: dict = Depends(require_auth)):
+    from src.core.platform_rules import check_publish_readiness
+    assert_project_access(user, payload.project_id)
+    project_dir = os.path.join(project_manager.projects_root, payload.project_id)
+    if not os.path.isdir(project_dir):
+        raise HTTPException(404, "项目不存在")
+    existing = None
+    if payload.book_id:
+        b = market_store.get_book(payload.book_id)
+        if b:
+            _ensure_owner(b, user)
+            existing = market_store.chapters_for(payload.book_id)
+    return check_publish_readiness(
+        project_dir=project_dir, vol=payload.vol, ch=payload.ch,
+        platform=payload.platform, title=payload.title, content=payload.content,
+        existing_chapters=existing,
+    )
+
+
 @router.get("/publish/my-books")
 async def my_books(user: dict = Depends(require_auth)):
-    """作者视角的书单：返回当前用户名下**所有**书，包括已下架的。
-
-    作者端不能用 /market/books —— 那个接口只返回已上架的书。一本书下架后，
-    作者在发布页就查不到自己这本，界面按「没上架」渲染：章节状态全变「未发布」，
-    「上架」按钮也变成新建入口，再点一次就会创建一本空书（真实发生过，库里因此
-    多出一本 0 章的同名书）。所以作者端必须有独立的、不过滤 status 的读取入口。"""
+    """作者全量书单，含审核中、已驳回、已下架与违规下架。"""
     uid = user.get("id")
-    items = [b for b in _books().values() if b.get("owner_id") == uid]
-    items.sort(key=lambda b: (b.get("created_at") or "").__str__(), reverse=True)
-    # 章节字数原先只在发布那一刻按 len(全文) 存进库，之后正文改了也不更新，
-    # 于是发布页（3,861）与版本页/工作台（3,845）各显示一个数。这里按当前正文重算，
-    # 口径与工作台一致：剔除章节标题行。
-    for b in items:
-        for c in (b.get("chapters") or []):
-            body = _read_chapter_body(b.get("project_id"), c.get("vol"), c.get("ch"))
-            if body:
-                c["word_count"] = count_effective_chars(strip_chapter_title_line(body))
+    data = market_store.list_books(owner_id=uid, page=1, page_size=100)
+    items = [_author_book(b) for b in data["items"]]
+    items.sort(key=lambda b: (b.get("created_at") or ""), reverse=True)
     return {"items": items, "total": len(items)}
 
 
+# ── 市场侧 ──
+
 @router.get("/market/books")
 async def discover(view: Optional[str] = None, q: Optional[str] = None,
-                   page: int = 1, page_size: int = 20,
+                   page: int = 1, page_size: int = 20, cursor: Optional[str] = None,
                    user: dict = Depends(require_auth)):
-    """发现 / 追更 / 收藏 三视图；默认仅返回已上架作品。
-    v1.55：分页（page/page_size，默认每页 20，返回 total 供前端加载更多）。
-    v1.43：stats 实时聚合；追更视图带最新章节与更新时间并按更新倒序（有更新的在前）；
-    收藏视图附 created_at（收藏列表展示「收藏于」）。"""
-    items = [b for b in _books().values() if b.get("status") == BookStatus.LIVE.value]
+    """只读已上架作品；支持 page 与 cursor 两种翻页方式。"""
     uid = user.get("id")
-    if view == "follow":
-        items = [b for b in items if uid in _follows().get(b["id"], [])]
-        # 追更排序：最新章节更新时间倒序（今天更新 / 最近更新在前）
-        def fu(b):
-            last = _latest_live(b)
-            return (last or {}).get("published_at") or ""
-        items.sort(key=fu, reverse=True)
-    elif view == "star":
-        items = [b for b in items if uid in _stars().get(b["id"], [])]
-        items.sort(key=lambda b: (b.get("created_at") or b.get("updated_at") or "").__str__(), reverse=True)
-    if q:
-        items = [b for b in items if q.lower() in (b["title"] + b["author"] + " ".join(b.get("tags", []))).lower()]
-    total = len(items)
-    page = max(1, page)
-    page_size = max(1, min(100, page_size))
-    items = items[(page - 1) * page_size: page * page_size]
-    out = []
-    for b in items:
-        last = _latest_live(b)
-        item = dict(b)
-        item["stats"] = _aggregate_stats(b["id"], b.get("stats") or {})
-        item["last_ch"] = (f"卷{last['vol']} · 第{last['ch']}章" if last else "")
-        item["last_ch_title"] = (last.get("title") or "") if last else ""
-        item["last_update"] = (last.get("published_at") or "") if last else ""
-        out.append(item)
-    return {"items": out, "total": total, "page": page, "page_size": page_size}
+    if view in ("follow", "star"):
+        all_items = market_store.list_books(status=market_store.STATUS_LIVE, q=q, page=1, page_size=1000)["items"]
+        all_items = [_public_book(b) for b in all_items]
+        if view == "follow":
+            all_items = [b for b in all_items if market_store.is_following(b["id"], uid)]
+            all_items.sort(key=lambda b: (b.get("last_update") or ""), reverse=True)
+        else:
+            all_items = [b for b in all_items if market_store.is_starred(b["id"], uid)]
+            all_items.sort(key=lambda b: (b.get("created_at") or ""), reverse=True)
+        total = len(all_items)
+        page = max(1, page)
+        page_size = max(1, min(100, page_size))
+        items = all_items[(page - 1) * page_size: page * page_size]
+        next_cursor = ""
+    else:
+        data = market_store.list_books(status=market_store.STATUS_LIVE, q=q, page=page,
+                                       page_size=page_size, cursor=cursor)
+        items = [_public_book(b) for b in data["items"]]
+        total = data["total"]
+        next_cursor = data.get("next_cursor", "")
+    return {"items": items, "total": total, "page": page, "page_size": page_size,
+            "next_cursor": next_cursor}
 
 
 @router.get("/market/books/{book_id}")
 async def book_detail(book_id: str, user: dict = Depends(require_auth)):
-    """作品详情（含章节目录 + 我的追更/收藏状态 + 实时聚合统计）。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b or b.get("status") == BookStatus.DOWN.value:
-        raise HTTPException(404, "作品不存在或已下架")
+    b = market_store.get_book(book_id)
+    if not b or b.get("status") != market_store.STATUS_LIVE:
+        raise HTTPException(404, "作品不存在或未上架")
+    item = market_store.serialize_book(b)
+    item["chapters"] = [c for c in item.get("chapters") or []
+                        if c.get("status") in (market_store.CHAPTER_LIVE, market_store.CHAPTER_WITHDRAWN)]
     uid = user.get("id")
-    # 章节字数按当前正文重算：库里存的是发布那一刻的快照，正文改过之后
-    # 市场页会显示旧数（第 1 章 3,861），与发布页/工作台的 3,845 对不上。
-    for c in (b.get("chapters") or []):
-        body = _read_chapter_body(b.get("project_id"), c.get("vol"), c.get("ch"))
-        if body:
-            c["word_count"] = count_effective_chars(strip_chapter_title_line(body))
-    b["stats"] = _aggregate_stats(book_id, b.get("stats") or {})
-    revs = _reviews().get(book_id, [])
-    _ensure_review_ids(book_id, revs)
+    revs = market_store.list_reviews(book_id)
     rev_out = []
     for r in revs:
-        item = dict(r)
-        item.pop("user", None)          # 不向读者暴露用户 id
-        item["mine"] = r.get("user") == uid
-        item["author"] = _review_author_name(r.get("user"))
-        rev_out.append(item)
-    return b | {
-        "my_follow": uid in _follows().get(book_id, []),
-        "my_star": uid in _stars().get(book_id, []),
+        author = _review_author_name(r.get("user"))
+        item_rev = dict(r)
+        item_rev.pop("user", None)
+        item_rev["mine"] = r.get("user") == uid
+        item_rev["author"] = author
+        rev_out.append(item_rev)
+    item.update({
+        "my_follow": market_store.is_following(book_id, uid),
+        "my_star": market_store.is_starred(book_id, uid),
         "reviews": rev_out,
-    }
+        "pending_update": bool(b.get("pending_update")),
+    })
+    return item
 
 
 @router.get("/market/books/{book_id}/chapters/{vol}/{ch}")
 async def chapter_content(book_id: str, vol: int, ch: int, user: dict = Depends(require_auth)):
-    """章节正文：优先读项目内真实章节文件（章节/卷{vol}/第{ch:03d}章.md），无文件回退占位。
-    撤回章节对读者不可读（410）。"""
-    b = platform_store.get(NS_BOOKS, book_id)
-    if not b or b.get("status") == BookStatus.DOWN.value:
-        raise HTTPException(404, "作品不存在或已下架")
-    c = next((x for x in b.get("chapters", []) if x["vol"] == vol and x["ch"] == ch), None)
+    """阅读页只读数据库快照，不再读作者当前文件。"""
+    b = market_store.get_book(book_id)
+    if not b or b.get("status") != market_store.STATUS_LIVE:
+        raise HTTPException(404, "作品不存在或未上架")
+    c = market_store.get_chapter(book_id, vol, ch)
     if not c:
         raise HTTPException(404, "章节不存在")
-    if c["status"] == ChapterStatus.WITHDRAWN.value:
+    if c["status"] == market_store.CHAPTER_WITHDRAWN:
         raise HTTPException(410, "该章节已撤回")
-    # 读项目内真实章节正文（与发布同一读取路径，避免"发布找得到、阅读找不到"）
-    project_id = b.get("project_id")
-    content = _read_chapter_body(project_id, vol, ch)
-    placeholder = content is None
-    if placeholder:
-        content = f"（第 {vol} 卷 · 第 {ch} 章 · {c['title']} 正文占位：项目内章节文件未找到，待创作该章后自动接入）"
-    # 字数与正文首行都按当前正文算：库里 word_count 是发布当时的快照，正文改过就对不上
-    # （第 1 章显示 3861，详情页/工作台是 3845）；首行的「第一卷 第一章：标题」在阅读页
-    # 头部已经显示一次，原样返回会重复出现一次。
-    if placeholder:
-        words = 0
-    else:
-        content = strip_chapter_title_line(content)
-        words = count_effective_chars(content)
+    if c["status"] != market_store.CHAPTER_LIVE:
+        raise HTTPException(404, "该章节尚未通过审核")
+    market_store.increment_view(book_id)
     return {"book_id": book_id, "vol": vol, "ch": ch, "title": c["title"],
-            "content": content, "word_count": words}
+            "content": c["content"], "word_count": c["word_count"],
+            "snapshot_version": c["snapshot_version"], "snapshot_at": c["snapshot_at"]}
 
 
 @router.post("/market/books/{book_id}/follow")
 async def follow(book_id: str, on: bool = True, user: dict = Depends(require_auth)):
-    """追更（订阅章节更新通知）。"""
-    if not platform_store.get(NS_BOOKS, book_id):
-        raise HTTPException(404, "作品不存在")
-    uid = user.get("id")
-    s = set(_follows().get(book_id, []))
-    if on:
-        s.add(uid)
-    else:
-        s.discard(uid)
-    platform_store.put(NS_FOLLOWS, book_id, list(s))
+    b = _book_or_404(book_id)
+    if b.get("status") != market_store.STATUS_LIVE:
+        raise HTTPException(404, "作品未上架")
+    market_store.set_follow(book_id, user.get("id"), on)
     return {"follow": on}
 
 
 @router.post("/market/books/{book_id}/star")
 async def star(book_id: str, on: bool = True, user: dict = Depends(require_auth)):
-    """收藏。"""
-    if not platform_store.get(NS_BOOKS, book_id):
-        raise HTTPException(404, "作品不存在")
-    uid = user.get("id")
-    s = set(_stars().get(book_id, []))
-    if on:
-        s.add(uid)
-    else:
-        s.discard(uid)
-    platform_store.put(NS_STARS, book_id, list(s))
+    b = _book_or_404(book_id)
+    if b.get("status") != market_store.STATUS_LIVE:
+        raise HTTPException(404, "作品未上架")
+    market_store.set_star(book_id, user.get("id"), on)
     return {"star": on}
 
 
 @router.post("/market/books/{book_id}/reviews")
 async def add_review(book_id: str, payload: ReviewCreate, user: dict = Depends(require_auth)):
-    """书评（评分随评；均分实时重算）。"""
-    if not platform_store.get(NS_BOOKS, book_id):
-        raise HTTPException(404, "作品不存在")
-    b = platform_store.get(NS_BOOKS, book_id)
-    uid = user.get("id")
+    b = _book_or_404(book_id)
+    if b.get("status") != market_store.STATUS_LIVE:
+        raise HTTPException(404, "作品未上架")
     from src.core.content_review import review_review
     ok, hits = review_review(payload.content)
     if not ok:
         raise HTTPException(422, f"评论未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
-    revs = _reviews().get(book_id, [])
-    rev = {"id": uuid.uuid4().hex[:12], "user": uid, "content": payload.content, "rating": payload.rating,
-           "at": datetime.utcnow().isoformat()}
-    revs.append(rev)
-    platform_store.put(NS_REVIEWS, book_id, revs)
-    _recalc_stats(book_id)
-    return rev
+    return market_store.add_review(book_id, user.get("id"), payload.content, payload.rating)
 
 
 @router.put("/market/books/{book_id}/reviews/{review_id}")
 async def update_review(book_id: str, review_id: str, payload: ReviewUpdate,
                         user: dict = Depends(require_auth)):
-    """修改自己的书评（重算均分）。"""
-    if not platform_store.get(NS_BOOKS, book_id):
-        raise HTTPException(404, "作品不存在")
-    uid = user.get("id")
-    revs = _reviews().get(book_id, [])
-    _ensure_review_ids(book_id, revs)
-    target = next((r for r in revs if r.get("id") == review_id), None)
-    if not target:
+    r = market_store.get_review(book_id, review_id)
+    if not r:
         raise HTTPException(404, "书评不存在")
-    if target.get("user") != uid:
+    if r.get("user") != user.get("id"):
         raise HTTPException(403, "只能修改自己的书评")
     from src.core.content_review import review_review
     ok, hits = review_review(payload.content)
     if not ok:
         raise HTTPException(422, f"评论未通过内容审核（涉及：{'、'.join(hits)}），请修改后重试")
-    target["content"] = payload.content
-    target["rating"] = payload.rating
-    target["updated_at"] = datetime.utcnow().isoformat()
-    platform_store.put(NS_REVIEWS, book_id, revs)
-    _recalc_stats(book_id)
-    return target
+    market_store.update_review(book_id, review_id, payload.content, payload.rating)
+    return market_store.get_review(book_id, review_id)
 
 
 @router.delete("/market/books/{book_id}/reviews/{review_id}")
 async def delete_review(book_id: str, review_id: str, user: dict = Depends(require_auth)):
-    """删除自己的书评（重算均分）。"""
-    if not platform_store.get(NS_BOOKS, book_id):
-        raise HTTPException(404, "作品不存在")
-    uid = user.get("id")
-    revs = _reviews().get(book_id, [])
-    _ensure_review_ids(book_id, revs)
-    target = next((r for r in revs if r.get("id") == review_id), None)
-    if not target:
+    r = market_store.get_review(book_id, review_id)
+    if not r:
         raise HTTPException(404, "书评不存在")
-    if target.get("user") != uid:
+    if r.get("user") != user.get("id"):
         raise HTTPException(403, "只能删除自己的书评")
-    revs.remove(target)
-    platform_store.put(NS_REVIEWS, book_id, revs)
-    _recalc_stats(book_id)
+    market_store.delete_review(book_id, review_id)
     return {"deleted": review_id}
+
+
+@router.post("/market/books/{book_id}/reports")
+async def report_book(book_id: str, payload: ReportCreate, user: dict = Depends(require_auth)):
+    b = _book_or_404(book_id)
+    if b.get("status") != market_store.STATUS_LIVE:
+        raise HTTPException(404, "作品未上架")
+    return market_store.create_report(book_id, user.get("id"), payload.reason)
+
+
+# ── 管理员审核与处置 ──
+
+@router.get("/admin/moderation/queue")
+async def moderation_queue(status: str = market_store.QUEUE_PENDING, limit: int = 50,
+                           user: dict = Depends(require_admin)):
+    rows = market_store.list_queue(status=status, limit=limit)
+    items = []
+    for q in rows:
+        payload = q.get("payload") or {}
+        items.append({
+            "id": q["id"], "kind": q["kind"], "book_id": q["book_id"],
+            "vol": q.get("vol"), "ch": q.get("ch"), "status": q["status"],
+            "submitter_id": q.get("submitter_id"), "submitted_at": q["submitted_at"],
+            "title": payload.get("title"), "word_count": payload.get("word_count"),
+            "book": (market_store.get_book(q["book_id"]) or {}).get("title"),
+        })
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/admin/moderation/{queue_id}/approve")
+async def approve_queue(queue_id: str, user: dict = Depends(require_admin)):
+    q = market_store.get_queue_item(queue_id)
+    if not q:
+        raise HTTPException(404, "审核项不存在")
+    if q["status"] != market_store.QUEUE_PENDING:
+        raise HTTPException(400, "该审核项已处理")
+    _apply_queue_item(q, user.get("id"))
+    market_store.decide_queue(queue_id, market_store.QUEUE_APPROVED, user.get("id"))
+    return {"approved": queue_id, "book_id": q["book_id"]}
+
+
+@router.post("/admin/moderation/{queue_id}/reject")
+async def reject_queue(queue_id: str, payload: ModerationReject, user: dict = Depends(require_admin)):
+    q = market_store.get_queue_item(queue_id)
+    if not q:
+        raise HTTPException(404, "审核项不存在")
+    if q["status"] != market_store.QUEUE_PENDING:
+        raise HTTPException(400, "该审核项已处理")
+    if q["kind"] == "book_create":
+        b = market_store.get_book(q["book_id"])
+        market_store.update_book_fields(q["book_id"], status=market_store.STATUS_REJECTED,
+                                        status_reason=payload.reason, pending_update=0,
+                                        updated_at=datetime.utcnow().isoformat())
+        market_store._event(q["book_id"], (b or {}).get("status"), market_store.STATUS_REJECTED,
+                            user.get("id"), payload.reason)
+    elif q["kind"] == "book_relist":
+        b = market_store.get_book(q["book_id"])
+        market_store.update_book_fields(q["book_id"], status=market_store.STATUS_DOWN,
+                                        status_reason=payload.reason, pending_update=0,
+                                        updated_at=datetime.utcnow().isoformat())
+        market_store._event(q["book_id"], (b or {}).get("status"), market_store.STATUS_DOWN,
+                            user.get("id"), payload.reason)
+    elif q["kind"] == "chapter_create":
+        market_store.set_chapter_status(q["book_id"], int(q.get("vol") or 0),
+                                        int(q.get("ch") or 0), market_store.CHAPTER_REJECTED)
+    elif q["kind"] == "book_update":
+        market_store.update_book_fields(q["book_id"], pending_update=0)
+    market_store.decide_queue(queue_id, market_store.QUEUE_REJECTED, user.get("id"), payload.reason)
+    return {"rejected": queue_id, "reason": payload.reason}
+
+
+@router.post("/admin/books/{book_id}/ban")
+async def ban_book(book_id: str, payload: BanRequest, user: dict = Depends(require_admin)):
+    b = _book_or_404(book_id)
+    market_store.update_book_fields(book_id, status=market_store.STATUS_BANNED,
+                                    status_reason=payload.reason, pending_update=0,
+                                    updated_at=datetime.utcnow().isoformat())
+    market_store._event(book_id, b.get("status"), market_store.STATUS_BANNED, user.get("id"), payload.reason)
+    return {"book_id": book_id, "status": market_store.STATUS_BANNED}
+
+
+@router.post("/admin/books/{book_id}/restore")
+async def restore_book(book_id: str, user: dict = Depends(require_admin)):
+    b = _book_or_404(book_id)
+    market_store.update_book_fields(book_id, status=market_store.STATUS_LIVE,
+                                    status_reason=None, updated_at=datetime.utcnow().isoformat())
+    market_store._event(book_id, b.get("status"), market_store.STATUS_LIVE, user.get("id"), "平台恢复")
+    return {"book_id": book_id, "status": market_store.STATUS_LIVE}
+
+
+@router.get("/admin/reports")
+async def list_reports(status: str = "pending", limit: int = 50,
+                       user: dict = Depends(require_admin)):
+    items = market_store.list_reports(status=status, limit=limit)
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/admin/reports/{report_id}/resolve")
+async def resolve_report(report_id: str, payload: ReportDecision,
+                         user: dict = Depends(require_admin)):
+    r = market_store.decide_report(report_id, "resolved", user.get("id"), payload.note)
+    if not r:
+        raise HTTPException(404, "举报不存在")
+    return r
+
+
+@router.post("/admin/reports/{report_id}/dismiss")
+async def dismiss_report(report_id: str, payload: ReportDecision,
+                         user: dict = Depends(require_admin)):
+    r = market_store.decide_report(report_id, "dismissed", user.get("id"), payload.note)
+    if not r:
+        raise HTTPException(404, "举报不存在")
+    return r

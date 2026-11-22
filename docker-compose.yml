@@ -47,6 +47,8 @@ services:
       TOKEN_MAX_PER_USER: ${TOKEN_MAX_PER_USER:-5}
       # 注册模式：invite=仅邀请码（默认）/ open=开放注册 / closed=关闭注册
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+      # 市场审核：auto=机审直接通过（默认）/ manual=进人工审核队列
+      MARKET_MODERATION_MODE: ${MARKET_MODERATION_MODE:-auto}
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data

@@ -5,11 +5,24 @@ import { api } from "@/lib/api";
 import { fmtMonthDayTime } from "@/lib/time";
 
 const STATUS_LABEL: Record<string, { text: string; color: string; bg: string }> = {
+  "未上架": { text: "未上架", color: "var(--muted-foreground)", bg: "var(--muted)" },
+  "审核中": { text: "审核中", color: "#b45309", bg: "color-mix(in srgb, #b45309 10%, transparent)" },
   "已发布": { text: "已发布", color: "#059669", bg: "color-mix(in srgb, #059669 10%, transparent)" },
   "已撤回": { text: "已撤回", color: "#dc2626", bg: "color-mix(in srgb, #dc2626 10%, transparent)" },
   "已上架": { text: "连载中", color: "#176c6b", bg: "color-mix(in srgb, #176c6b 10%, transparent)" },
   "已下架": { text: "已下架", color: "#6b7280", bg: "color-mix(in srgb, #6b7280 10%, transparent)" },
+  "已驳回": { text: "已驳回", color: "#dc2626", bg: "color-mix(in srgb, #dc2626 10%, transparent)" },
+  "违规下架": { text: "违规下架", color: "#dc2626", bg: "color-mix(in srgb, #dc2626 10%, transparent)" },
+  "未发布": { text: "未发布", color: "var(--muted-foreground)", bg: "var(--muted)" },
+  "待审更新": { text: "待审更新", color: "#b45309", bg: "color-mix(in srgb, #b45309 10%, transparent)" },
 };
+
+const BOOK_ACTION_LABEL: Record<string, string> = {
+  "已下架": "重新上架",
+  "已驳回": "重新提交审核",
+};
+
+const BOOK_ACTION_DISABLED = new Set(["已上架", "审核中", "违规下架"]);
 
 function fmt(ts?: string | null): string {
   return fmtMonthDayTime(ts);
@@ -24,6 +37,8 @@ interface Book {
   tags?: string[];
   intro?: string;
   status: string;
+  status_reason?: string | null;
+  pending_update?: boolean;
   chapters?: any[];
 }
 
@@ -98,14 +113,18 @@ export default function PublishTab({
     setBusy(true);
     try {
       if (book) {
-        if (book.status === "已下架") {
+        if (book.status === "已下架" || book.status === "已驳回") {
           await api.relistBook(book.id);
-          flash("作品已重新上架");
+          flash("已提交重新审核，审核通过后恢复上架");
+        } else if (book.status === "审核中") {
+          flash("作品正在审核中，请等待审核结果");
+        } else if (book.status === "违规下架") {
+          flash("作品已被平台违规下架，请联系管理员");
         } else {
           flash("作品已上架");
         }
       } else {
-        await api.publishBook({
+        const created = await api.publishBook({
           project_id: projectId,
           title: projectName,
           author: "匿名作者",
@@ -113,7 +132,7 @@ export default function PublishTab({
           tags: (projectStyle ? [projectStyle] : []),
           intro: "AI 创作 · 连载中",
         });
-        flash("作品已提交本平台（已上架）");
+        flash(created?.status === "审核中" ? "作品已提交审核" : "作品已提交本平台（已上架）");
       }
       load();
     } catch (e: any) {
@@ -168,7 +187,7 @@ export default function PublishTab({
     }
   };
 
-  const chapterAction = async (vol: number, ch: number, kind: "publish" | "withdraw" | "reissue") => {
+  const chapterAction = async (vol: number, ch: number, kind: "publish" | "withdraw" | "reissue" | "resubmit") => {
     const b = requireBook();
     if (!b) return;
     const local = chapters.find((c) => c.volume === vol && c.chapter === ch);
@@ -176,16 +195,19 @@ export default function PublishTab({
     try {
       if (kind === "publish") {
         // 字数由服务端按正文重算，前端只提交标题，避免本地口径与服务端口径打架
-        await api.publishChapter(b.id, vol, ch, {
+        const res = await api.publishChapter(b.id, vol, ch, {
           title: local?.title || `第 ${ch} 章`,
         });
-        flash(`第 ${ch} 章已发布`);
+        flash(res?.pending_review ? `第 ${ch} 章已提交审核` : `第 ${ch} 章已发布`);
       } else if (kind === "withdraw") {
         await api.withdrawChapter(b.id, vol, ch);
         flash(`第 ${ch} 章已撤回`);
+      } else if (kind === "resubmit") {
+        const res = await api.resubmitChapter(b.id, vol, ch, { title: local?.title || "" });
+        flash(res?.pending_review ? `第 ${ch} 章更新已提交审核（线上仍为旧版）` : `第 ${ch} 章更新已发布`);
       } else {
-        await api.reissueChapter(b.id, vol, ch);
-        flash(`第 ${ch} 章已重发`);
+        const res = await api.reissueChapter(b.id, vol, ch);
+        flash(res?.pending_review ? `第 ${ch} 章已提交审核` : `第 ${ch} 章已重发`);
       }
       load();
     } catch (e: any) {
@@ -226,7 +248,14 @@ export default function PublishTab({
                 {STATUS_LABEL[book.status]?.text || book.status}
               </span>
             )}
-            <span className="text-[11px]" style={{ color: "var(--muted-foreground)" }}>发布于本平台 · 对外可见</span>
+            <span className="text-[11px]" style={{ color: "var(--muted-foreground)" }}>
+              {book?.status === "已上架" ? "发布于本平台 · 对外可见" :
+               book?.status === "审核中" ? "审核中 · 审核通过后对外可见" :
+               book?.status === "违规下架" ? "平台已下架 · 作者不可操作" :
+               book?.status === "已驳回" ? "审核未通过 · 可修改后重新提交" :
+               book?.status === "已下架" ? "作者已下架 · 读者不可见" :
+               "尚未上架 · 仅作者可见"}
+            </span>
           </span>
         </div>
         <div className="p-4">
@@ -242,15 +271,20 @@ export default function PublishTab({
                 ))}
               </div>
               <p className="text-xs mt-1.5" style={{ color: "var(--muted-foreground)" }}>{book?.intro || "AI 创作 · 连载中"}</p>
+              {book?.status_reason && (
+                <p className="text-xs mt-1" style={{ color: book.status === "违规下架" || book.status === "已驳回" ? "#dc2626" : "#b45309" }}>
+                  {book.status === "违规下架" ? "下架原因：" : "审核意见："}{book.status_reason}
+                </p>
+              )}
             </div>
             <div className="ml-auto flex gap-2 flex-wrap">
-              <button onClick={openEdit} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>编辑信息</button>
-              {/* 已上架时这不是动作而是状态：以前仍可点击，作者会以为能重复提交 */}
-              <button onClick={doPublishBook} disabled={busy || book?.status === "已上架"} className="px-3 py-1.5 text-sm rounded-lg font-medium"
-                style={book?.status === "已上架"
+              <button onClick={openEdit} disabled={!book || book?.status === "违规下架"} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "var(--border)", color: "var(--foreground)", opacity: !book || book?.status === "违规下架" ? .5 : 1 }}>编辑信息</button>
+              {/* 已上架/审核中/违规下架时这不是动作而是状态：避免作者以为能重复提交 */}
+              <button onClick={doPublishBook} disabled={busy || (book != null && BOOK_ACTION_DISABLED.has(book.status))} className="px-3 py-1.5 text-sm rounded-lg font-medium"
+                style={book != null && BOOK_ACTION_DISABLED.has(book.status)
                   ? { backgroundColor: "var(--muted)", color: "var(--muted-foreground)", cursor: "not-allowed" }
                   : { backgroundColor: "var(--primary)", color: "#fff" }}>
-                {book ? (book.status === "已下架" ? "重新上架" : "已上架") : "上架"}
+                {book ? (BOOK_ACTION_LABEL[book.status] || (book.status === "审核中" ? "审核中" : book.status === "违规下架" ? "平台已下架" : "已上架")) : "上架"}
               </button>
               {book && book.status === "已上架" && (
                 <button onClick={doDownBook} disabled={busy} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "#fca5a5", color: "#dc2626" }}>下架作品</button>
@@ -274,7 +308,7 @@ export default function PublishTab({
                 <th className="py-2 pr-3 font-medium w-1/3">标题</th>
                 <th className="py-2 pr-3 font-medium">状态</th>
                 <th className="py-2 pr-3 font-medium w-32">发布时间</th>
-                <th className="py-2 font-medium w-28">操作</th>
+                <th className="py-2 font-medium w-40">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -284,22 +318,34 @@ export default function PublishTab({
               {chapters.map((c) => {
                 const pub = pubMap.get(`${c.volume}:${c.chapter}`);
                 const st = pub?.status || "未发布";
-                const stl = STATUS_LABEL[st] || { text: "未发布", color: "var(--muted-foreground)", bg: "var(--muted)" };
+                const pending = !!pub?.pending_update && st === "已发布";
+                const stKey = pending ? "待审更新" : st;
+                const stl = STATUS_LABEL[stKey] || { text: stKey, color: "var(--muted-foreground)", bg: "var(--muted)" };
                 return (
                   <tr key={`${c.volume}-${c.chapter}`} style={{ borderTop: "1px solid var(--border)" }}>
                     <td className="py-2.5 pr-3" style={{ color: "var(--foreground)" }}>第 {c.chapter} 章</td>
-                    <td className="py-2.5 pr-3" style={{ color: "var(--foreground)" }}>{c.title || "（未命名）"}</td>
+                    <td className="py-2.5 pr-3" style={{ color: "var(--foreground)" }}>{pub?.title || c.title || "（未命名）"}</td>
                     <td className="py-2.5 pr-3">
                       <span className="px-2 py-0.5 text-[11px] rounded" style={{ color: stl.color, backgroundColor: stl.bg }}>{stl.text}</span>
+                      {pending && <span className="ml-1 text-[10px]" style={{ color: "var(--muted-foreground)" }}>线上仍是旧版</span>}
                     </td>
                     <td className="py-2.5 pr-3 text-xs" style={{ color: "var(--muted-foreground)" }}>{fmt(pub?.published_at)}</td>
                     <td className="py-2.5">
                       {st === "未发布" ? (
                         <button onClick={() => chapterAction(c.volume, c.chapter, "publish")} disabled={busy} className="text-xs px-2.5 py-1 rounded-md text-white" style={{ backgroundColor: "var(--primary)" }}>发布</button>
+                      ) : st === "审核中" ? (
+                        <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>等待审核</span>
                       ) : st === "已发布" ? (
-                        <button onClick={() => chapterAction(c.volume, c.chapter, "withdraw")} disabled={busy} className="text-xs px-2.5 py-1 rounded-md border" style={{ borderColor: "var(--border)", color: "var(--muted-foreground)" }}>撤回</button>
+                        <span className="inline-flex gap-1.5">
+                          <button onClick={() => chapterAction(c.volume, c.chapter, "resubmit")} disabled={busy || pending} className="text-xs px-2.5 py-1 rounded-md text-white whitespace-nowrap" style={{ backgroundColor: pending ? "var(--muted)" : "var(--primary)", color: pending ? "var(--muted-foreground)" : "#fff" }}>
+                            更新发布
+                          </button>
+                          <button onClick={() => chapterAction(c.volume, c.chapter, "withdraw")} disabled={busy || pending} className="text-xs px-2.5 py-1 rounded-md border whitespace-nowrap" style={{ borderColor: "var(--border)", color: "var(--muted-foreground)", opacity: pending ? .5 : 1 }}>撤回</button>
+                        </span>
                       ) : (
-                        <button onClick={() => chapterAction(c.volume, c.chapter, "reissue")} disabled={busy} className="text-xs px-2.5 py-1 rounded-md border" style={{ borderColor: "var(--border)", color: "var(--muted-foreground)" }}>重发</button>
+                        <button onClick={() => chapterAction(c.volume, c.chapter, "reissue")} disabled={busy} className="text-xs px-2.5 py-1 rounded-md border" style={{ borderColor: "var(--border)", color: "var(--muted-foreground)" }}>
+                          {st === "已驳回" ? "重新提交" : "重发"}
+                        </button>
                       )}
                     </td>
                   </tr>

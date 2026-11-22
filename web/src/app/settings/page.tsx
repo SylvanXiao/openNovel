@@ -31,6 +31,9 @@ export default function SettingsPage() {
   const [inviteDays, setInviteDays] = useState(7);
   const [inviteNote, setInviteNote] = useState('');
   const [inviteTip, setInviteTip] = useState<[string, 'ok' | 'err'] | null>(null);
+  const [modQueue, setModQueue] = useState<any[]>([]);
+  const [reports, setReports] = useState<any[]>([]);
+  const [modTip, setModTip] = useState<[string, 'ok' | 'err'] | null>(null);
 
   useEffect(() => {
     try {
@@ -53,6 +56,63 @@ export default function SettingsPage() {
     if (!isAdmin) return;
     api.listInvitations().then((r) => setInvites(r.items || [])).catch(() => { /* 列表失败不阻塞设置页 */ });
   }, [isAdmin]);
+
+  const loadModeration = async () => {
+    try {
+      const [q, r] = await Promise.all([api.moderationQueue('pending', 50), api.adminReports('pending', 50)]);
+      setModQueue(q.items || []);
+      setReports(r.items || []);
+    } catch (e: any) {
+      setModTip([e.message || '读取审核队列失败', 'err']);
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    loadModeration();
+  }, [isAdmin]);
+
+  const approveItem = async (id: string) => {
+    try {
+      await api.approveModeration(id);
+      setModTip(['已通过并生效', 'ok']);
+      await loadModeration();
+    } catch (e: any) {
+      setModTip([e.message || '通过失败', 'err']);
+    }
+  };
+
+  const rejectItem = async (id: string) => {
+    const reason = window.prompt('请输入驳回原因（会展示给作者）');
+    if (!reason || !reason.trim()) return;
+    try {
+      await api.rejectModeration(id, reason.trim());
+      setModTip(['已驳回', 'ok']);
+      await loadModeration();
+    } catch (e: any) {
+      setModTip([e.message || '驳回失败', 'err']);
+    }
+  };
+
+  const resolveReport = async (id: string) => {
+    try {
+      await api.resolveReport(id, '管理员已处理');
+      setModTip(['举报已标记处理', 'ok']);
+      await loadModeration();
+    } catch (e: any) {
+      setModTip([e.message || '处理失败', 'err']);
+    }
+  };
+
+  const dismissReport = async (id: string) => {
+    try {
+      await api.dismissReport(id, '举报不成立');
+      setModTip(['举报已驳回', 'ok']);
+      await loadModeration();
+    } catch (e: any) {
+      setModTip([e.message || '驳回失败', 'err']);
+    }
+  };
 
   const loadInvites = async () => {
     try {
@@ -327,6 +387,55 @@ export default function SettingsPage() {
                   </div>
                 );
               })}
+            </div>
+          </section>
+        )}
+
+        {/* 市场审核（仅管理员） */}
+        {isAdmin && (
+          <section style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 16, background: 'var(--card)' }}>
+            <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 12', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Shield size={15} color="#6366f1" /> 市场审核
+              <span style={{ fontSize: 11, fontWeight: 400, color: '#999' }}>manual 模式下新书 / 章节 / 改稿在此人工过审</span>
+              <button onClick={loadModeration} style={{ marginLeft: 'auto', padding: '3px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--foreground)', cursor: 'pointer', fontSize: 11 }}>刷新</button>
+            </h2>
+            {modTip && <p style={{ fontSize: 12, margin: '0 0 10px', color: modTip[1] === 'ok' ? '#059669' : '#dc2626' }}>{modTip[0]}</p>}
+            <div style={{ display: 'grid', gap: 6 }}>
+              {modQueue.length === 0 ? (
+                <p style={{ fontSize: 12, color: '#999', margin: 0 }}>暂无待审条目。</p>
+              ) : modQueue.map((q) => {
+                const kindLabel: Record<string, string> = {
+                  book_create: '新书上架', book_relist: '重新上架', book_update: '作品信息更新',
+                  chapter_create: '章节首发', chapter_update: '章节更新',
+                };
+                return (
+                  <div key={q.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 600, color: '#6366f1' }}>{kindLabel[q.kind] || q.kind}</span>
+                    <span>《{q.book || q.book_id}》</span>
+                    {q.vol != null && <span>卷{q.vol} · 第{q.ch}章</span>}
+                    <span style={{ color: '#666', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.title || ''}</span>
+                    {q.word_count ? <span style={{ color: '#999' }}>{q.word_count} 字</span> : null}
+                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                      <button onClick={() => approveItem(q.id)} style={{ padding: '3px 10px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontSize: 11 }}>通过</button>
+                      <button onClick={() => rejectItem(q.id)} style={{ padding: '3px 10px', borderRadius: 6, border: '1px solid #dc2626', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontSize: 11 }}>驳回</button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <h3 style={{ fontSize: 13, fontWeight: 600, margin: '16px 0 8px' }}>待处理举报</h3>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {reports.length === 0 ? (
+                <p style={{ fontSize: 12, color: '#999', margin: 0 }}>暂无待处理举报。</p>
+              ) : reports.map((r) => (
+                <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 600 }}>{r.book_id}</span>
+                  <span style={{ color: '#666', flex: 1, minWidth: 160 }}>{r.reason}</span>
+                  <span style={{ color: '#999' }}>{r.created_at ? new Date(r.created_at).toLocaleString() : ''}</span>
+                  <button onClick={() => resolveReport(r.id)} style={{ padding: '3px 10px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', fontSize: 11 }}>已处理</button>
+                  <button onClick={() => dismissReport(r.id)} style={{ padding: '3px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--foreground)', cursor: 'pointer', fontSize: 11 }}>不成立</button>
+                </div>
+              ))}
             </div>
           </section>
         )}

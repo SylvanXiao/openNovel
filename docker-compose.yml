@@ -27,7 +27,8 @@ services:
       dockerfile: Dockerfile
     container_name: opennovel-backend
     ports:
-      - "8003:8003"
+      # 仅本机可访问：局域网只开放前端 3001，避免 API 与 /metrics 直接暴露
+      - "127.0.0.1:8003:8003"
     environment:
       # 供应商密钥只传 _FILE 路径；启动时由 src.core.secret_files 读入
       OPENAI_API_KEY_FILE: /run/secrets/openai_api_key

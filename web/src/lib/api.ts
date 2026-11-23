@@ -2185,6 +2185,98 @@ class ApiClient {
       body: JSON.stringify(data),
     });
   }
+
+  // ============== 章节健康 / 状态聚合（P0-3 / P0-5）==============
+
+  async getChapterHealth(projectId: string): Promise<ChapterHealthReport> {
+    return this.request(`/projects/${projectId}/chapter-health`);
+  }
+
+  async getChapterStatus(projectId: string, volume: number, chapter: number): Promise<{ success: boolean; chapter: ChapterStatus }> {
+    return this.request(`/projects/${projectId}/chapter-status/${volume}/${chapter}`);
+  }
+
+  // ============== 真相建议回填队列（P0-2）==============
+
+  async getTruthSuggestions(projectId: string, status?: string): Promise<{ success: boolean; suggestions: TruthSuggestion[]; pending: number }> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(`/projects/${projectId}/truth/suggestions${qs}`);
+  }
+
+  async refreshTruthSuggestions(projectId: string): Promise<{ success: boolean; added: number; pending: number; total: number }> {
+    return this.request(`/projects/${projectId}/truth/suggestions/refresh`, { method: 'POST' });
+  }
+
+  async resolveTruthSuggestion(projectId: string, suggestionId: string, action: 'accept' | 'reject'): Promise<{ success: boolean; action: string; suggestion: TruthSuggestion; written: Record<string, unknown> }> {
+    return this.request(`/projects/${projectId}/truth/suggestions/${suggestionId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+  }
+}
+
+// ============== 章节健康 / 状态聚合类型 ==============
+
+export interface ChapterHealthEntry {
+  volume: number;
+  chapter: number;
+  title: string;
+  file_path: string;
+  words: number;
+  status: 'reviewed' | 'draft' | 'empty';
+  has_card: boolean;
+  has_score: boolean;
+  has_review: boolean;
+  summary: { has_summary: boolean; stale: boolean; stale_reason: string };
+  market_status: string;
+  flags: string[];
+  blocking: string[];
+  word_rule: { min: number; max: number; best: number; internal_line: number };
+}
+
+export interface ChapterHealthSummary {
+  total_chapters: number;
+  total_words: number;
+  reviewed: number;
+  unreviewed: number;
+  missing_card: number;
+  no_score: number;
+  summary_stale: number;
+  missing_title: number;
+  below_platform_min: number;
+  above_platform_max: number;
+  below_internal_line: number;
+  withdrawn: number;
+  live: number;
+  missing_seq_chapters: { volume: number; chapter: number }[];
+}
+
+export interface ChapterHealthReport {
+  platform: string;
+  entries: ChapterHealthEntry[];
+  volumes: { volume: number; chapters: ChapterHealthEntry[] }[];
+  summary: ChapterHealthSummary;
+}
+
+export interface ChapterStatus extends ChapterHealthEntry {
+  version_count: number;
+}
+
+export interface TruthSuggestion {
+  id: string;
+  key: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'already_recorded';
+  confidence: string;
+  current_value: string;
+  created_at: string;
+  resolved_at: string;
+  volume: number;
+  chapter: number;
+  character: string;
+  field: string;
+  value: string;
+  hints: string[];
+  source: string;
 }
 
 // 导出单例

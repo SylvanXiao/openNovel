@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """网文增强工具"""
 import asyncio, os, json, re
+from typing import Dict
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from src.api.deps import project_manager, require_auth
@@ -2084,6 +2085,14 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
             'daily_stats': [],
             'best_hour': 0,
             'avg_daily': 0,
+            'total_chapters': 0,
+            'basis': {
+                'word_count': 'chapter_body_effective_chars',
+                'time_basis': 'file_mtime',
+                'incremental_available': False,
+                'avg_daily_basis': 'active_day_avg_stock_words',
+                'note': 'daily/week/streak 基于章节文件修改时间归集整章存量字数；当日新增产出需增量写作记录，当前版本未统计。',
+            },
         }
     
     # 收集所有章节文件（字数口径统一为"去标题行"，与 scan_chapter_words / 摘要同源）
@@ -2106,31 +2115,32 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
                     'hour': datetime.fromtimestamp(mtime).hour,
                 })
     
-    # 按天统计
-    daily_stats = {}
+    # 按天统计。注意：当前没有独立的增量写作记录，这里的 daily 字数是「当日有修改动作
+    # 的章节存量正文字数之和」，不是当日新增字数；连续天数按当日是否有章节落盘/修改计算。
+    daily_words: Dict[str, int] = {}
+    daily_revised: Dict[str, int] = {}
     for cf in chapter_files:
         day = str(cf['date'])
-        if day not in daily_stats:
-            daily_stats[day] = 0
-        daily_stats[day] += cf['words']
-    
+        daily_words[day] = daily_words.get(day, 0) + cf['words']
+        daily_revised[day] = daily_revised.get(day, 0) + 1
+
     # 计算各项指标
     today = datetime.now().date()
     today_str = str(today)
     week_ago = today - timedelta(days=7)
-    
-    today_words = daily_stats.get(today_str, 0)
-    week_words = sum(v for k, v in daily_stats.items() if datetime.strptime(k, '%Y-%m-%d').date() >= week_ago)
-    total_words = sum(daily_stats.values())
-    
-    # 连续写作天数
+
+    today_words = daily_words.get(today_str, 0)
+    week_words = sum(v for k, v in daily_words.items() if datetime.strptime(k, '%Y-%m-%d').date() >= week_ago)
+    total_words = sum(daily_words.values())
+
+    # 连续写作天数：连续有章节落盘/修改的天数
     streak = 0
     check_date = today
-    while str(check_date) in daily_stats:
+    while str(check_date) in daily_words:
         streak += 1
         check_date -= timedelta(days=1)
-    
-    # 最佳写作时段（按小时统计）
+
+    # 最佳写作时段（按小时统计，口径同为存量字数归集到修改时间）
     hour_stats = {}
     for cf in chapter_files:
         h = cf['hour']
@@ -2138,20 +2148,22 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
             hour_stats[h] = 0
         hour_stats[h] += cf['words']
     best_hour = max(hour_stats, key=hour_stats.get) if hour_stats else 0
-    
-    # 平均每日字数
-    days_count = len(daily_stats)
+
+    # 活跃章节日均存量字数（不是日均新增；增量产出记录尚未落库）
+    days_count = len(daily_words)
     avg_daily = round(total_words / days_count, 0) if days_count > 0 else 0
-    
+
     # 最近7天统计列表
     recent_days = []
     for i in range(6, -1, -1):
         d = today - timedelta(days=i)
+        day_str = str(d)
         recent_days.append({
-            'date': str(d),
-            'words': daily_stats.get(str(d), 0),
+            'date': day_str,
+            'words': daily_words.get(day_str, 0),
+            'revised_chapters': daily_revised.get(day_str, 0),
         })
-    
+
     return {
         'today_words': today_words,
         'week_words': week_words,
@@ -2161,4 +2173,12 @@ async def writing_stats(project_id: str, user: dict = Depends(require_auth)):
         'best_hour': best_hour,
         'avg_daily': avg_daily,
         'total_chapters': len(chapter_files),
+        # 口径说明：前端看板需据此标注，避免把存量字数当成当日新增产出
+        'basis': {
+            'word_count': 'chapter_body_effective_chars',
+            'time_basis': 'file_mtime',
+            'incremental_available': False,
+            'avg_daily_basis': 'active_day_avg_stock_words',
+            'note': 'daily/week/streak 基于章节文件修改时间归集整章存量字数；当日新增产出需增量写作记录，当前版本未统计。dry_run 演练任务不落盘，不计入存稿与产出。',
+        },
     }

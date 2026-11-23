@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WorkspaceChapter } from "@/types/workspace";
+import { TruthSuggestionPanel } from "@/components/workspace/TruthSuggestionPanel";
 
 function fmtSaved(ts: number | string): string {
   const ms = typeof ts === "number" ? (ts > 1e12 ? ts : ts * 1000) : new Date(ts).getTime();
@@ -390,6 +391,9 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
           </div>
         )}
 
+        {/* P0-2 真相建议回填队列（人工确认） */}
+        <TruthSuggestionPanel projectId={projectId} />
+
         {/* N06 - 灵感快速捕捉 */}
         <div className="rounded-lg border p-4 mb-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--card)" }}>
           <div className="flex items-center gap-2 mb-3">
@@ -461,6 +465,9 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
             </div>
             <div className="mt-2 text-xs flex justify-between" style={{ color: "var(--muted-foreground)" }}>
               <span>累计 {totalWords.toLocaleString()} 字</span><span>目标 {targetWords ? targetWords.toLocaleString() : "—"} 字</span>
+            </div>
+            <div className="mt-1 text-[10px] leading-relaxed" style={{ color: "var(--muted-foreground)", opacity: 0.8 }}>
+              本周数字按章节落盘时间归集整章存量字数，非当日新增产出；增量写作记录待后续版本补齐。
             </div>
           </div>
 

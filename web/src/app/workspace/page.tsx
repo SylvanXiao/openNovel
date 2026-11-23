@@ -3924,34 +3924,36 @@ export default function WorkspacePage() {
             {/* 网文工具面板：仅小说内容 Tab 显示，默认隐藏，可手动展开 */}
             {activeWorkTab === 'content' && (
               <>
-                <button 
+                <button
+                  disabled={!editingChapter}
                   onClick={() => {
                     const next = !showToolsPanel;
                     setShowToolsPanel(next);
                     // 打开工具面板时通知右栏收起，避免两个右侧浮层叠压
                     if (next) window.dispatchEvent(new CustomEvent("novel:tools-opened"));
                   }}
-                  style={{ 
+                  style={{
                     alignSelf: 'center', flexShrink: 0,
                     width: 26, height: 76, marginLeft: 6,
-                    background: 'var(--primary)', color: 'white',
+                    background: editingChapter ? 'var(--primary)' : 'var(--muted)', color: editingChapter ? 'white' : 'var(--muted-foreground)',
                     border: 'none', borderRadius: 8,
-                    cursor: 'pointer', zIndex: 50,
+                    cursor: editingChapter ? 'pointer' : 'not-allowed', zIndex: 50,
                     writingMode: 'vertical-rl', fontSize: 12,
                     boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
                   }}
+                  title={editingChapter ? '打开工具面板' : '先选择一个章节'}
                 >
                   {showToolsPanel ? '◀ 收起工具' : '工具面板 ▶'}
                 </button>
-                {showToolsPanel && (
+                {showToolsPanel && editingChapter && (
                   <div
                     className={`w-72 border-l shrink-0 overflow-y-auto p-3 ${isNarrowViewport ? "absolute top-0 h-full z-40 shadow-xl" : ""}`}
                     style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)', ...(isNarrowViewport ? { right: 32 } : {}) }}
                   >
                     <StoryToolsPanel
                       projectId={currentProject.project_id}
-                      volume={editingChapter?.volume || 1}
-                      chapter={editingChapter?.chapter || 1}
+                      volume={editingChapter.volume}
+                      chapter={editingChapter.chapter}
                     />
                   </div>
                 )}

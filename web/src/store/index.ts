@@ -220,6 +220,7 @@ export interface ChapterListItem {
   created_at: number;
   modified_at: number;
   has_title?: boolean; // 是否有真正的标题（非"第X章"格式）
+  status?: 'reviewed' | 'draft' | 'empty'; // 后端按真实产物给出的章节状态
 }
 
 // 无标题章节信息

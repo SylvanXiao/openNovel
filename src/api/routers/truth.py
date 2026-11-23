@@ -37,6 +37,7 @@ from src.agents import (
 )
 from src.agents.bimo_agent import _SUMMARY_PLACEHOLDER_ITEMS
 from src.core.truth_rebuild import rebuild_chapter_summary
+from src.core import truth_suggestions
 from src.utils.output_cleaner import count_effective_chars
 
 router = APIRouter(tags=["设定一致性"])
@@ -429,3 +430,58 @@ async def regenerate_truth_files(project_id: str, request: RegenerateTruthReques
         "errors": errors,
         "message": f"成功处理 {processed} 个章节"
     }
+
+
+# ── 真相状态建议回填（人工确认队列，P0-2）──
+
+class SuggestionResolveRequest(BaseModel):
+    action: str  # accept | reject
+
+
+@router.get("/projects/{project_id}/truth/suggestions")
+async def list_truth_suggestions(project_id: str, status: Optional[str] = None,
+                                 user: dict = Depends(require_auth)):
+    """列出待确认的真相回填建议；只读，不写权威档案。"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.isdir(project_dir):
+        raise HTTPException(status_code=404, detail="项目不存在")
+    items = truth_suggestions.list_suggestions(project_dir, status=status)
+    pending = sum(1 for s in items if s["status"] == "pending") if status is None \
+        else sum(1 for s in items if s["status"] == "pending")
+    return {"success": True, "suggestions": items, "pending": pending}
+
+
+@router.post("/projects/{project_id}/truth/suggestions/refresh")
+async def refresh_truth_suggestions(project_id: str, user: dict = Depends(require_auth)):
+    """扫描章节摘要，把未入队的角色变化补进待确认队列。"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.isdir(project_dir):
+        raise HTTPException(status_code=404, detail="项目不存在")
+    tm = get_truth_manager(project_id)
+    result = truth_suggestions.refresh_suggestions(project_dir, tm)
+    return {"success": True, **result}
+
+
+@router.post("/projects/{project_id}/truth/suggestions/{suggestion_id}/resolve")
+async def resolve_truth_suggestion(project_id: str, suggestion_id: str,
+                                    request: SuggestionResolveRequest,
+                                    user: dict = Depends(require_auth)):
+    """接受 / 驳回一条建议。接受时仅把备注追加进角色 known_info，不覆盖其他字段。"""
+    project_id = _validate_project_id(project_id)
+    project_dir = os.path.join(project_manager.projects_root, project_id)
+    if not os.path.isdir(project_dir):
+        raise HTTPException(status_code=404, detail="项目不存在")
+    tm = get_truth_manager(project_id)
+    try:
+        result = truth_suggestions.resolve_suggestion(
+            project_dir, tm, suggestion_id, request.action
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="建议不存在")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not result.get("success"):
+        raise HTTPException(status_code=409, detail=result.get("reason", "建议已处理"))
+    return {"success": True, **result}

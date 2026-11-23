@@ -362,6 +362,7 @@ from src.api.routers.writing_assist_tools import router as writing_assist_tools_
 from src.api.routers.relationship_timeline import router as relationship_timeline_router
 from src.api.routers.comments_plans import router as comments_plans_router
 from src.api.routers.chapter_card import router as chapter_card_router
+from src.api.routers.chapter_health import router as chapter_health_router
 
 app.include_router(basic_router)
 app.include_router(auth_router)
@@ -403,6 +404,7 @@ app.include_router(writing_assist_tools_router)
 app.include_router(relationship_timeline_router)
 app.include_router(comments_plans_router)
 app.include_router(chapter_card_router)
+app.include_router(chapter_health_router)
 
 # ============== 启动配置 ==============
 

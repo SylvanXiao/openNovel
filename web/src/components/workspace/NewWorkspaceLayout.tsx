@@ -5,6 +5,7 @@ import { Send, Sparkles, MessageSquare, PenLine, Wand2, Lightbulb, Bookmark, Boo
 import { useChapterContext } from "@/hooks/useChapterContext";
 import { api } from "@/lib/api";
 import { countEffectiveChars } from "@/components/workspace/workspaceUtils";
+import { ChapterStatusBar } from "@/components/workspace/ChapterStatusBar";
 import type { ChatMessage, ReviewData, ReviewIssue, WorkspaceChapter } from "@/types/workspace";
 
 interface NewWorkspaceLayoutProps {
@@ -760,30 +761,36 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
     }
   };
 
-  // 刷新后恢复上次选中的章节（v1.54fix：一次性守卫 + 稳定回调，防止 effect 反复重跑导致页面闪烁）
+  // 刷新后恢复上次选中的章节；没有本地记录时默认定位到最后一章（最近连载章），
+  // 避免未选章时工具/对话/审校回退到第 1 章造成错章操作。
   const restoredRef = useRef<Record<string, boolean>>({});
   useEffect(() => {
     if (!projectId || chapters.length === 0) return;
     if (restoredRef.current[projectId]) return;
     restoredRef.current[projectId] = true;
+    let match: WorkspaceChapter | undefined;
     try {
       const raw = localStorage.getItem(`opennovel-selected-${projectId}`);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as { volume?: number; chapter?: number };
-      if (typeof saved.volume !== "number" || typeof saved.chapter !== "number") return;
-      const match = chapters.find(
-        (c) => c.volume === saved.volume && c.chapter === saved.chapter
-      );
-      if (match) {
-        setSelectedChapter(match);
-        setCurrentReview(null);
-        onChapterSelect?.(match.volume, match.chapter);
-        loadChapterContent(match.volume, match.chapter);
+      if (raw) {
+        const saved = JSON.parse(raw) as { volume?: number; chapter?: number };
+        if (typeof saved.volume === "number" && typeof saved.chapter === "number") {
+          match = chapters.find(
+            (c) => c.volume === saved.volume && c.chapter === saved.chapter
+          );
+        }
       }
     } catch (e) {
-      /* 恢复失败则保持未选中 */
+      /* 本地记录损坏则按默认章节处理 */
     }
-  }, [projectId, chapters, onChapterSelect, loadChapterContent]);
+    if (match) {
+      handleChapterClick(match);
+      return;
+    }
+    // 记录缺失或对应章节已删除：回退到排序最后的章节，而不是留空或默认第 1 章
+    const sorted = [...chapters].sort((a, b) => a.volume - b.volume || a.chapter - b.chapter);
+    const fallback = sorted[sorted.length - 1];
+    if (fallback) handleChapterClick(fallback);
+  }, [projectId, chapters, handleChapterClick]);
 
   const handleMouseDown = useCallback((side: "right") => (e: React.MouseEvent) => {
     e.preventDefault();
@@ -841,6 +848,11 @@ export const NewWorkspaceLayout: React.FC<NewWorkspaceLayoutProps> = ({
                 <span className="text-xs opacity-60 shrink-0">
                   {selectedChapter.word_count.toLocaleString()} 字
                 </span>
+                <ChapterStatusBar
+                  projectId={projectId}
+                  volume={selectedChapter.volume}
+                  chapter={selectedChapter.chapter}
+                />
               </>
             ) : (
               <span className="font-medium shrink-0" style={{ fontFamily: "var(--font-serif)" }}>

@@ -42,6 +42,32 @@ interface Book {
   chapters?: any[];
 }
 
+type ChapterActionKind = "publish" | "withdraw" | "reissue" | "resubmit";
+type BookActionKind = "bookCreate" | "bookRelist" | "bookDown";
+
+interface PrecheckResult {
+  pass: boolean;
+  blocking: Array<{ code: string; message: string }>;
+  warnings: Array<{ code: string; message: string }>;
+  checks: Array<{
+    code: string;
+    name: string;
+    status: "pass" | "warn" | "fail";
+    detail: string;
+  }>;
+}
+
+interface ConfirmState {
+  kind: "chapter" | "book";
+  action: ChapterActionKind | BookActionKind;
+  title: string;
+  message: string;
+  vol?: number;
+  ch?: number;
+  precheck?: PrecheckResult | null;
+  blocked?: boolean;
+}
+
 export default function PublishTab({
   projectId,
   projectName,
@@ -62,6 +88,7 @@ export default function PublishTab({
   const [busy, setBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ title: "", intro: "", tags: "", genre: "" });
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 
   // 同一项目历史上可能有多本书（下架后用错入口会新建空书）。取章节最多的那本，
   // 避免界面挂到一本 0 章的空书上、把正文里的 28 章显示成「未发布」。
@@ -107,6 +134,32 @@ export default function PublishTab({
   const requireBook = (): Book | null => {
     if (!book) { flash("请先「上架作品」再发布章节"); return null; }
     return book;
+  };
+
+  const prepareBookPublish = () => {
+    if (book) {
+      if (book.status === "已下架" || book.status === "已驳回") {
+        setConfirm({
+          kind: "book",
+          action: "bookRelist",
+          title: "确认重新上架",
+          message: "重新上架会重新经过内容审核；自动模式下立即恢复上架，人工模式下审核通过后读者可见。已发布章节和数据都会保留。",
+        });
+      } else if (book.status === "审核中") {
+        flash("作品正在审核中，请等待审核结果");
+      } else if (book.status === "违规下架") {
+        flash("作品已被平台违规下架，请联系管理员");
+      } else {
+        flash("作品已上架");
+      }
+    } else {
+      setConfirm({
+        kind: "book",
+        action: "bookCreate",
+        title: "确认上架作品",
+        message: "上架后作品会先经过内容审核；自动模式下立即上架，人工模式下审核通过后读者可见。章节仍需逐章手动发布，本产品不做无人值守自动发布。",
+      });
+    }
   };
 
   const doPublishBook = async () => {
@@ -156,6 +209,16 @@ export default function PublishTab({
     }
   };
 
+  const prepareBookDown = () => {
+    if (!book) return;
+    setConfirm({
+      kind: "book",
+      action: "bookDown",
+      title: "确认下架作品",
+      message: "下架后读者会立即无法访问这本书；已发布章节、审核记录和数据都会保留，之后可以重新上架。",
+    });
+  };
+
   const openEdit = () => {
     if (!book) { flash("请先上架作品"); return; }
     setEditForm({
@@ -187,22 +250,93 @@ export default function PublishTab({
     }
   };
 
-  const chapterAction = async (vol: number, ch: number, kind: "publish" | "withdraw" | "reissue" | "resubmit") => {
+  const chapterAction = async (vol: number, ch: number, kind: ChapterActionKind) => {
     const b = requireBook();
     if (!b) return;
     const local = chapters.find((c) => c.volume === vol && c.chapter === ch);
+    setError("");
+
+    if (kind === "withdraw") {
+      setConfirm({
+        kind: "chapter",
+        action: kind,
+        vol,
+        ch,
+        title: `确认撤回第 ${ch} 章`,
+        message: "撤回后该章会立即从读者端消失，已发布内容和审核记录都会保留，之后可以重新提交。",
+      });
+      return;
+    }
+
     setBusy(true);
     try {
-      if (kind === "publish") {
+      const pre = await api.publishPrecheck({
+        project_id: projectId,
+        vol,
+        ch,
+        platform: "fanqie",
+        title: local?.title || `第${ch}章`,
+        book_id: b.id,
+        // 首次发布检查是否重复收录；改稿重提/重发允许本章已存在
+        mode: kind === "publish" ? "create" : "update",
+      });
+      if (!pre.pass) {
+        const reasons = pre.blocking.map((x) => x.message).join("；");
+        setConfirm({
+          kind: "chapter",
+          action: kind,
+          vol,
+          ch,
+          title: `无法${kind === "publish" ? "发布" : kind === "resubmit" ? "更新" : "重发"}第 ${ch} 章`,
+          message: `发布前检查未通过：${reasons}。请修改正文或补齐信息后重试。`,
+          precheck: pre,
+          blocked: true,
+        });
+        return;
+      }
+      const actionLabel =
+        kind === "publish" ? "发布" :
+        kind === "resubmit" ? "更新发布" :
+        kind === "reissue" ? "重新提交" : "撤回";
+      const actionMessage =
+        kind === "publish"
+          ? "发布后该章会先经过内容审核；自动模式下立即发布，人工模式下审核通过后读者可见。"
+          : kind === "resubmit"
+          ? "更新发布会提交新版本；自动模式下立即替换，人工模式下读者先看到线上旧版，审核通过后再替换。"
+          : "重发会先经过内容审核；自动模式下立即恢复，人工模式下审核通过后读者可见。";
+      setConfirm({
+        kind: "chapter",
+        action: kind,
+        vol,
+        ch,
+        title: `确认${actionLabel}第 ${ch} 章`,
+        message: actionMessage,
+        precheck: pre,
+      });
+    } catch (e: any) {
+      setError(e.message || "发布前检查失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const executeChapterAction = async (action: ConfirmState) => {
+    const b = requireBook();
+    if (!b || action.vol == null || action.ch == null) return;
+    const { vol, ch } = action;
+    const local = chapters.find((c) => c.volume === vol && c.chapter === ch);
+    setBusy(true);
+    try {
+      if (action.action === "publish") {
         // 字数由服务端按正文重算，前端只提交标题，避免本地口径与服务端口径打架
         const res = await api.publishChapter(b.id, vol, ch, {
           title: local?.title || `第 ${ch} 章`,
         });
         flash(res?.pending_review ? `第 ${ch} 章已提交审核` : `第 ${ch} 章已发布`);
-      } else if (kind === "withdraw") {
+      } else if (action.action === "withdraw") {
         await api.withdrawChapter(b.id, vol, ch);
         flash(`第 ${ch} 章已撤回`);
-      } else if (kind === "resubmit") {
+      } else if (action.action === "resubmit") {
         const res = await api.resubmitChapter(b.id, vol, ch, { title: local?.title || "" });
         flash(res?.pending_review ? `第 ${ch} 章更新已提交审核（线上仍为旧版）` : `第 ${ch} 章更新已发布`);
       } else {
@@ -214,6 +348,19 @@ export default function PublishTab({
       setError(e.message || "操作失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const confirmExecute = async () => {
+    const action = confirm;
+    if (!action) return;
+    if (action.blocked) { setConfirm(null); return; }
+    setConfirm(null);
+    if (action.kind === "book") {
+      if (action.action === "bookDown") await doDownBook();
+      else await doPublishBook();
+    } else {
+      await executeChapterAction(action);
     }
   };
 
@@ -280,14 +427,14 @@ export default function PublishTab({
             <div className="ml-auto flex gap-2 flex-wrap">
               <button onClick={openEdit} disabled={!book || book?.status === "违规下架"} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "var(--border)", color: "var(--foreground)", opacity: !book || book?.status === "违规下架" ? .5 : 1 }}>编辑信息</button>
               {/* 已上架/审核中/违规下架时这不是动作而是状态：避免作者以为能重复提交 */}
-              <button onClick={doPublishBook} disabled={busy || (book != null && BOOK_ACTION_DISABLED.has(book.status))} className="px-3 py-1.5 text-sm rounded-lg font-medium"
+              <button onClick={prepareBookPublish} disabled={busy || (book != null && BOOK_ACTION_DISABLED.has(book.status))} className="px-3 py-1.5 text-sm rounded-lg font-medium"
                 style={book != null && BOOK_ACTION_DISABLED.has(book.status)
                   ? { backgroundColor: "var(--muted)", color: "var(--muted-foreground)", cursor: "not-allowed" }
                   : { backgroundColor: "var(--primary)", color: "#fff" }}>
                 {book ? (BOOK_ACTION_LABEL[book.status] || (book.status === "审核中" ? "审核中" : book.status === "违规下架" ? "平台已下架" : "已上架")) : "上架"}
               </button>
               {book && book.status === "已上架" && (
-                <button onClick={doDownBook} disabled={busy} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "#fca5a5", color: "#dc2626" }}>下架作品</button>
+                <button onClick={prepareBookDown} disabled={busy} className="px-3 py-1.5 text-sm rounded-lg border" style={{ borderColor: "#fca5a5", color: "#dc2626" }}>下架作品</button>
               )}
             </div>
           </div>
@@ -324,7 +471,14 @@ export default function PublishTab({
                 return (
                   <tr key={`${c.volume}-${c.chapter}`} style={{ borderTop: "1px solid var(--border)" }}>
                     <td className="py-2.5 pr-3" style={{ color: "var(--foreground)" }}>第 {c.chapter} 章</td>
-                    <td className="py-2.5 pr-3" style={{ color: "var(--foreground)" }}>{pub?.title || c.title || "（未命名）"}</td>
+                    <td className="py-2.5 pr-3" style={{ color: "var(--foreground)" }}>
+                      <span className="inline-flex items-center gap-1.5">
+                        {pub?.title || c.title || "（未命名）"}
+                        {c.status === "draft" && (
+                          <span className="px-1.5 py-0.5 text-[10px] rounded" style={{ color: "#b45309", backgroundColor: "color-mix(in srgb, #b45309 10%, transparent)" }}>未审校</span>
+                        )}
+                      </span>
+                    </td>
                     <td className="py-2.5 pr-3">
                       <span className="px-2 py-0.5 text-[11px] rounded" style={{ color: stl.color, backgroundColor: stl.bg }}>{stl.text}</span>
                       {pending && <span className="ml-1 text-[10px]" style={{ color: "var(--muted-foreground)" }}>线上仍是旧版</span>}
@@ -369,7 +523,7 @@ export default function PublishTab({
           {/* 这三行以前是写死的常量：明明没有自动发布，也照样显示"已开启"，
               作者会以为不点按钮也会发出去。这里改成由真实数据驱动的状态。 */}
           {stat("自动发布", "未开启 · 本产品不做无人值守发布，每章由你手动点发布")}
-          {stat("发布前检查", "会标出未审校的章节，是否继续发布由你决定")}
+          {stat("发布前检查", "发布前自动预检敏感词、平台字数与审校状态；命中敏感词会直接拦截，未审校会提示并需二次确认")}
           {(() => {
             const unreviewed = chapters.filter((c: any) => c.status === "draft").length;
             if (!unreviewed) return null;
@@ -413,6 +567,80 @@ export default function PublishTab({
             <div className="flex justify-end gap-2">
               <button onClick={() => setEditOpen(false)} className="px-4 py-2 text-sm rounded-lg border" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>取消</button>
               <button onClick={saveEdit} disabled={busy} className="px-4 py-2 text-sm rounded-lg text-white" style={{ backgroundColor: "var(--primary)" }}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 发布/撤回/上下架二次确认 */}
+      {confirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,.35)" }} onClick={() => setConfirm(null)}>
+          <div className="w-[520px] max-w-[92vw] max-h-[86vh] overflow-y-auto rounded-xl p-5 shadow-xl" style={{ backgroundColor: "var(--card)", border: "1px solid var(--border)" }} onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-semibold serif mb-2" style={{ color: "var(--foreground)" }}>{confirm.title}</h3>
+            <p className="text-xs leading-5" style={{ color: "var(--muted-foreground)" }}>{confirm.message}</p>
+
+            {confirm.precheck && (
+              <div className="mt-4 rounded-lg border p-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--background)" }}>
+                <div className="flex items-center gap-2 mb-2">
+                  <b className="text-xs" style={{ color: "var(--foreground)" }}>发布前检查</b>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ color: confirm.precheck.pass ? "#059669" : "#dc2626", backgroundColor: confirm.precheck.pass ? "color-mix(in srgb, #059669 10%, transparent)" : "#fee2e2" }}>
+                    {confirm.precheck.pass ? "可以发布" : "存在阻断项，不能发布"}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {confirm.precheck.checks.map((check) => (
+                    <div key={check.code} className="flex items-start gap-2 text-[11px]">
+                      <span className="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: check.status === "pass" ? "#059669" : check.status === "warn" ? "#b45309" : "#dc2626" }} />
+                      <span className="w-20 shrink-0" style={{ color: "var(--muted-foreground)" }}>{check.name}</span>
+                      <span style={{ color: check.status === "fail" ? "#dc2626" : "var(--foreground)" }}>{check.detail}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {confirm.precheck.blocking.length > 0 && (
+                  <div className="mt-3 rounded-md px-2.5 py-2 text-[11px]" style={{ backgroundColor: "#fee2e2", color: "#b91c1c" }}>
+                    {confirm.precheck.blocking.map((b) => (
+                      <p key={b.code} style={{ fontWeight: 600 }}>· {b.message}</p>
+                    ))}
+                  </div>
+                )}
+
+                {confirm.precheck.warnings.length > 0 && (
+                  <div className="mt-3 rounded-md px-2.5 py-2 text-[11px]" style={{ backgroundColor: "color-mix(in srgb, #b45309 8%, transparent)", color: "#92400e" }}>
+                    {confirm.precheck.warnings.map((w) => (
+                      <p key={w.code} style={{ fontWeight: w.code === "unreviewed_chapter" ? 600 : 400 }}>· {w.message}</p>
+                    ))}
+                  </div>
+                )}
+
+                {confirm.precheck.warnings.some((w) => w.code === "unreviewed_chapter") && (
+                  <p className="mt-2 text-xs font-semibold" style={{ color: "#b45309" }}>
+                    本章尚未审校。继续发布仍会先经过敏感词审核，但质量风险由你确认承担。
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 mt-5">
+              {confirm.blocked ? (
+                <button onClick={() => setConfirm(null)} className="px-4 py-2 text-sm rounded-lg text-white" style={{ backgroundColor: "var(--primary)" }}>返回修改</button>
+              ) : (
+                <>
+                  <button onClick={() => setConfirm(null)} className="px-4 py-2 text-sm rounded-lg border" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>取消</button>
+                  <button onClick={confirmExecute} disabled={busy} className="px-4 py-2 text-sm rounded-lg text-white" style={{
+                    backgroundColor:
+                      confirm.action === "bookDown" ? "#dc2626" :
+                      confirm.action === "withdraw" ? "#b45309" : "var(--primary)",
+                    opacity: busy ? .6 : 1,
+                  }}>
+                    {busy ? "处理中…" :
+                      confirm.kind === "book"
+                        ? (confirm.action === "bookDown" ? "确认下架" : confirm.action === "bookRelist" ? "确认重新上架" : "确认上架")
+                        : confirm.action === "withdraw" ? "确认撤回"
+                        : confirm.action === "publish" ? "确认发布"
+                        : confirm.action === "resubmit" ? "确认更新发布" : "确认重新提交"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

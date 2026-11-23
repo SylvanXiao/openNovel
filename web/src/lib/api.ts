@@ -1650,6 +1650,33 @@ class ApiClient {
     });
   }
 
+  // 发布前预检：内容审核命中直接 blocking；未审校等只进 warnings
+  async publishPrecheck(data: {
+    project_id: string;
+    vol: number;
+    ch: number;
+    platform?: string;
+    title?: string;
+    content?: string;
+    book_id?: string;
+    mode?: 'create' | 'update';
+  }): Promise<{
+    pass: boolean;
+    blocking: Array<{ code: string; message: string }>;
+    warnings: Array<{ code: string; message: string }>;
+    checks: Array<{
+      code: string;
+      name: string;
+      status: 'pass' | 'warn' | 'fail';
+      detail: string;
+    }>;
+  }> {
+    return this.request('/publish/precheck', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async myBooks(): Promise<{ items: any[]; total: number }> {
     // 作者端用这个，不要用 discoverBooks：后者只返回已上架的书，
     // 下架后作者会看不到自己的书，再点「上架」就新建出一本空书。

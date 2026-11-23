@@ -73,6 +73,8 @@ class PrecheckRequest(BaseModel):
     title: str = ""
     content: Optional[str] = None
     book_id: Optional[str] = None
+    # create：首次发布，检查同章是否已收录；update：改稿重提/重发，允许本章已存在
+    mode: str = "create"
 
 
 class BookUpdate(BaseModel):
@@ -412,7 +414,7 @@ async def publish_precheck(payload: PrecheckRequest, user: dict = Depends(requir
     if not os.path.isdir(project_dir):
         raise HTTPException(404, "项目不存在")
     existing = None
-    if payload.book_id:
+    if payload.book_id and payload.mode == "create":
         b = market_store.get_book(payload.book_id)
         if b:
             _ensure_owner(b, user)

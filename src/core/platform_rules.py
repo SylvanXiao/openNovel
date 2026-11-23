@@ -172,7 +172,44 @@ def check_publish_readiness(
     else:
         checks.append(_check("title", "章节标题", "pass", title))
 
-    # 5) 序号连续性
+    # 5) 审校记录：只提示，不阻断。与章节列表口径一致：
+    # 「审核记录」「审校记录」下存在 卷X_第NNN章_* 的 json/md 即视为已审校。
+    review_files = []
+    review_prefix = f"卷{vol}_第{ch:03d}章_"
+    for sub in ("审核记录", "审校记录"):
+        review_root = os.path.join(project_dir, sub)
+        if not os.path.isdir(review_root):
+            continue
+        for _dirpath, _dirs, files in os.walk(review_root):
+            for fn in files:
+                if fn.startswith(review_prefix) and fn.endswith((".json", ".md")):
+                    review_files.append(os.path.join(_dirpath, fn))
+
+    if review_files:
+        detail = "已有审校记录"
+        for path in review_files:
+            if path.endswith(".json"):
+                try:
+                    import json
+                    with open(path, "r", encoding="utf-8") as f:
+                        score = json.load(f)
+                    total = score.get("total_score")
+                    if total is not None:
+                        detail = f"已有审校评分 {total}"
+                        break
+                except Exception:
+                    detail = "已有审校记录（评分文件无法解析）"
+        checks.append(_check("review_status", "审校状态", "pass", detail))
+    else:
+        checks.append(_check(
+            "review_status", "审校状态", "warn",
+            "未发现本章审校/质量评分记录"))
+        warnings.append({
+            "code": "unreviewed_chapter",
+            "message": "本章尚未审校（无质量评分记录），继续发布会要求二次确认",
+        })
+
+    # 6) 序号连续性
     max_no = _max_chapter_no(project_dir, vol)
     if max_no and ch > max_no + 1:
         checks.append(_check(
@@ -184,7 +221,7 @@ def check_publish_readiness(
     else:
         checks.append(_check("chapter_seq", "章节序号", "pass", f"本卷已落盘至第{max_no}章"))
 
-    # 6) 重复提交（站内已收录同一 vol/ch）
+    # 7) 重复提交（站内已收录同一 vol/ch）
     if existing_chapters:
         dup = [c for c in existing_chapters if c.get("vol") == vol and c.get("ch") == ch]
         if dup:

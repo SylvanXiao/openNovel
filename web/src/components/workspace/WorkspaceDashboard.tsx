@@ -536,8 +536,8 @@ export function WorkspaceDashboard({ projectId, projectName, chapters, onContinu
                     style={{ backgroundColor: "var(--primary)" }}><Play size={14} /> 继续创作</button>
                   <Link href={`/tasks?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
                     style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>审校本章</Link>
-                  <Link href={`/novel?project=${projectId}`} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
-                    style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>章节大纲</Link>
+                  <button onClick={() => onStartPhase?.("大纲")} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-[var(--muted)] inline-flex items-center gap-1"
+                    style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>章节大纲</button>
                 </div>
               </>
             ) : (

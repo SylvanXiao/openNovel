@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, UserCheck, X } from 'lucide-react';
-import { api, type TruthSuggestion } from '@/lib/api';
+import { api, type TruthSuggestion, type TruthSuggestionSlots } from '@/lib/api';
 
 interface TruthSuggestionPanelProps {
   projectId: string;
@@ -14,6 +14,29 @@ const HINT_LABELS: Record<string, string> = {
   relation: '关系',
   emotion: '情绪',
 };
+
+function SlotChips({ slots }: { slots?: TruthSuggestionSlots }) {
+  const location = slots?.location || '';
+  const inventory = slots?.inventory ?? [];
+  const abilities = slots?.abilities ?? [];
+  const relations = slots?.relations ?? [];
+  if (!location && !inventory.length && !abilities.length && !relations.length) return null;
+
+  const chip = (label: string, text: string, key: string) => (
+    <span key={key} className="px-1.5 py-0.5 rounded text-[10px]" style={{ color: 'var(--muted-foreground)', backgroundColor: 'var(--card)' }}>
+      {label} · {text}
+    </span>
+  );
+
+  return (
+    <div className="flex flex-wrap gap-1.5 mb-2">
+      {location && chip('位置', location, `loc-${location}`)}
+      {inventory.map((i) => chip('道具', i, `inv-${i}`))}
+      {abilities.map((a) => chip('能力', a, `abl-${a}`))}
+      {relations.map((r) => chip('关系', `${r.target}（${r.stance}）`, `rel-${r.target}`))}
+    </div>
+  );
+}
 
 /**
  * 真相状态建议回填队列（P0-2）。
@@ -92,7 +115,7 @@ export function TruthSuggestionPanel({ projectId }: TruthSuggestionPanelProps) {
         </button>
       </div>
       <p className="text-[10px] mb-3" style={{ color: 'var(--muted-foreground)', opacity: 0.8 }}>
-        以下来自章节摘要的角色变化，需人工确认后才写入档案；接受仅追加备注，不覆盖手写设定。
+        以下来自章节摘要的角色变化，需人工确认后才写入档案；备注追加进人物信息，位置/道具/能力/关系同样经确认落库，不覆盖手写设定。
       </p>
 
       {error && <p className="text-xs mb-2" style={{ color: '#dc2626' }}>{error}</p>}
@@ -115,6 +138,7 @@ export function TruthSuggestionPanel({ projectId }: TruthSuggestionPanelProps) {
                 ))}
               </div>
               <p className="text-sm leading-relaxed mb-2" style={{ color: 'var(--foreground)' }}>{s.value}</p>
+              <SlotChips slots={s.slots} />
               <div className="flex gap-2">
                 <button
                   onClick={() => resolve(s.id, 'accept')}

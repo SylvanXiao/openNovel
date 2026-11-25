@@ -95,3 +95,100 @@ def test_reject_does_not_write_archive():
         assert len(rejected) == 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_slots_extracted_and_appended_on_accept():
+    tmp = tempfile.mkdtemp(prefix="opennovel_sugg_")
+    try:
+        tm = TruthFileManager(tmp)
+        # 名册内的关系对象，供关系槽位匹配
+        tm.update_character_state("药无涯")
+        tm.chapter_summaries = [
+            ChapterSummary(
+                chapter=3,
+                volume=1,
+                title="第三章",
+                state_changes=[
+                    {"character": "林渊",
+                     "change": "前往断绝峰，获得青云令与黑玉棋子，掌握逆命火，与药无涯结下敌对梁子"},
+                ],
+            )
+        ]
+        truth_suggestions.refresh_suggestions(tmp, tm)
+        lin = next(s for s in truth_suggestions.list_suggestions(tmp) if s["character"] == "林渊")
+
+        slots = lin["slots"]
+        assert slots["location"] == "断绝峰"
+        assert slots["inventory"] == ["青云令", "黑玉棋子"]
+        assert slots["abilities"] == ["逆命火"]
+        assert slots["relations"] == [{"target": "药无涯", "stance": "敌对"}]
+
+        result = truth_suggestions.resolve_suggestion(tmp, tm, lin["id"], "accept")
+        assert result["success"] is True
+        char = tm.world_state.characters["林渊"]
+        assert char["location"] == "断绝峰"              # 空位置被槽位写入
+        assert "青云令" in char["inventory"] and "黑玉棋子" in char["inventory"]
+        assert "逆命火" in char["abilities"]
+        assert char["relationships"]["药无涯"] == "敌对"
+        assert lin["value"] in char["known_info"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_slot_substring_dedup_and_no_relation_for_pure_mention():
+    tmp = tempfile.mkdtemp(prefix="opennovel_sugg_")
+    try:
+        tm = TruthFileManager(tmp)
+        tm.update_character_state("赵千机")
+        tm.chapter_summaries = [
+            ChapterSummary(
+                chapter=2,
+                volume=1,
+                title="第二章",
+                state_changes=[
+                    {"character": "林渊", "change": "获得凝神丹残阵，赵千机在旁观望"},
+                ],
+            )
+        ]
+        truth_suggestions.refresh_suggestions(tmp, tm)
+        lin = next(s for s in truth_suggestions.list_suggestions(tmp) if s["character"] == "林渊")
+        # 被长词包含的短词不重复入道具；纯提及不建关系
+        assert lin["slots"]["inventory"] == ["凝神丹残阵"]
+        assert lin["slots"]["relations"] == []
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_slots_do_not_overwrite_handwritten_fields():
+    tmp = tempfile.mkdtemp(prefix="opennovel_sugg_")
+    try:
+        tm = TruthFileManager(tmp)
+        # 作者手写档案：位置 / 道具 / 关系都必须保留
+        tm.update_character_state(
+            "林渊",
+            location="丹城",
+            inventory=["祖传玉佩"],
+            relationships={"药无涯": "世交"},
+        )
+        tm.update_character_state("药无涯")
+        tm.chapter_summaries = [
+            ChapterSummary(
+                chapter=4,
+                volume=1,
+                title="第四章",
+                state_changes=[
+                    {"character": "林渊",
+                     "change": "前往断绝峰，获得青云令，与药无涯再次起了冲突"},
+                ],
+            )
+        ]
+        truth_suggestions.refresh_suggestions(tmp, tm)
+        lin = next(s for s in truth_suggestions.list_suggestions(tmp) if s["character"] == "林渊")
+
+        truth_suggestions.resolve_suggestion(tmp, tm, lin["id"], "accept")
+        char = tm.world_state.characters["林渊"]
+        assert char["location"] == "丹城"              # 手写位置未被覆盖
+        assert char["inventory"] == ["祖传玉佩", "青云令"]  # 手写道具保留，新道具追加
+        assert char["relationships"]["药无涯"] == "世交"    # 手写关系未被覆盖
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

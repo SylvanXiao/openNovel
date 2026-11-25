@@ -2262,6 +2262,13 @@ export interface ChapterStatus extends ChapterHealthEntry {
   version_count: number;
 }
 
+export interface TruthSuggestionSlots {
+  location: string | null;
+  inventory: string[];
+  abilities: string[];
+  relations: { target: string; stance: string }[];
+}
+
 export interface TruthSuggestion {
   id: string;
   key: string;
@@ -2276,6 +2283,7 @@ export interface TruthSuggestion {
   field: string;
   value: string;
   hints: string[];
+  slots?: TruthSuggestionSlots;
   source: string;
 }
 

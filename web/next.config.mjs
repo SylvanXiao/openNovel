@@ -12,7 +12,8 @@ const nextConfig = {
     ];
   },
   typescript: {
-    ignoreBuildErrors: true,
+    // 开源前关闭豁免：CI 已执行 tsc --noEmit，构建期也应显式失败
+    ignoreBuildErrors: false,
   },
 };
 

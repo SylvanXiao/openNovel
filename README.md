@@ -1,6 +1,8 @@
 # OpenNovel (AI小说家)
 
 > AI驱动的小说创作助手，让每个人都能成为小说家
+>
+> Self-hosted, multi-agent AI novelist — FastAPI + Next.js. [English overview](#english-overview)
 
 ## 项目简介
 
@@ -84,6 +86,8 @@ cd web && npm install && npm run dev
 ```
 
 访问 http://localhost:3000 开始使用。
+
+首次启动后注册的**第一个账号会自动成为管理员**（无需邀请码，登录页会提示）。之后默认邀请制：管理员调用 `POST /admin/invitations` 生成邀请码，或在 `.env` 中把 `REGISTRATION_MODE` 设为 `open` 开放注册（公网部署请谨慎）。
 
 ### 一键启动（本机模式，无需 Docker）
 
@@ -361,22 +365,26 @@ Set-ExecutionPolicy -Scope Process Bypass   # 首次运行解除执行策略限�
 .\deploy.ps1
 ```
 
-脚本自动完成：检查 Docker/compose → 生成并校验 `.env`（未配置密钥给出提示但不阻断）→ `docker compose up -d --build` → 轮询后端 `/health` 就绪后输出访问地址。
+脚本自动完成：检查 Docker/compose → 生成并校验 `.env`（未配置密钥给出提示但不阻断）→ 生成 `secrets/` 下的 Docker secrets 文件 → `docker compose up -d --build` → 轮询后端 `/ready` 就绪后输出访问地址。
 
 ### 1. 前置条件
 
 - 安装 Docker（Windows 用 Docker Desktop + WSL2 后端；Linux 服务器安装 docker + docker compose 插件）
 - 检查：`docker --version && docker compose version`
 
-### 2. 准备环境变量
+### 2. 准备环境变量与 Docker secrets
 
-复制 `.env.example` 为项目根目录 `.env` 并填入至少一个模型密钥（`docker-compose.yml` 从宿主机 `.env` 注入）：
+`docker-compose.yml` 通过 Docker secrets 注入模型密钥与数据库密码（避免密钥出现在容器环境变量或 `docker inspect` 里），因此**缺少任一 secrets 文件时 `docker compose up` 会直接失败**。首次部署按下面两步准备：
 
 ```bash
 cp .env.example .env
-# 编辑 .env：OPENAI_API_KEY 必需；DEEPSEEK_API_KEY / AGNES_API_KEY / GEMINI_API_KEY 可选
-# 如需启动自动备份再加：BACKUP_ON_START=1
+# 编辑 .env：填写 POSTGRES_PASSWORD 与至少一个模型密钥；也可以留空，启动后在「模型设置」页配置
+python scripts/gen_docker_secrets.py
 ```
+
+脚本会生成 `secrets/db_password.txt`（优先取 `.env` 的 `POSTGRES_PASSWORD`，占位或为空时随机生成 48 位十六进制）；把 `.env` 中非占位的模型密钥同步到 `secrets/*.txt`；其余密钥创建为空文件（空文件视为「未配置」，不影响启动）。
+
+脚本可重复执行，且不会覆盖已存在的非空密钥。使用 `./deploy.sh` / `.\\deploy.ps1` 时会自动调用，无需手动执行；Windows 下等价命令为 `python scripts\\gen_docker_secrets.py`。
 
 ### 3. 构建并启动
 
@@ -412,14 +420,14 @@ docker compose down               # 停止并移除容器（数据卷保留）
 ### 7. 常见问题
 
 - **端口冲突**：`8003` / `3000` 被占用时报 bind 错误，修改 `docker-compose.yml` 中 `ports` 左侧宿主机端口即可（如 `"3001:3000"`）
-- **密钥未生效**：确认 `.env` 在项目根目录且 compose 配置中 `OPENAI_API_KEY: ${OPENAI_API_KEY:-}` 能取到值；或改用 `env_file` 显式加载
+- **密钥未生效**：模型密钥通过 `secrets/*.txt` 注入（见第 2 步）；改完 `.env` 后重新运行 `python scripts/gen_docker_secrets.py`，再 `docker compose up -d` 重建容器。也可直接在「模型设置」页填写。
 - **SQLite 在挂载卷上的性能**：`data/opennovel.db` 使用 WAL 模式；Windows/WSL2 挂载场景下正常读写无碍，若部署在 NAS/NFS 等网络存储上建议把 `data/` 放到本地磁盘
 - **生产环境建议**：前端 3000 端口可前置 Nginx/HTTPS 反向代理；模型密钥仅保留在服务端 `.env`，不要提交仓库
 
 ## 版本信息
 
-- 版本：v1.63（开发线 `v1.59-full`）
-- 更新日期：2026-10-12
+- 版本：v1.63（默认分支 `main`）
+- 文档更新：2026-12-03
 
 ## 安全说明
 
@@ -433,7 +441,37 @@ docker compose down               # 停止并移除容器（数据卷保留）
   这样即使项目目录位于网盘同步目录下、或配置文件被打包备份，也不含真实密钥。密钥环不可用时自动降级到环境变量/明文，不会阻断启动。
 - `config/agent-config.json` 与 `.env` 均已加入 `.gitignore`，不入库；请勿把真实密钥提交到仓库
 - 曾误入库的 `config/agent-config.json` 已从 git 历史移除（filter-repo 重写 + force push）；如你 Fork/克隆过旧历史，建议轮换对应模型 Key
-- 演示账号：`demo / demo123456`（本地开发用）
+- 首个注册账号自动成为管理员（空库引导，无需邀请码）；之后默认邀请制，请及时生成邀请码或按需切换 `REGISTRATION_MODE`
+
+## 开源协议
+
+本项目以 **MIT License** 开源，可自由使用、修改与分发，详见 [LICENSE](LICENSE)。
+
+## 参与贡献
+
+- 提交前本地自检：`python -m pytest tests/ -m "not slow"`、`cd web && npx tsc --noEmit && npm run lint`
+- Bug / 功能建议请使用 `.github/ISSUE_TEMPLATE` 中的模板；PR 保持单一主题并说明验证方式
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 走私下渠道，不要公开 Issue
+- 参与讨论即视为同意 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+
+## English Overview
+
+OpenNovel (AI Novelist) is a self-hosted, multi-agent writing platform for long-form fiction. It simulates a small publishing team — a coordinating editor plus writers, reviewers and ops agents — so a solo author can go from premise to a publishable serial.
+
+Highlights:
+
+- **Chapter-scoped chat** with explicit context binding (previous chapters and project settings are injected, and the UI shows exactly what was injected)
+- **20+ writing tools** per chapter: sensitivity scan, hook and cliffhanger scoring, foreshadowing tracking, pacing/repetition checks, chapter-card outlining, deconstruction and rewrite suggestions
+- **Consistency layer**: truth-suggestion queue (character location/items/abilities/relations) with a human-approval gate before anything is written back to the setting archive; book-level health and chapter-level status views
+- **Long-form workflow**: versions and rollback, scheduled tasks, notification center, export to Markdown/TXT/EPUB/PDF
+- **Built-in reader market**: publish, update, withdraw and browse chapters inside the platform
+- **Bring your own model**: any OpenAI-compatible endpoint, multi-provider routing, OS keyring support, Docker secrets for self-hosting
+
+Stack: FastAPI + SQLite/PostgreSQL backend, Next.js 16 frontend, Docker Compose for deployment.
+
+Quick start: `pip install -r requirements.txt`, copy `.env.example` to `.env`, then `uvicorn src.api.main:app --port 8003` and `cd web && npm ci && npm run dev`. For Docker, run `python scripts/gen_docker_secrets.py` before `docker compose up -d --build`. The first registered account becomes the administrator automatically.
+
+License: MIT.
 
 ---
 

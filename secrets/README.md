@@ -2,6 +2,8 @@
 
 这个目录存放本机/服务器的密钥文件，**除本 README 外全部被 `.gitignore` 忽略**，不会进入仓库。
 
+首次部署可直接运行 `python scripts/gen_docker_secrets.py`：它会生成 `db_password.txt`（优先取 `.env` 的 `POSTGRES_PASSWORD`，否则随机），把 `.env` 中非占位的模型密钥同步到对应文件，其余创建为空文件。脚本幂等，不会覆盖已存在的非空密钥；用 `deploy.sh` / `deploy.ps1` 部署时会自动调用。
+
 Compose 通过 `secrets:` 把文件只读挂载到容器 `/run/secrets/<name>`，容器 environment 里只出现 `<NAME>_FILE` 路径，不出现密钥明文。启动时 `src/core/secret_files.py` 读取文件内容；数据库密码由 `src/core/db.py` 从 `OPENNOVEL_DB_PASSWORD_FILE` 直接组装连接串。
 
 ## 需要创建的文件

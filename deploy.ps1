@@ -19,7 +19,7 @@ Set-Location $root
 function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Err([string]$msg) { Write-Host "错误：$msg" -ForegroundColor Red; exit 1 }
 
-Write-Step "[1/5] 检查 Docker 环境"
+Write-Step "[1/6] 检查 Docker 环境"
 $docker = Get-Command docker -ErrorAction SilentlyContinue
 if (-not $docker) { Write-Err "未找到 docker，请先安装 Docker Desktop（https://www.docker.com/products/docker-desktop/）" }
 $composeOk = $false
@@ -32,7 +32,7 @@ $compose = "docker compose"
 docker compose version 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) { $compose = "docker-compose" }
 
-Write-Step "[2/5] 准备环境变量 .env"
+Write-Step "[2/6] 准备环境变量 .env"
 if (-not (Test-Path .env)) {
     if (-not (Test-Path .env.example)) { Write-Err "缺少 .env.example，无法生成 .env" }
     Copy-Item .env.example .env
@@ -46,7 +46,29 @@ if (-not (Test-Path .env)) {
     Write-Host "    已存在 .env（跳过生成）"
 }
 
-Write-Step "[3/5] 校验密钥配置"
+Write-Step "[3/6] 准备 Docker secrets（compose 缺文件会直接启动失败）"
+New-Item -ItemType Directory -Path (Join-Path $root "secrets") -Force | Out-Null
+$python = Get-Command python -ErrorAction SilentlyContinue
+if ($python) {
+    & python (Join-Path $root "scripts/gen_docker_secrets.py") --root $root
+    if ($LASTEXITCODE -ne 0) { Write-Err "生成 Docker secrets 失败" }
+} else {
+    Write-Host "    未找到 python，改用 PowerShell 兜底生成（模型密钥请在「模型设置」页配置）" -ForegroundColor Yellow
+    foreach ($name in @("openai_api_key", "deepseek_api_key", "agnes_api_key", "nvidia_api_key", "sensenova_api_key")) {
+        $p = Join-Path $root "secrets/$name.txt"
+        if (-not (Test-Path $p)) { [IO.File]::WriteAllText($p, "") }
+    }
+    $db = Join-Path $root "secrets/db_password.txt"
+    if (-not (Test-Path $db) -or (Get-Item $db).Length -eq 0) {
+        $bytes = New-Object byte[] 24
+        [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $hex = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
+        [IO.File]::WriteAllText($db, $hex)
+        Write-Host "    已生成 secrets/db_password.txt（随机）" -ForegroundColor Green
+    }
+}
+
+Write-Step "[4/6] 校验密钥配置"
 $missing = @()
 foreach ($key in @("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "AGNES_API_KEY", "GEMINI_API_KEY")) {
     $line = Select-String -Path .env -Pattern "^${key}=" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -65,10 +87,10 @@ if ($missing.Count -gt 0 -and -not $NoInput) {
     Read-Host | Out-Null
 }
 
-Write-Step "[4/5] 构建并启动服务"
+Write-Step "[5/6] 构建并启动服务"
 Invoke-Expression "$compose up -d --build"
 
-Write-Step "[5/5] 等待后端健康检查（最多 60 秒）"
+Write-Step "[6/6] 等待后端健康检查（最多 60 秒）"
 $ok = $false
 if (-not $NoHealth) {
     for ($i = 0; $i -lt 20; $i++) {

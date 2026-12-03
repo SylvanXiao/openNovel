@@ -20,7 +20,7 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> [1/5] 检查 Docker 环境"
+echo "==> [1/6] 检查 Docker 环境"
 if ! command -v docker >/dev/null 2>&1; then
   echo "错误：未找到 docker，请先安装 Docker（https://docs.docker.com/get-docker/）"
   exit 1
@@ -36,7 +36,7 @@ fi
 echo "    docker: $(docker --version | head -1)"
 echo "    compose: $($COMPOSE version | head -1)"
 
-echo "==> [2/5] 准备环境变量 .env"
+echo "==> [2/6] 准备环境变量 .env"
 if [ ! -f .env ]; then
   if [ -f .env.example ]; then
     cp .env.example .env
@@ -55,7 +55,29 @@ else
   echo "    已存在 .env（跳过生成）"
 fi
 
-echo "==> [3/5] 校验密钥配置"
+echo "==> [3/6] 准备 Docker secrets（compose 缺文件会直接启动失败）"
+mkdir -p secrets
+if command -v python3 >/dev/null 2>&1; then
+  python3 scripts/gen_docker_secrets.py
+elif command -v python >/dev/null 2>&1; then
+  python scripts/gen_docker_secrets.py
+else
+  echo "    未找到 python，改用 shell 兜底生成（模型密钥请在「模型设置」页配置）"
+  for f in openai_api_key deepseek_api_key agnes_api_key nvidia_api_key sensenova_api_key; do
+    [ -f "secrets/$f.txt" ] || : > "secrets/$f.txt"
+  done
+  if [ ! -s secrets/db_password.txt ]; then
+    if command -v openssl >/dev/null 2>&1; then
+      openssl rand -hex 24 > secrets/db_password.txt
+    else
+      head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > secrets/db_password.txt
+    fi
+    chmod 600 secrets/db_password.txt 2>/dev/null || true
+    echo "    已生成 secrets/db_password.txt（随机）"
+  fi
+fi
+
+echo "==> [4/6] 校验密钥配置"
 MISSING=0
 for KEY in OPENAI_API_KEY DEEPSEEK_API_KEY AGNES_API_KEY GEMINI_API_KEY; do
   VAL=$(grep -E "^${KEY}=" .env | head -1 | cut -d= -f2- || true)
@@ -70,13 +92,13 @@ if [ "$MISSING" -eq 1 ] && [ "$NO_INPUT" -eq 0 ]; then
   echo ""
 fi
 
-echo "==> [4/5] 构建并启动服务"
+echo "==> [5/6] 构建并启动服务"
 $COMPOSE up -d --build
 
 if [ "$NO_HEALTH" -eq 1 ]; then
-  echo "==> [5/5] 已跳过健康检查"
+  echo "==> [6/6] 已跳过健康检查"
 else
-  echo "==> [5/5] 等待后端健康检查（最多 60 秒）"
+  echo "==> [6/6] 等待后端健康检查（最多 60 秒）"
   OK=0
   for i in $(seq 1 20); do
     if curl -s -m 3 -f http://localhost:8003/ready >/dev/null 2>&1; then

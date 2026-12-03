@@ -243,13 +243,18 @@ def register_user(username: str, password: str, email: Optional[str] = None,
     if err:
         return {"success": False, "error": err}
 
+    users = _get_users()
+    # 空库引导：全新部署（含 Docker 首启）既没有管理员，也没有邀请码来源。
+    # 首个注册用户直接成为 admin，之后按 REGISTRATION_MODE 正常收紧。
+    bootstrap = len(users) == 0
+
     mode = registration_mode()
-    if mode == "closed":
+    if mode == "closed" and not bootstrap:
         return {"success": False, "error": "注册已关闭，请联系管理员"}
 
     invitation = None
     code = (invite_code or "").strip()
-    if mode == "invite":
+    if mode == "invite" and not bootstrap:
         if not code:
             return {"success": False, "error": "需要邀请码"}
         invitation = user_store.get_invitation(code)
@@ -277,14 +282,15 @@ def register_user(username: str, password: str, email: Optional[str] = None,
         username=username,
         password_hash=_hash_password(password),
         email=email,
-        created_at=datetime.now().isoformat()
+        created_at=datetime.now().isoformat(),
+        role="admin" if bootstrap else "user",
     )
 
     users[user_id] = user
     _save_user(user)
 
     # 邀请码原子消费；并发落败时回滚刚创建的用户，避免占用用户名
-    if mode == "invite":
+    if mode == "invite" and invitation is not None:
         if not user_store.consume_invitation(code, user_id):
             user_store.delete_user(user_id)
             users.pop(user_id, None)

@@ -70,13 +70,20 @@ def _invite_view(inv: dict) -> dict:
 
 @router.get("/auth/registration-mode")
 async def get_registration_mode():
-    """公开注册模式，供登录页决定是否展示邀请码/注册入口。"""
+    """公开注册模式，供登录页决定是否展示邀请码/注册入口。
+
+    bootstrap=True 表示库里还没有任何用户（全新部署），此时注册不受邀请制
+    限制且首个账号会成为管理员，登录页应据此隐藏邀请码输入框。
+    """
     mode = registration_mode()
+    users_exist = bool(user_store.load_users())
+    bootstrap = not users_exist
     return {
         "success": True,
         "mode": mode,
-        "invite_required": mode == "invite",
-        "registration_open": mode != "closed",
+        "invite_required": mode == "invite" and users_exist,
+        "bootstrap": bootstrap,
+        "registration_open": mode != "closed" or bootstrap,
     }
 
 

@@ -19,6 +19,8 @@ function LoginForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [regMode, setRegMode] = useState<'invite' | 'open' | 'closed'>('invite');
+  // 空库引导：全新部署时第一个注册用户直接成为管理员，无需邀请码
+  const [bootstrap, setBootstrap] = useState(false);
 
   const [formData, setFormData] = useState({
     username: '',
@@ -33,6 +35,7 @@ function LoginForm() {
       .then((r) => r.json())
       .then((d) => {
         if (!alive) return;
+        setBootstrap(d?.bootstrap === true);
         if (d?.mode === 'open' || d?.mode === 'closed') setRegMode(d.mode);
         else setRegMode('invite');
       })
@@ -225,7 +228,13 @@ function LoginForm() {
                 />
               </div>
 
-              {mode === 'register' && regMode === 'invite' && (
+              {mode === 'register' && bootstrap && (
+                <p className="text-xs px-3 py-2 rounded-md" style={{ color: 'var(--muted-foreground)', backgroundColor: 'var(--muted)' }}>
+                  这是本实例的第一个账号，注册后将自动成为管理员，无需邀请码。
+                </p>
+              )}
+
+              {mode === 'register' && regMode === 'invite' && !bootstrap && (
                 <div>
                   <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--secondary-foreground)' }}>邀请码</label>
                   <input

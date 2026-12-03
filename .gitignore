@@ -52,7 +52,7 @@ web/w48_dev.bat
 /projects/
 /data/
 
-# Secrets：模型凭证不入库（含历史泄露，须轮换 Key 后清理历史）
+# Secrets：模型凭证不入库（历史已核查：仅占位示例，无真实 Key）
 config/agent-config.json
 config/*.bak*
 # Docker secrets（只提交 README，密钥文件不入库）
@@ -97,3 +97,11 @@ web/.next_bak*/
 /download.txt
 /.trae/
 /测试事故记录-*.md
+
+# 开源前清理的内部制品（本地保留，不再入库）
+/*.pptx
+/slide-*.xml
+/使用报告*.md
+/ai-team.json
+/docs/test-*.xml
+/test_*.py

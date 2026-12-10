@@ -8,6 +8,9 @@ import { z } from 'zod';
 export const ProjectSchema = z.object({
   project_id: z.string(),
   name: z.string(),
+  book_name: z.string().optional(),
+  cover: z.string().optional(),
+  owner_id: z.string().optional(),
   genre: z.string(),
   style: z.string(),
   target_words: z.number(),
@@ -28,7 +31,24 @@ export const ProjectSchema = z.object({
       word_count: z.number(),
       status: z.enum(['draft', 'reviewing', 'completed']),
     })),
-  })),
+  })).optional().default([]),
+});
+
+// 后端实际响应外壳（与 API 实现对齐）
+export const ProjectListEnvelope = z.object({
+  projects: z.array(ProjectSchema),
+  success: z.boolean().optional(),
+});
+
+export const ProjectEnvelope = z.object({
+  project: ProjectSchema,
+  success: z.boolean().optional(),
+  needs_book_name: z.boolean().optional(),
+});
+
+export const HealthEnvelope = z.object({
+  status: z.string(),
+  agents_loaded: z.number(),
 });
 
 export const VolumeSchema = z.object({

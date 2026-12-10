@@ -294,6 +294,7 @@ class ChapterRevise(BaseModel):
     """章节修订请求"""
     review_report: str  # 校审审核报告
     issues: Optional[List[str]] = None  # 需要修改的问题列表（可选，会从报告中提取）
+    rollback_to_snapshot: bool = False  # 修订前回滚到上一章真相快照
 
 @router.post("/projects/{project_id}/chapters/{volume}/{chapter}/revise")
 async def revise_chapter(project_id: str, volume: int, chapter: int, request: ChapterRevise, user: dict = Depends(require_auth)):
@@ -307,9 +308,13 @@ async def revise_chapter(project_id: str, volume: int, chapter: int, request: Ch
     project_manager.load_project(project_id)
     if not project_manager.current_project:
         raise HTTPException(status_code=404, detail="Project not found")
-    
+
     project_dir = os.path.join(project_manager.projects_root, project_id)
-    
+
+    # 审计失败后的修订：按需先回滚到上一章真相快照
+    if request.rollback_to_snapshot:
+        get_truth_manager(project_id).restore_from_snapshot(max(0, chapter - 1), volume)
+
     # 查找章节文件
     chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
     if not os.path.exists(chapter_file):

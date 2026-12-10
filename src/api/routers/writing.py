@@ -1460,7 +1460,29 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
                 current_chapter=chapter.chapter,
                 current_volume=chapter.volume
             )
-            
+
+            # 回写伏笔账本：摘要 → 伏笔追踪 → 下一章召回形成闭环
+            tracking = get_tracking_manager(project_id)
+            for hook in summary_data.get("hooks_planted", []):
+                if isinstance(hook, str) and hook.strip():
+                    tracking.add_foreshadow(
+                        hook.strip(),
+                        chapter.chapter,
+                        f"第{chapter.chapter}章自动提取",
+                    )
+
+            unresolved = {
+                f.description: f for f in tracking.foreshadows.values()
+                if getattr(f.status, "value", f.status) != "resolved"
+            }
+            for hook in summary_data.get("hooks_resolved", []):
+                if isinstance(hook, str) and hook.strip() and hook.strip() in unresolved:
+                    tracking.resolve_foreshadow(
+                        unresolved[hook.strip()].id,
+                        chapter.chapter,
+                        f"第{chapter.chapter}章自动回收",
+                    )
+
         except Exception as e:
             # 摘要生成失败不影响主流程
             print(f"生成章节摘要失败: {e}")

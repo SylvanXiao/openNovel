@@ -6,8 +6,15 @@ from typing import Dict, Any, Optional, List, Callable
 from enum import Enum
 from dataclasses import dataclass, field
 from datetime import datetime
+from contextvars import ContextVar
 import asyncio
 import json
+
+_current_phase_ctx: ContextVar["Phase"] = ContextVar("opennovel_current_phase", default=None)
+_phase_history_ctx: ContextVar[List["PhaseResult"]] = ContextVar("opennovel_phase_history", default=None)
+_phase_locked_ctx: ContextVar[bool] = ContextVar("opennovel_phase_locked", default=False)
+_user_confirmations_ctx: ContextVar[Dict[str, bool]] = ContextVar("opennovel_user_confirmations", default=None)
+
 
 class Phase(Enum):
     """创作阶段枚举"""
@@ -103,13 +110,44 @@ class WorkflowEngine:
         )
     }
     
+    @property
+    def current_phase(self) -> Phase:
+        value = _current_phase_ctx.get()
+        return value if value is not None else Phase.INIT
+
+    @current_phase.setter
+    def current_phase(self, value: Phase) -> None:
+        _current_phase_ctx.set(value)
+
+    @property
+    def phase_history(self) -> List[PhaseResult]:
+        value = _phase_history_ctx.get()
+        if value is None:
+            value = []
+            _phase_history_ctx.set(value)
+        return value
+
+    @property
+    def phase_locked(self) -> bool:
+        return _phase_locked_ctx.get()
+
+    @phase_locked.setter
+    def phase_locked(self, value: bool) -> None:
+        _phase_locked_ctx.set(value)
+
+    @property
+    def user_confirmations(self) -> Dict[str, bool]:
+        value = _user_confirmations_ctx.get()
+        if value is None:
+            value = {}
+            _user_confirmations_ctx.set(value)
+        return value
+
     def __init__(self, agents: Dict[str, Any], project_manager: Any):
         self.agents = agents
         self.project_manager = project_manager
         self.current_phase = Phase.INIT
-        self.phase_history: List[PhaseResult] = []
         self.phase_locked = False  # 阶段锁定标志
-        self.user_confirmations: Dict[str, bool] = {}  # 用户确认记录
         
     def get_current_phase(self) -> Phase:
         """获取当前阶段"""

@@ -17,8 +17,19 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List, Tuple, TYPE_CHECKING
 from dataclasses import dataclass
 from datetime import datetime
+from contextvars import ContextVar
 import uuid
 import asyncio
+
+_request_memory_ctx: ContextVar[Optional["MemoryManager"]] = ContextVar(
+    "opennovel_request_memory_manager", default=None
+)
+
+
+def set_request_memory_manager(memory_manager: "MemoryManager | None") -> None:
+    """为当前请求绑定 Agent 记忆管理器，避免并发请求互相覆盖。"""
+    _request_memory_ctx.set(memory_manager)
+
 
 if TYPE_CHECKING:
     from ..core.memory_manager import MemoryManager, MemoryItem, WorkingMemory
@@ -92,7 +103,7 @@ class BaseAgent(ABC):
     ):
         self.config = config
         self.model_manager = model_manager
-        self.memory_manager = memory_manager
+        self._memory_manager = memory_manager
         self.tool_registry = tool_registry
         self.conversation_history: List[Dict[str, str]] = []
         self._current_task_id: Optional[str] = None
@@ -103,8 +114,18 @@ class BaseAgent(ABC):
         if self.tool_registry is None:
             self._init_default_tools()
     
+    @property
+    def memory_manager(self) -> Optional["MemoryManager"]:
+        """优先返回当前请求绑定的项目记忆，避免多用户并发串扰。"""
+        request_value = _request_memory_ctx.get()
+        return request_value if request_value is not None else self._memory_manager
+
+    @memory_manager.setter
+    def memory_manager(self, value: Optional["MemoryManager"]) -> None:
+        self._memory_manager = value
+
     # ========== 抽象方法 ==========
-    
+
     @abstractmethod
     async def process(self, input_data: Dict[str, Any]) -> AgentResponse:
         """处理任务（子类必须实现）"""

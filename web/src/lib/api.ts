@@ -4,6 +4,12 @@
  */
 
 import { API_BASE } from '@/lib/apiBase';
+import {
+  HealthEnvelope,
+  ProjectEnvelope,
+  ProjectListEnvelope,
+  validateResponse,
+} from './schemas';
 
 // ============== 认证辅助函数 ==============
 
@@ -280,7 +286,7 @@ class ApiClient {
   // ============== 基础 API ==============
 
   async healthCheck(): Promise<{ status: string; agents_loaded: number }> {
-    return this.request('/health');
+    return validateResponse(HealthEnvelope, await this.request('/health'));
   }
 
   // ============== 项目管理 ==============
@@ -296,10 +302,10 @@ class ApiClient {
     heroine_name?: string;
     project_idea?: string;
   }): Promise<{ success: boolean; project: Project; needs_book_name?: boolean }> {
-    return this.request('/projects', {
+    return validateResponse(ProjectEnvelope, await this.request('/projects', {
       method: 'POST',
       body: JSON.stringify(data),
-    });
+    }));
   }
 
   // AI团队讨论书名
@@ -320,11 +326,14 @@ class ApiClient {
   }
 
   async listProjects(scope: 'active' | 'recycle' = 'active'): Promise<{ projects: Project[] }> {
-    return this.request(`/projects${scope === 'recycle' ? '?scope=recycle' : ''}`);
+    return validateResponse(
+      ProjectListEnvelope,
+      await this.request(`/projects${scope === 'recycle' ? '?scope=recycle' : ''}`)
+    );
   }
 
   async getProject(projectId: string): Promise<{ project: Project }> {
-    return this.request(`/projects/${projectId}`);
+    return validateResponse(ProjectEnvelope, await this.request(`/projects/${projectId}`));
   }
 
   async deleteProject(projectId: string): Promise<{ success: boolean; message: string }> {

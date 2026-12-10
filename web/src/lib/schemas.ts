@@ -8,9 +8,9 @@ import { z } from 'zod';
 export const ProjectSchema = z.object({
   project_id: z.string(),
   name: z.string(),
-  book_name: z.string().optional(),
-  cover: z.string().optional(),
-  owner_id: z.string().optional(),
+  book_name: z.string().nullable().optional(),
+  cover: z.string().nullable().optional(),
+  owner_id: z.string().nullable().optional(),
   genre: z.string(),
   style: z.string(),
   target_words: z.number(),

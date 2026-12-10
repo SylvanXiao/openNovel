@@ -26,7 +26,7 @@ from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
     get_memory_manager, _validate_project_id, require_auth, require_admin,
-    get_tracking_manager, get_truth_manager,
+    assert_project_access, get_tracking_manager, get_truth_manager,
 )
 from src.core.auth import (
     UserRegister, UserLogin, User,
@@ -109,10 +109,24 @@ async def get_model_config(user: dict = Depends(require_admin)):
         "available_models": model_manager.get_available_models()
     }
 
+@router.get("/models/available")
+async def list_available_models(user: dict = Depends(require_auth)):
+    """普通用户可读的「可用模型名」列表（只读，不含任何凭证）。
+
+    对话页需要模型下拉选项，但 /models/config 含凭证映射、属管理员端点。
+    这里单独暴露名称子集，避免普通用户拿到 403 或读到敏感配置。
+    """
+    return {
+        "success": True,
+        "available_models": [m for m in model_manager.get_available_models() if m],
+    }
+
+
 @router.get("/projects/{project_id}/models")
-async def get_model_config(project_id: str, user: dict = Depends(require_auth)):
-    """获取模型配置"""
+async def get_model_config(project_id: str, user: dict = Depends(require_admin)):
+    """获取模型配置（管理员 + 项目归属校验）"""
     project_id = _validate_project_id(project_id)
+    assert_project_access(user, project_id)
     return {
         "role_model_mapping": model_manager.role_model_map,
         "available_models": list(model_manager.credentials.keys())

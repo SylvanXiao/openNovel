@@ -1462,26 +1462,51 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
             )
 
             # 回写伏笔账本：摘要 → 伏笔追踪 → 下一章召回形成闭环
-            tracking = get_tracking_manager(project_id)
-            for hook in summary_data.get("hooks_planted", []):
-                if isinstance(hook, str) and hook.strip():
-                    tracking.add_foreshadow(
-                        hook.strip(),
-                        chapter.chapter,
-                        f"第{chapter.chapter}章自动提取",
-                    )
+            # 去重 + 模糊回收，避免重写同章时伏笔无限累积。
+            from difflib import SequenceMatcher
 
-            unresolved = {
-                f.description: f for f in tracking.foreshadows.values()
+            tracking = get_tracking_manager(project_id)
+            existing = {f.description.strip(): f for f in tracking.foreshadows.values()}
+            for hook in summary_data.get("hooks_planted", []):
+                if not isinstance(hook, str):
+                    continue
+                description = hook.strip()
+                if not description or description in existing:
+                    continue
+                existing[description] = tracking.add_foreshadow(
+                    description,
+                    chapter.chapter,
+                    f"第{chapter.chapter}章自动提取",
+                )
+
+            unresolved = [
+                f for f in tracking.foreshadows.values()
                 if getattr(f.status, "value", f.status) != "resolved"
-            }
+            ]
             for hook in summary_data.get("hooks_resolved", []):
-                if isinstance(hook, str) and hook.strip() and hook.strip() in unresolved:
-                    tracking.resolve_foreshadow(
-                        unresolved[hook.strip()].id,
-                        chapter.chapter,
-                        f"第{chapter.chapter}章自动回收",
+                if not isinstance(hook, str) or not hook.strip():
+                    continue
+                text = hook.strip()
+                candidate = next(
+                    (f for f in unresolved if f.description.strip() == text), None
+                )
+                if candidate is None and unresolved:
+                    ratio, best = max(
+                        (
+                            (SequenceMatcher(None, text, f.description).ratio(), f)
+                            for f in unresolved
+                        ),
+                        key=lambda item: item[0],
                     )
+                    candidate = best if ratio >= 0.6 else None
+                if candidate is None:
+                    continue
+                tracking.resolve_foreshadow(
+                    candidate.id,
+                    chapter.chapter,
+                    f"第{chapter.chapter}章自动回收",
+                )
+                unresolved.remove(candidate)
 
         except Exception as e:
             # 摘要生成失败不影响主流程

@@ -25,6 +25,7 @@ from src.agents import (
     JiaoshenAgent, KeyuanAgent, ShiliaoAgent,
 )
 from src.agents.base_agent import set_request_memory_manager
+from src.core.request_cache import get_or_create
 
 # 项目根目录（基于本文件位置推导，不依赖当前工作目录）
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -60,19 +61,21 @@ def init_agents():
 
 
 def get_memory_manager(project_id: str) -> MemoryManager:
-    """获取或创建项目的记忆管理器（LRU 淘汰 + 请求级绑定）"""
-    if project_id in memory_managers:
-        memory_managers.move_to_end(project_id)
-    else:
-        project_dir = os.path.join(project_manager.projects_root, project_id)
-        memory_managers[project_id] = MemoryManager(project_dir)
-        # LRU 淘汰 - 超过上限时移除最旧的
-        while len(memory_managers) > MAX_MEMORY_MANAGERS:
-            memory_managers.popitem(last=False)
+    """获取项目记忆管理器（请求内单例 + 全局 LRU + 请求级绑定）。
 
+    请求内单例由 request_cache 保证：即使全局 LRU 淘汰了该项目，同一请求
+    再次获取仍拿到同一实例，避免出现「一个请求两个 manager」。
+    """
+    manager = get_or_create(
+        ("memory", project_id),
+        memory_managers,
+        project_id,
+        lambda: MemoryManager(os.path.join(project_manager.projects_root, project_id)),
+        MAX_MEMORY_MANAGERS,
+    )
     # 只绑定到当前请求上下文，不再改写全局 Agent 状态
-    set_request_memory_manager(memory_managers[project_id])
-    return memory_managers[project_id]
+    set_request_memory_manager(manager)
+    return manager
 
 
 def _validate_project_id(project_id: str) -> str:
@@ -156,31 +159,29 @@ _truth_managers: OrderedDict[str, Any] = OrderedDict()
 
 
 def get_tracking_manager(project_id: str):
-    """获取项目进度跟踪管理器（LRU 单例）"""
+    """获取项目进度跟踪管理器（请求内单例 + 全局 LRU）"""
     from src.core.tracking_manager import TrackingManager
 
-    if project_id in _tracking_managers:
-        _tracking_managers.move_to_end(project_id)
-    else:
-        project_dir = os.path.join(project_manager.projects_root, project_id)
-        _tracking_managers[project_id] = TrackingManager(project_dir)
-        while len(_tracking_managers) > MAX_MEMORY_MANAGERS:
-            _tracking_managers.popitem(last=False)
-    return _tracking_managers[project_id]
+    return get_or_create(
+        ("tracking", project_id),
+        _tracking_managers,
+        project_id,
+        lambda: TrackingManager(os.path.join(project_manager.projects_root, project_id)),
+        MAX_MEMORY_MANAGERS,
+    )
 
 
 def get_truth_manager(project_id: str):
-    """获取真相文件管理器（LRU 单例）"""
+    """获取真相文件管理器（请求内单例 + 全局 LRU）"""
     from src.core.tracking_manager import TruthFileManager
 
-    if project_id in _truth_managers:
-        _truth_managers.move_to_end(project_id)
-    else:
-        project_dir = os.path.join(project_manager.projects_root, project_id)
-        _truth_managers[project_id] = TruthFileManager(project_dir)
-        while len(_truth_managers) > MAX_MEMORY_MANAGERS:
-            _truth_managers.popitem(last=False)
-    return _truth_managers[project_id]
+    return get_or_create(
+        ("truth", project_id),
+        _truth_managers,
+        project_id,
+        lambda: TruthFileManager(os.path.join(project_manager.projects_root, project_id)),
+        MAX_MEMORY_MANAGERS,
+    )
 
 
 init_agents()

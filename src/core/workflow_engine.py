@@ -6,14 +6,16 @@ from typing import Dict, Any, Optional, List, Callable
 from enum import Enum
 from dataclasses import dataclass, field
 from datetime import datetime
-from contextvars import ContextVar
+from collections import OrderedDict
 import asyncio
 import json
+import threading
 
-_current_phase_ctx: ContextVar["Phase"] = ContextVar("opennovel_current_phase", default=None)
-_phase_history_ctx: ContextVar[List["PhaseResult"]] = ContextVar("opennovel_phase_history", default=None)
-_phase_locked_ctx: ContextVar[bool] = ContextVar("opennovel_phase_locked", default=False)
-_user_confirmations_ctx: ContextVar[Dict[str, bool]] = ContextVar("opennovel_user_confirmations", default=None)
+# 工作流是跨请求状态机：状态按 project_id（无项目时按 user_id）持久化在进程内，
+# 不能只放在 ContextVar 里——请求结束上下文销毁，阶段会回退到 INIT。
+MAX_WORKFLOW_STATES = 50
+_workflow_states: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_state_lock = threading.RLock()
 
 
 class Phase(Enum):
@@ -110,44 +112,71 @@ class WorkflowEngine:
         )
     }
     
+    def _state_key(self) -> str:
+        """按项目持久化；无项目上下文时退化为按用户，避免不同作者串台。"""
+        project_id = None
+        if self.project_manager is not None:
+            current = getattr(self.project_manager, "current_project", None)
+            project_id = getattr(current, "project_id", None)
+        if not project_id:
+            try:
+                from . import usage_scope
+                project_id = usage_scope.current_project_id()
+            except Exception:
+                project_id = None
+        if project_id:
+            return f"project:{project_id}"
+
+        user_id = None
+        try:
+            from . import usage_scope
+            user_id = usage_scope.current_user_id()
+        except Exception:
+            user_id = None
+        return f"user:{user_id}" if user_id else "global"
+
+    def _state(self) -> Dict[str, Any]:
+        key = self._state_key()
+        with _state_lock:
+            if key not in _workflow_states:
+                _workflow_states[key] = {
+                    "current_phase": Phase.INIT,
+                    "phase_history": [],
+                    "phase_locked": False,
+                    "user_confirmations": {},
+                }
+            _workflow_states.move_to_end(key)
+            while len(_workflow_states) > MAX_WORKFLOW_STATES:
+                _workflow_states.popitem(last=False)
+            return _workflow_states[key]
+
     @property
     def current_phase(self) -> Phase:
-        value = _current_phase_ctx.get()
-        return value if value is not None else Phase.INIT
+        return self._state()["current_phase"]
 
     @current_phase.setter
     def current_phase(self, value: Phase) -> None:
-        _current_phase_ctx.set(value)
+        self._state()["current_phase"] = value
 
     @property
     def phase_history(self) -> List[PhaseResult]:
-        value = _phase_history_ctx.get()
-        if value is None:
-            value = []
-            _phase_history_ctx.set(value)
-        return value
+        return self._state()["phase_history"]
 
     @property
     def phase_locked(self) -> bool:
-        return _phase_locked_ctx.get()
+        return self._state()["phase_locked"]
 
     @phase_locked.setter
     def phase_locked(self, value: bool) -> None:
-        _phase_locked_ctx.set(value)
+        self._state()["phase_locked"] = value
 
     @property
     def user_confirmations(self) -> Dict[str, bool]:
-        value = _user_confirmations_ctx.get()
-        if value is None:
-            value = {}
-            _user_confirmations_ctx.set(value)
-        return value
+        return self._state()["user_confirmations"]
 
     def __init__(self, agents: Dict[str, Any], project_manager: Any):
         self.agents = agents
         self.project_manager = project_manager
-        self.current_phase = Phase.INIT
-        self.phase_locked = False  # 阶段锁定标志
         
     def get_current_phase(self) -> Phase:
         """获取当前阶段"""

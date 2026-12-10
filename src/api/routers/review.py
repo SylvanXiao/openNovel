@@ -313,7 +313,14 @@ async def revise_chapter(project_id: str, volume: int, chapter: int, request: Ch
 
     # 审计失败后的修订：按需先回滚到上一章真相快照
     if request.rollback_to_snapshot:
-        get_truth_manager(project_id).restore_from_snapshot(max(0, chapter - 1), volume)
+        if chapter <= 1:
+            raise HTTPException(status_code=400, detail="第1章之前没有可回滚的快照")
+        restored = get_truth_manager(project_id).restore_from_snapshot(chapter - 1, volume)
+        if not restored:
+            raise HTTPException(
+                status_code=404,
+                detail=f"第 {chapter - 1} 章的状态快照不存在，无法回滚",
+            )
 
     # 查找章节文件
     chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")

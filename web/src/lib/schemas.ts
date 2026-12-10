@@ -42,7 +42,9 @@ export const ProjectListEnvelope = z.object({
 
 export const ProjectEnvelope = z.object({
   project: ProjectSchema,
-  success: z.boolean().optional(),
+  // create 端点恒返回 success:true；补默认值让推断类型为必填 boolean，
+  // 与 api.ts 的返回签名对齐（optional 会推断成 boolean|undefined，触发 TS2322）。
+  success: z.boolean().default(true),
   needs_book_name: z.boolean().optional(),
 });
 
@@ -209,8 +211,10 @@ export type IntentRecognitionRequest = z.infer<typeof IntentRecognitionRequestSc
 export type IntentRecognitionResponse = z.infer<typeof IntentRecognitionResponseSchema>;
 
 // 验证工具函数
-export function validateResponse<T>(schema: z.ZodType<T>, data: unknown): T {
-  return schema.parse(data);
+export function validateResponse<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
+  // 用 z.output 而非 z.ZodType<T>：后者会把带 .default()/transform 的 schema
+  // 推断成输入类型（字段仍 optional），与业务签名里的必填字段冲突。
+  return schema.parse(data) as z.output<S>;
 }
 
 export function safeValidateResponse<T>(

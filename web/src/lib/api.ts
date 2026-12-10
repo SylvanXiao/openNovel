@@ -40,7 +40,7 @@ function getCurrentUser(): Record<string, unknown> | null {
 export interface Project {
   project_id: string;
   name: string;
-  book_name?: string;  // 书名（作者视角，可能独立于项目名）
+  book_name?: string | null;  // 书名（作者视角，可能独立于项目名；后端可返回 null）
   genre: string;
   style: string;
   target_words: number;
@@ -51,7 +51,8 @@ export interface Project {
   status: string;
   created_at: string;
   volumes: Volume[];
-  cover?: string;  // 封面引用（/projects/{id}/cover 或外部 URL）
+  cover?: string | null;  // 封面引用（/projects/{id}/cover 或外部 URL；后端可返回 null）
+  owner_id?: string | null;  // 项目归属用户 ID（后端可返回 null）
 }
 
 export interface Volume {

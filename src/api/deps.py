@@ -184,4 +184,13 @@ def get_truth_manager(project_id: str):
     )
 
 
+def invalidate_tracking_manager(project_id: str) -> None:
+    """回滚后清空 tracking 缓存，避免旧的内存账本覆盖已回滚的伏笔文件。"""
+    from src.core import request_cache
+
+    _tracking_managers.pop(project_id, None)
+    cache = request_cache.get_request_cache()
+    cache.pop(("tracking", project_id), None)
+
+
 init_agents()

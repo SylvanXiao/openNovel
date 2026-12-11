@@ -26,9 +26,14 @@ _request_memory_ctx: ContextVar[Optional["MemoryManager"]] = ContextVar(
 )
 
 
-def set_request_memory_manager(memory_manager: "MemoryManager | None") -> None:
-    """为当前请求绑定 Agent 记忆管理器，避免并发请求互相覆盖。"""
-    _request_memory_ctx.set(memory_manager)
+def set_request_memory_manager(memory_manager: "MemoryManager | None"):
+    """为当前请求绑定 Agent 记忆管理器，返回可用于 reset 的 token。"""
+    return _request_memory_ctx.set(memory_manager)
+
+
+def reset_request_memory_manager(token) -> None:
+    """请求边界清理：把记忆上下文恢复到绑定前，避免跨请求残留。"""
+    _request_memory_ctx.reset(token)
 
 
 if TYPE_CHECKING:

@@ -1491,6 +1491,9 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
                     (f for f in unresolved if f.description.strip() == text), None
                 )
                 if candidate is None and unresolved:
+                    # 中文短句下 SequenceMatcher 单靠阈值易误命中：
+                    # 提高阈值到 0.75，并要求存在公共汉字，双条件才回收伏笔。
+                    text_chars = set(text)
                     ratio, best = max(
                         (
                             (SequenceMatcher(None, text, f.description).ratio(), f)
@@ -1498,7 +1501,8 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
                         ),
                         key=lambda item: item[0],
                     )
-                    candidate = best if ratio >= 0.6 else None
+                    has_overlap = bool(text_chars & set(best.description)) if best else False
+                    candidate = best if (ratio >= 0.75 and has_overlap) else None
                 if candidate is None:
                     continue
                 tracking.resolve_foreshadow(

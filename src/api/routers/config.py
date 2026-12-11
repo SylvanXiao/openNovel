@@ -101,8 +101,8 @@ def _build_test_request(provider: str, base_url: str, model_name: str, api_key: 
     return url, headers, body
 
 @router.get("/models/config")
-async def get_model_config(user: dict = Depends(require_admin)):
-    """获取当前模型配置（管理员）"""
+async def get_role_model_config(user: dict = Depends(require_admin)):
+    """获取角色→模型映射与可用模型（管理员）"""
     return {
         "success": True,
         "role_model_mapping": model_manager.role_model_map,
@@ -123,8 +123,8 @@ async def list_available_models(user: dict = Depends(require_auth)):
 
 
 @router.get("/projects/{project_id}/models")
-async def get_model_config(project_id: str, user: dict = Depends(require_admin)):
-    """获取模型配置（管理员 + 项目归属校验）"""
+async def get_project_model_config(project_id: str, user: dict = Depends(require_admin)):
+    """获取项目模型配置（管理员 + 项目归属校验）"""
     project_id = _validate_project_id(project_id)
     assert_project_access(user, project_id)
     return {
@@ -133,8 +133,8 @@ async def get_model_config(project_id: str, user: dict = Depends(require_admin))
     }
 
 @router.get("/config/models")
-async def get_model_config(user: dict = Depends(require_admin)):
-    """获取模型配置（管理员）"""
+async def get_raw_model_config(user: dict = Depends(require_admin)):
+    """获取含凭证的原始模型配置（管理员，含 api_key 解析）"""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             config = json.load(f)

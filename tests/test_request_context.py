@@ -2,11 +2,27 @@
 """Agent 记忆请求绑定与工作流跨请求持久化回归测试。"""
 import contextvars
 import importlib.util
+import tempfile
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def _isolated_workflow_state():
+    """每个 workflow 用例独立磁盘目录 + 清空热缓存，避免用例间文件污染。"""
+    old_root = workflow._state_root
+    tmp = tempfile.mkdtemp()
+    workflow._state_root = tmp
+    workflow._workflow_states.clear()
+    try:
+        yield
+    finally:
+        workflow._state_root = old_root
+        workflow._workflow_states.clear()
 
 
 def _load(name: str, relative_path: str):
@@ -41,24 +57,60 @@ def test_agent_memory_prefers_request_binding_and_resets():
 
 
 def test_workflow_phase_persists_across_requests_for_same_project():
-    pm = SimpleNamespace(current_project=SimpleNamespace(project_id="project-a"))
-    engine = workflow.WorkflowEngine({}, pm)
+    with _isolated_workflow_state():
+        pm = SimpleNamespace(current_project=SimpleNamespace(project_id="project-a"))
+        engine = workflow.WorkflowEngine({}, pm)
 
-    engine.current_phase = workflow.Phase.WRITING
-    engine.phase_history.append("confirmed")
+        engine.current_phase = workflow.Phase.WRITING
+        engine.phase_history.append("confirmed")
 
-    # 模拟请求结束：当前项目上下文被清空
-    pm.current_project = None
-    # 模拟同一项目的新请求
-    pm.current_project = SimpleNamespace(project_id="project-a")
-    assert engine.current_phase == workflow.Phase.WRITING
-    assert engine.phase_history == ["confirmed"]
+        # 模拟请求结束：当前项目上下文被清空
+        pm.current_project = None
+        # 模拟同一项目的新请求
+        pm.current_project = SimpleNamespace(project_id="project-a")
+        assert engine.current_phase == workflow.Phase.WRITING
+        assert engine.phase_history == ["confirmed"]
 
 
 def test_workflow_state_is_isolated_between_projects():
-    pm = SimpleNamespace(current_project=SimpleNamespace(project_id="project-b"))
-    engine = workflow.WorkflowEngine({}, pm)
-    assert engine.current_phase == workflow.Phase.INIT
+    with _isolated_workflow_state():
+        pm = SimpleNamespace(current_project=SimpleNamespace(project_id="project-b"))
+        engine = workflow.WorkflowEngine({}, pm)
+        assert engine.current_phase == workflow.Phase.INIT
+
+
+def test_workflow_state_survives_restart():
+    """P0 回归：服务重启（清空内存 LRU）后状态从磁盘恢复。"""
+    import os
+
+    with _isolated_workflow_state():
+        pm = SimpleNamespace(current_project=SimpleNamespace(project_id="restart-proj"))
+        engine = workflow.WorkflowEngine({}, pm)
+        engine.current_phase = workflow.Phase.WRITING
+        engine.phase_history.append("confirmed")
+        engine.user_confirmations["world"] = True
+
+        state_file = engine._state_file(engine._state_key())
+        assert os.path.exists(state_file), "状态文件未落盘"
+
+        # 模拟进程重启：清空热缓存，新引擎实例重新加载
+        workflow._workflow_states.clear()
+        engine2 = workflow.WorkflowEngine({}, pm)
+        assert engine2.current_phase == workflow.Phase.WRITING
+        assert list(engine2.phase_history) == ["confirmed"]
+        assert dict(engine2.user_confirmations) == {"world": True}
+
+
+def test_memory_manager_token_reset_restores_previous_binding():
+    """P1 回归：请求内二次 set 后，reset 仍恢复到绑定前的值。"""
+    token = base_agent.set_request_memory_manager("request-a")
+    try:
+        assert base_agent._request_memory_ctx.get() == "request-a"
+        base_agent.set_request_memory_manager("request-b")  # getter 二次绑定
+        assert base_agent._request_memory_ctx.get() == "request-b"
+    finally:
+        base_agent.reset_request_memory_manager(token)
+    assert base_agent._request_memory_ctx.get() is None
 
 
 def test_request_cache_is_isolated_and_resettable():

@@ -26,7 +26,7 @@ from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
     get_memory_manager, _validate_project_id, require_auth,
-    get_tracking_manager, get_truth_manager,
+    get_tracking_manager, get_truth_manager, invalidate_tracking_manager,
 )
 from src.core.auth import (
     UserRegister, UserLogin, User,
@@ -311,18 +311,8 @@ async def revise_chapter(project_id: str, volume: int, chapter: int, request: Ch
 
     project_dir = os.path.join(project_manager.projects_root, project_id)
 
-    # 审计失败后的修订：按需先回滚到上一章真相快照
-    if request.rollback_to_snapshot:
-        if chapter <= 1:
-            raise HTTPException(status_code=400, detail="第1章之前没有可回滚的快照")
-        restored = get_truth_manager(project_id).restore_from_snapshot(chapter - 1, volume)
-        if not restored:
-            raise HTTPException(
-                status_code=404,
-                detail=f"第 {chapter - 1} 章的状态快照不存在，无法回滚",
-            )
-
-    # 查找章节文件
+    # 先定位并校验章节文件：任何 404 都必须在"改写真相文件"之前抛出，
+    # 否则用户拿到失败响应，真相快照却已被回滚，造成先破坏后报错。
     chapter_file = os.path.join(project_dir, "章节", f"卷{volume}", f"第{chapter:03d}章.md")
     if not os.path.exists(chapter_file):
         # 尝试其他格式
@@ -333,10 +323,27 @@ async def revise_chapter(project_id: str, volume: int, chapter: int, request: Ch
                 break
         else:
             raise HTTPException(status_code=404, detail=f"Chapter {volume}-{chapter} not found")
-    
-    # 读取原文
-    with open(chapter_file, "r", encoding="utf-8") as f:
-        original_content = f.read()
+
+    # 读取原文（回滚前先确认原文可读）
+    try:
+        with open(chapter_file, "r", encoding="utf-8") as f:
+            original_content = f.read()
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"章节文件无法读取：{exc}")
+
+    # 章节文件确认存在且可读后，再按需回滚到上一章真相快照
+    if request.rollback_to_snapshot:
+        if chapter <= 1:
+            raise HTTPException(status_code=400, detail="第1章之前没有可回滚的快照")
+        restored = get_truth_manager(project_id).restore_from_snapshot(chapter - 1, volume)
+        if not restored:
+            raise HTTPException(
+                status_code=404,
+                detail=f"第 {chapter - 1} 章的状态快照不存在，无法回滚",
+            )
+        # 快照已把伏笔账本写回共享文件；清空 tracking 缓存，
+        # 让后续请求读到回滚后的伏笔而非旧的内存副本。
+        invalidate_tracking_manager(project_id)
     
     # 加载记忆管理器
     get_memory_manager(project_id)

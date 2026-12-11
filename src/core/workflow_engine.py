@@ -123,20 +123,36 @@ def _default_state_root() -> str:
     return os.path.join(data_dir, "workflow_state")
 
 
+def _json_safe(value: Any) -> Any:
+    """把值收敛为可 JSON 序列化的形式，避免落盘因脏数据失败。
+
+    Agent 输出原则上都是 str，但 PhaseResult.content 是 Dict[str, Any]，
+    一旦混入自定义对象 / set 等，json.dump 会抛 TypeError 反噬创作主流程。
+    这里做有损降级：能存原值就存原值，存不了就存可读的字符串表示。
+    """
+    try:
+        json.dumps(value)
+        return value
+    except (TypeError, ValueError):
+        return repr(value)
+
+
 def _serialize_phase_result(result: "PhaseResult") -> Any:
     if isinstance(result, dict):
-        return result
+        return {k: _json_safe(v) for k, v in result.items()}
     if hasattr(result, "phase") and hasattr(result, "timestamp"):
+        # 只清洗内容字段，保留结构本身：这样反序列化仍能还原 PhaseResult，
+        # 脏数据只影响它自己的 content，不污染整条历史记录。
         return {
             "phase": result.phase.value if isinstance(result.phase, Phase) else result.phase,
             "success": getattr(result, "success", True),
-            "content": getattr(result, "content", {}),
+            "content": _json_safe(getattr(result, "content", {})),
             "feedback_required": getattr(result, "feedback_required", False),
-            "error": getattr(result, "error", None),
+            "error": _json_safe(getattr(result, "error", None)),
             "timestamp": result.timestamp,
         }
     # 兜底：字符串等原始值原样保留，避免历史数据/测试桩触发 AttributeError
-    return result
+    return _json_safe(result)
 
 
 def _deserialize_phase_result(data: Dict[str, Any]) -> Any:
@@ -310,23 +326,30 @@ class WorkflowEngine:
         }
 
     def _persist_state(self, key: str, state: Optional[Dict[str, Any]] = None) -> None:
-        """把指定 key 的状态原子落盘；state 为 None 时从热缓存取。"""
+        """把指定 key 的状态原子落盘；state 为 None 时从热缓存取。
+
+        这是所有自保存容器写入点（12 处 _flush）的统一兜底边界：
+        持久化是辅助能力，任何失败都必须静默降级，绝不反噬创作主流程。
+        内存热缓存仍然是权威的运行时状态，落盘失败不影响本次请求。
+        """
         with _state_lock:
-            target = state if state is not None else _workflow_states.get(key)
-            if target is None:
-                return
-            payload = {
-                "current_phase": target["current_phase"].value,
-                "phase_history": [
-                    _serialize_phase_result(r) for r in target["phase_history"]
-                ],
-                "phase_locked": target["phase_locked"],
-                "user_confirmations": dict(target["user_confirmations"]),
-            }
             try:
+                target = state if state is not None else _workflow_states.get(key)
+                if target is None:
+                    return
+                phase = target["current_phase"]
+                payload = {
+                    "current_phase": phase.value if isinstance(phase, Phase) else phase,
+                    "phase_history": [
+                        _serialize_phase_result(r) for r in target["phase_history"]
+                    ],
+                    "phase_locked": target["phase_locked"],
+                    "user_confirmations": dict(target["user_confirmations"]),
+                }
                 _atomic_write_json(self._state_file(key), payload)
-            except OSError:
-                # 落盘失败不阻断创作主流程；内存热缓存仍可用
+            except (OSError, TypeError, ValueError, AttributeError, KeyError):
+                # 序列化脏数据 / 磁盘不可写 / 状态结构异常都只影响持久化，
+                # 不阻断业务；下一次状态变更会重新尝试落盘。
                 pass
 
     def _state(self) -> Dict[str, Any]:

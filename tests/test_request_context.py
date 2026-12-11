@@ -101,6 +101,40 @@ def test_workflow_state_survives_restart():
         assert dict(engine2.user_confirmations) == {"world": True}
 
 
+def test_persist_never_breaks_business_on_unserializable_content():
+    """P0 回归：脏数据落盘失败必须静默降级，绝不冒泡到创作主流程。"""
+    import json
+
+    with _isolated_workflow_state():
+        pm = SimpleNamespace(current_project=SimpleNamespace(project_id="dirty-data"))
+        engine = workflow.WorkflowEngine({}, pm)
+        engine.current_phase = workflow.Phase.WRITING
+
+        class Weird:
+            pass
+
+        # 自定义对象无法被 json 序列化；append 走 _flush → _persist_state
+        dirty = workflow.PhaseResult(
+            phase=workflow.Phase.WRITING,
+            success=True,
+            content={"leader_output": Weird()},
+            timestamp="t",
+        )
+        engine.phase_history.append(dirty)  # 不应抛异常
+
+        # 内存热缓存仍是权威：阶段与历史都在
+        assert engine.current_phase == workflow.Phase.WRITING
+        assert len(engine.phase_history) == 1
+
+        # 落盘文件必须 survived 且本身可被 json 解析（脏值降级为字符串）
+        state_file = engine._state_file(engine._state_key())
+        with open(state_file, encoding="utf-8") as f:
+            payload = json.load(f)
+        assert payload["current_phase"] == "writing"
+        assert len(payload["phase_history"]) == 1
+        json.dumps(payload)  # 整份 payload 必须可序列化
+
+
 def test_memory_manager_token_reset_restores_previous_binding():
     """P1 回归：请求内二次 set 后，reset 仍恢复到绑定前的值。"""
     token = base_agent.set_request_memory_manager("request-a")

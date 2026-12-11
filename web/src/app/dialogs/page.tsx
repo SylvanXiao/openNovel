@@ -307,13 +307,15 @@ export default function DialogsPage() {
   }, []);
 
   useEffect(() => {
+    // /models/config 含凭证映射、仅管理员可读；普通用户走只读的 /models/available。
+    // 端点不可用时保留空列表，UI 仍有「自动调度」默认项，不阻塞对话。
     api
-      .request('/models/config')
+      .request('/models/available')
       .then((r: any) => {
         const list: string[] = (r?.available_models || []).filter(Boolean);
         if (list.length) setModelList(list);
       })
-      .catch(() => { /* 模型列表加载失败不阻塞 */ });
+      .catch(() => { /* 模型列表加载失败不阻塞，保留自动调度 */ });
   }, []);
 
   useEffect(() => {

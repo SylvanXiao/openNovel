@@ -8,6 +8,9 @@ import { z } from 'zod';
 export const ProjectSchema = z.object({
   project_id: z.string(),
   name: z.string(),
+  book_name: z.string().nullable().optional(),
+  cover: z.string().nullable().optional(),
+  owner_id: z.string().nullable().optional(),
   genre: z.string(),
   style: z.string(),
   target_words: z.number(),
@@ -28,7 +31,26 @@ export const ProjectSchema = z.object({
       word_count: z.number(),
       status: z.enum(['draft', 'reviewing', 'completed']),
     })),
-  })),
+  })).optional().default([]),
+});
+
+// 后端实际响应外壳（与 API 实现对齐）
+export const ProjectListEnvelope = z.object({
+  projects: z.array(ProjectSchema),
+  success: z.boolean().optional(),
+});
+
+export const ProjectEnvelope = z.object({
+  project: ProjectSchema,
+  // create 端点恒返回 success:true；补默认值让推断类型为必填 boolean，
+  // 与 api.ts 的返回签名对齐（optional 会推断成 boolean|undefined，触发 TS2322）。
+  success: z.boolean().default(true),
+  needs_book_name: z.boolean().optional(),
+});
+
+export const HealthEnvelope = z.object({
+  status: z.string(),
+  agents_loaded: z.number(),
 });
 
 export const VolumeSchema = z.object({
@@ -189,8 +211,10 @@ export type IntentRecognitionRequest = z.infer<typeof IntentRecognitionRequestSc
 export type IntentRecognitionResponse = z.infer<typeof IntentRecognitionResponseSchema>;
 
 // 验证工具函数
-export function validateResponse<T>(schema: z.ZodType<T>, data: unknown): T {
-  return schema.parse(data);
+export function validateResponse<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
+  // 用 z.output 而非 z.ZodType<T>：后者会把带 .default()/transform 的 schema
+  // 推断成输入类型（字段仍 optional），与业务签名里的必填字段冲突。
+  return schema.parse(data) as z.output<S>;
 }
 
 export function safeValidateResponse<T>(

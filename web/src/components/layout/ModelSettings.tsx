@@ -387,7 +387,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [showProviderList, setShowProviderList] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success'>('idle');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
 
   // 当选中Agent变化时，加载其配置
   useEffect(() => {
@@ -426,9 +426,8 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
       ...modelConfig,
       [selectedAgentId]: { ...modelConfig[selectedAgentId], ...tempConfig },
     };
-    await syncToBackend(allConfig);
-    setSaveStatus('success');
-    // 3秒后重置状态
+    const synced = await syncToBackend(allConfig);
+    setSaveStatus(synced ? 'success' : 'error');
     setTimeout(() => setSaveStatus('idle'), 3000);
   };
 
@@ -444,8 +443,8 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
     Object.entries(allConfigs).forEach(([agentId, config]) => {
       setModelConfig(agentId, config);
     });
-    await syncToBackend(allConfigs);
-    setSaveStatus('success');
+    const synced = await syncToBackend(allConfigs);
+    setSaveStatus(synced ? 'success' : 'error');
     setTimeout(() => setSaveStatus('idle'), 3000);
   };
 
@@ -828,6 +827,7 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                     <div 
                       className={`flex items-center gap-2 p-3 rounded-lg ${
                         saveStatus === 'success' ? 'bg-green-50 dark:bg-green-900/20' :
+                        saveStatus === 'error' ? 'bg-red-50 dark:bg-red-900/20' :
                         'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
                       }`}
                     >
@@ -842,6 +842,11 @@ export function ModelSettings({ isOpen, onClose }: ModelSettingsProps) {
                           <Check size={16} className="text-green-500" />
                           <span className="text-green-600 dark:text-green-400">保存成功！</span>
                         </>
+                      )}
+                      {saveStatus === 'error' && (
+                        <span className="text-red-600 dark:text-red-400">
+                          保存失败：需要管理员权限
+                        </span>
                       )}
                     </div>
                   )}

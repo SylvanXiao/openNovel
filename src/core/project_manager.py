@@ -360,6 +360,13 @@ class ProjectManager:
             if self.current_project and self.current_project.project_id == project_id:
                 self.current_project = None
             storage.delete_tree(project_dir)
+        # 项目已不可恢复：同步清理工作流状态文件与热缓存（软删不清理）
+        try:
+            from src.core.workflow_engine import purge_project_state
+            purge_project_state(project_id)
+        except Exception:
+            # 清理失败不影响删除结果，日志由 purge_project_state 自己记录
+            pass
         return True
 
     def update_project(self, project_id, **fields):

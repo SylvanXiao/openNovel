@@ -10,8 +10,23 @@ from datetime import datetime
 from collections import OrderedDict
 import asyncio
 import json
+import logging
 import threading
 import hashlib
+import importlib.util
+
+try:
+    from . import cross_process_lock
+except ImportError:
+    # 兼容测试用 importlib.spec_from_file_location 独立加载本模块（无父包）的场景
+    _lock_spec = importlib.util.spec_from_file_location(
+        "cross_process_lock_ctx",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "cross_process_lock.py"),
+    )
+    cross_process_lock = importlib.util.module_from_spec(_lock_spec)
+    _lock_spec.loader.exec_module(cross_process_lock)
+
+logger = logging.getLogger(__name__)
 
 
 class _PersistentDict(dict):
@@ -187,11 +202,23 @@ def _deserialize_phase_result(data: Dict[str, Any]) -> Any:
 # 工作流是跨请求状态机：磁盘为准，进程内 LRU 只做热缓存。
 # 这样既保留跨请求连续，又能在服务重启 / 超过缓存上限后从磁盘恢复。
 MAX_WORKFLOW_STATES = 50
+# 单个项目的阶段历史只保留最近 N 条，避免长篇项目状态文件无限增长。
+MAX_PHASE_HISTORY = 100
 # 状态序列化的最大嵌套深度：超过则降级为占位串，避免深层结构拖垮落盘。
 MAX_JSON_DEPTH = 50
 _workflow_states: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
 _state_lock = threading.RLock()
 _state_root: str = _default_state_root()
+
+
+def _trim_history(history: Any) -> list:
+    """只保留最近 MAX_PHASE_HISTORY 条阶段记录。
+
+    非法类型直接返回空列表，与读路径的防御性校验一致。
+    """
+    if not isinstance(history, list):
+        return []
+    return history[-MAX_PHASE_HISTORY:]
 
 
 class Phase(Enum):
@@ -331,36 +358,40 @@ class WorkflowEngine:
         if not os.path.exists(path):
             return None
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if not isinstance(data, dict):
-                return None
+            # 与写路径共用同一把跨进程锁，避免读到写到一半的文件。
+            with cross_process_lock.exclusive_file_lock(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if not isinstance(data, dict):
+                    return None
 
-            # current_phase：非法值回退 INIT
-            try:
-                phase = Phase(data.get("current_phase", Phase.INIT.value))
-            except (ValueError, TypeError):
-                phase = Phase.INIT
+                # current_phase：非法值回退 INIT
+                try:
+                    phase = Phase(data.get("current_phase", Phase.INIT.value))
+                except (ValueError, TypeError):
+                    phase = Phase.INIT
 
-            # phase_history：必须是 list，否则视为损坏
-            raw_history = data.get("phase_history", [])
-            if not isinstance(raw_history, list):
-                return None
-            history = [_deserialize_phase_result(r) for r in raw_history]
+                # phase_history：必须是 list，否则视为损坏
+                raw_history = data.get("phase_history", [])
+                if not isinstance(raw_history, list):
+                    return None
+                history = _trim_history(
+                    [_deserialize_phase_result(r) for r in raw_history]
+                )
 
-            # user_confirmations：必须是 dict，否则视为损坏
-            raw_confirmations = data.get("user_confirmations", {})
-            if not isinstance(raw_confirmations, dict):
-                return None
+                # user_confirmations：必须是 dict，否则视为损坏
+                raw_confirmations = data.get("user_confirmations", {})
+                if not isinstance(raw_confirmations, dict):
+                    return None
 
-            return {
-                "current_phase": phase,
-                "phase_history": history,
-                "phase_locked": bool(data.get("phase_locked", False)),
-                "user_confirmations": dict(raw_confirmations),
-            }
-        except (OSError, ValueError, TypeError, AttributeError, KeyError):
-            # 读取/解析/结构异常统一降级：丢弃损坏状态，重建 INIT
+                return {
+                    "current_phase": phase,
+                    "phase_history": history,
+                    "phase_locked": bool(data.get("phase_locked", False)),
+                    "user_confirmations": dict(raw_confirmations),
+                }
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, TimeoutError):
+            # 读取/解析/结构异常/锁超时统一降级：丢弃损坏状态，重建 INIT
             return None
 
     def _persist_state(self, key: str, state: Optional[Dict[str, Any]] = None) -> None:
@@ -375,6 +406,12 @@ class WorkflowEngine:
                 target = state if state is not None else _workflow_states.get(key)
                 if target is None:
                     return
+                # 历史裁剪：保留自保存容器，避免裁剪后 append 不再落盘
+                trimmed = _trim_history(target["phase_history"])
+                if len(trimmed) != len(target["phase_history"]):
+                    target["phase_history"] = _PersistentList(
+                        trimmed, _sink=self._persist_state, _key=key
+                    )
                 phase = target["current_phase"]
                 payload = {
                     "current_phase": phase.value if isinstance(phase, Phase) else phase,
@@ -384,11 +421,14 @@ class WorkflowEngine:
                     "phase_locked": target["phase_locked"],
                     "user_confirmations": dict(target["user_confirmations"]),
                 }
-                _atomic_write_json(self._state_file(key), payload)
-            except (OSError, TypeError, ValueError, AttributeError, KeyError, RecursionError):
-                # 序列化脏数据 / 磁盘不可写 / 状态结构异常 / 递归过深都只影响持久化，
-                # 不阻断业务；下一次状态变更会重新尝试落盘。
-                pass
+                # 多 worker / 共享卷下的跨进程写锁；锁失败只跳过本次持久化
+                with cross_process_lock.exclusive_file_lock(self._state_file(key)):
+                    _atomic_write_json(self._state_file(key), payload)
+            except (OSError, TypeError, ValueError, AttributeError, KeyError,
+                    RecursionError, TimeoutError):
+                # 序列化脏数据 / 磁盘不可写 / 状态结构异常 / 递归过深 / 锁超时
+                # 都只影响持久化，不阻断业务；下一次状态变更会重新尝试落盘。
+                logger.debug("工作流状态落盘跳过（key=%s）", key, exc_info=True)
 
     def _state(self) -> Dict[str, Any]:
         key = self._state_key()
@@ -402,6 +442,7 @@ class WorkflowEngine:
                         "phase_locked": False,
                         "user_confirmations": {},
                     }
+                loaded["phase_history"] = _trim_history(loaded["phase_history"])
                 # 装上自保存容器：append / [key]= 等原地修改会自动落盘
                 loaded["phase_history"] = _PersistentList(
                     loaded["phase_history"], _sink=self._persist_state, _key=key
@@ -644,3 +685,21 @@ class WorkflowEngine:
             "progress": self.get_progress(),
             "history": self.get_phase_history()
         }
+
+
+def purge_project_state(project_id: str) -> None:
+    """项目永久删除时清理其工作流状态文件与热缓存。
+
+    软删（回收站）不得调用：项目可恢复，状态也必须保留。
+    清理失败只告警，不阻断删除主流程。
+    """
+    key = f"project:{project_id}"
+    path = WorkflowEngine._state_file(key)
+    with _state_lock:
+        try:
+            with cross_process_lock.exclusive_file_lock(path):
+                if os.path.exists(path):
+                    os.remove(path)
+        except (OSError, TimeoutError):
+            logger.warning("清理工作流状态文件失败：%s", path, exc_info=True)
+        _workflow_states.pop(key, None)

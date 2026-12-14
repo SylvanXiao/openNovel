@@ -28,7 +28,7 @@ OPENNOVEL_LIVE_TESTS=1 python -m pytest tests/ -m "live and not slow" -q
 cd web && npm run build
 ```
 
-默认 CI 仍保留历史 `--ignore` 参数，但这些文件中的用例已由 `live` marker 默认跳过；新增的进程内冒烟测试位于独立文件，不受忽略影响，因此默认 CI 已覆盖主链路。需要跑实时回归时按上面的 `OPENNOVEL_LIVE_TESTS=1` 命令在本地或自建流水线执行。
+默认 CI 已移除历史 `--ignore` 参数，所有测试文件都会被收集，实时用例由 `live` marker 默认跳过；新增的进程内冒烟测试必跑。GitHub Actions 另提供 `backend-live` job：在 Actions 页点 **Run workflow** 即可启动后端、种测试账号并跑 live 用例。
 
 ## 覆盖范围
 

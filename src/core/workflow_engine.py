@@ -124,24 +124,30 @@ def _default_state_root() -> str:
     return os.path.join(data_dir, "workflow_state")
 
 
-def _json_safe(value: Any) -> Any:
+def _json_safe(value: Any, _depth: int = 0) -> Any:
     """把值收敛为可 JSON 序列化的形式，避免落盘因脏数据失败。
 
     Agent 输出原则上都是 str，但 PhaseResult.content 是 Dict[str, Any]，
     一旦混入自定义对象 / set 等，json.dump 会抛 TypeError 反噬创作主流程。
     这里做有损降级：能存原值就存原值，存不了就存可读的字符串表示。
+
+    深度截断是主动的，不依赖 json.dumps 抛 RecursionError——后者在不同
+    Python 版本（3.12/3.13）的 C 加速器上行为不一致，会导致清洗结果漂移。
     """
+    if _depth > MAX_JSON_DEPTH:
+        return "<unserializable: max depth exceeded>"
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v, _depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v, _depth + 1) for v in value]
     try:
         json.dumps(value)
         return value
-    except RecursionError:
-        # 深层嵌套：repr() 同样会递归爆炸，必须降级为固定占位串
-        return "<unserializable: recursion depth exceeded>"
     except (TypeError, ValueError):
         try:
             return repr(value)
         except RecursionError:
-            return "<unserializable: recursion depth exceeded>"
+            return "<unserializable: max depth exceeded>"
 
 
 def _serialize_phase_result(result: "PhaseResult") -> Any:
@@ -181,6 +187,8 @@ def _deserialize_phase_result(data: Dict[str, Any]) -> Any:
 # 工作流是跨请求状态机：磁盘为准，进程内 LRU 只做热缓存。
 # 这样既保留跨请求连续，又能在服务重启 / 超过缓存上限后从磁盘恢复。
 MAX_WORKFLOW_STATES = 50
+# 状态序列化的最大嵌套深度：超过则降级为占位串，避免深层结构拖垮落盘。
+MAX_JSON_DEPTH = 50
 _workflow_states: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
 _state_lock = threading.RLock()
 _state_root: str = _default_state_root()

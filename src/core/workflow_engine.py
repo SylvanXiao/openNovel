@@ -26,14 +26,49 @@ except ImportError:
     cross_process_lock = importlib.util.module_from_spec(_lock_spec)
     _lock_spec.loader.exec_module(cross_process_lock)
 
+try:
+    from . import workflow_state_store as _state_store
+except Exception:
+    # 独立加载（无父包 / 无 DB 依赖）时降级为纯文件模式，保证本模块可单测。
+    class _NoDBStore:
+        @staticmethod
+        def is_enabled():
+            return False
+
+        @staticmethod
+        def empty_payload():
+            return {
+                "current_phase": "init",
+                "phase_history": [],
+                "phase_locked": False,
+                "user_confirmations": {},
+            }
+
+        @staticmethod
+        def load(key):
+            return None
+
+        @staticmethod
+        def mutate(key, op, max_retries=1):
+            return None
+
+        @staticmethod
+        def delete(key):
+            pass
+
+    _state_store = _NoDBStore()
+
 logger = logging.getLogger(__name__)
 
 
 class _PersistentDict(dict):
-    """变更时自动落盘的字典。
+    """变更时把「增量操作」交给 sink 的字典。
 
     工作流状态里有 user_confirmations[key]=... 这类直接改可变引用的写法，
-    纯 setter 拦截不到；用自保存容器在写入点落盘，调用方无需改动。
+    纯 setter 拦截不到；用自保存容器在写入点发操作，调用方无需改动。
+
+    sink 收到 (key, operation)，operation 在 DB 最新 payload 上重放（乐观锁），
+    而不是把本进程的整段旧状态覆盖回去——后者正是 L3 丢失更新的根因。
     """
 
     def __init__(self, *args, _sink=None, _key=None, **kwargs):
@@ -41,73 +76,83 @@ class _PersistentDict(dict):
         self._sink = _sink
         self._key = _key
 
-    def _flush(self):
+    def _emit(self, operation):
         if self._sink is not None and self._key is not None:
-            # 传 None：落盘函数从热缓存取完整 state，而非这个子字典本身
-            self._sink(self._key, None)
+            self._sink(self._key, operation)
 
     def __setitem__(self, key, value):
         super().__setitem__(key, value)
-        self._flush()
+        self._emit(lambda p: p.setdefault("user_confirmations", {}).__setitem__(key, value))
 
     def __delitem__(self, key):
         super().__delitem__(key)
-        self._flush()
+        self._emit(lambda p: p.setdefault("user_confirmations", {}).pop(key, None))
 
     def update(self, *args, **kwargs):
         super().update(*args, **kwargs)
-        self._flush()
+        merged = dict(*args, **kwargs)
+        self._emit(lambda p: p.setdefault("user_confirmations", {}).update(merged))
 
     def pop(self, *args):
         result = super().pop(*args)
-        self._flush()
+        key = args[0] if args else None
+        self._emit(lambda p: p.setdefault("user_confirmations", {}).pop(key, None))
         return result
 
     def clear(self):
         super().clear()
-        self._flush()
+        self._emit(lambda p: p.setdefault("user_confirmations", {}).clear())
 
 
 class _PersistentList(list):
-    """变更时自动落盘的列表（用于 phase_history.append）。"""
+    """变更时把「增量操作」交给 sink 的列表（用于 phase_history.append）。"""
 
     def __init__(self, *args, _sink=None, _key=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._sink = _sink
         self._key = _key
 
-    def _flush(self):
+    def _emit(self, operation):
         if self._sink is not None and self._key is not None:
-            self._sink(self._key, None)
+            self._sink(self._key, operation)
+
+    @staticmethod
+    def _history(p):
+        items = p.setdefault("phase_history", [])
+        return items if isinstance(items, list) else p.__setitem__("phase_history", []) or p["phase_history"]
 
     def append(self, item):
         super().append(item)
-        self._flush()
+        payload_item = _serialize_phase_result(item)
+        self._emit(lambda p: self._history(p).append(payload_item))
 
     def extend(self, items):
         super().extend(items)
-        self._flush()
+        payload_items = [_serialize_phase_result(i) for i in items]
+        self._emit(lambda p: self._history(p).extend(payload_items))
 
     def insert(self, index, item):
         super().insert(index, item)
-        self._flush()
+        payload_item = _serialize_phase_result(item)
+        self._emit(lambda p: self._history(p).insert(index, payload_item))
 
     def __setitem__(self, key, value):
         super().__setitem__(key, value)
-        self._flush()
+        payload_value = _serialize_phase_result(value)
+        self._emit(lambda p: self._history(p).__setitem__(key, payload_value))
 
     def __delitem__(self, key):
         super().__delitem__(key)
-        self._flush()
+        self._emit(lambda p: self._history(p).__delitem__(key))
 
     def pop(self, *args):
         result = super().pop(*args)
-        self._flush()
+        self._emit(lambda p: self._history(p).pop(*args))
         return result
 
     def clear(self):
         super().clear()
-        self._flush()
+        self._emit(lambda p: self._history(p).clear())
 
 
 def _atomic_write_json(path: str, obj) -> None:
@@ -346,89 +391,194 @@ class WorkflowEngine:
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
         return os.path.join(_state_root, f"workflow_{safe}_{digest}.json")
 
-    def _load_state_from_disk(self, key: str) -> Optional[Dict[str, Any]]:
-        """从磁盘读取状态；任何损坏都返回 None，让调用方用 INIT 干净重建。
+    @staticmethod
+    def _payload_to_state(payload: Any) -> Optional[Dict[str, Any]]:
+        """把序列化 payload 转成运行时 state，字段非法返回 None（自愈重建）。
 
-        持久化是辅助能力：磁盘文件可能被外部改写、版本升级留下旧格式、
-        或介质损坏。这里必须对字段类型做防御性校验，绝不把 TypeError /
-        ValueError 冒泡到创作主流程。损坏时静默丢弃该文件，下一次状态
-        变更会用正确结构重新落盘，实现自愈。
+        DB 行与 JSON 文件共用这份校验，避免两条读路径行为漂移。
         """
+        if not isinstance(payload, dict):
+            return None
+        try:
+            phase = Phase(payload.get("current_phase", Phase.INIT.value))
+        except (ValueError, TypeError):
+            phase = Phase.INIT
+        raw_history = payload.get("phase_history", [])
+        if not isinstance(raw_history, list):
+            return None
+        raw_confirmations = payload.get("user_confirmations", {})
+        if not isinstance(raw_confirmations, dict):
+            return None
+        return {
+            "current_phase": phase,
+            "phase_history": _trim_history(
+                [_deserialize_phase_result(r) for r in raw_history]
+            ),
+            "phase_locked": bool(payload.get("phase_locked", False)),
+            "user_confirmations": dict(raw_confirmations),
+        }
+
+    @staticmethod
+    def _state_to_payload(target: Dict[str, Any]) -> Dict[str, Any]:
+        """运行时 state → 可序列化 payload，复用统一清洗/裁剪。"""
+        phase = target["current_phase"]
+        return {
+            "current_phase": phase.value if isinstance(phase, Phase) else phase,
+            "phase_history": [
+                _serialize_phase_result(r) for r in _trim_history(target["phase_history"])
+            ],
+            "phase_locked": target["phase_locked"],
+            "user_confirmations": dict(target["user_confirmations"]),
+        }
+
+    def _load_state_from_disk(self, key: str) -> Optional[Dict[str, Any]]:
+        """读取权威状态：DB 优先，miss 回退 JSON 文件。
+
+        JSON→DB 阶段一：DB 是权威读源，文件保留为回滚快照/迁移引导源。
+        损坏或 DB 不可用时统一返回 None，让调用方用 INIT 干净重建。
+        """
+        if _state_store.is_enabled():
+            loaded = _state_store.load(key)
+            if loaded is not None:
+                payload, _version = loaded
+                return self._payload_to_state(payload)
         path = self._state_file(key)
         if not os.path.exists(path):
             return None
         try:
-            # 与写路径共用同一把跨进程锁，避免读到写到一半的文件。
             with cross_process_lock.exclusive_file_lock(path):
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                if not isinstance(data, dict):
-                    return None
-
-                # current_phase：非法值回退 INIT
-                try:
-                    phase = Phase(data.get("current_phase", Phase.INIT.value))
-                except (ValueError, TypeError):
-                    phase = Phase.INIT
-
-                # phase_history：必须是 list，否则视为损坏
-                raw_history = data.get("phase_history", [])
-                if not isinstance(raw_history, list):
-                    return None
-                history = _trim_history(
-                    [_deserialize_phase_result(r) for r in raw_history]
-                )
-
-                # user_confirmations：必须是 dict，否则视为损坏
-                raw_confirmations = data.get("user_confirmations", {})
-                if not isinstance(raw_confirmations, dict):
-                    return None
-
-                return {
-                    "current_phase": phase,
-                    "phase_history": history,
-                    "phase_locked": bool(data.get("phase_locked", False)),
-                    "user_confirmations": dict(raw_confirmations),
-                }
+            return self._payload_to_state(data)
         except (OSError, ValueError, TypeError, AttributeError, KeyError, TimeoutError):
-            # 读取/解析/结构异常/锁超时统一降级：丢弃损坏状态，重建 INIT
             return None
 
-    def _persist_state(self, key: str, state: Optional[Dict[str, Any]] = None) -> None:
-        """把指定 key 的状态原子落盘；state 为 None 时从热缓存取。
+    def _bootstrap_db_from_file(self, key: str) -> None:
+        """DB 启用但尚无该 key 时，把历史 JSON 文件灌入 DB（迁移不丢历史）。"""
+        path = self._state_file(key)
+        if not os.path.exists(path):
+            return
+        try:
+            with cross_process_lock.exclusive_file_lock(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            if not isinstance(data, dict):
+                return
+            payload = self._payload_to_state(data)
+            if payload is None:
+                return
+            # version=0 → INSERT OR IGNORE：并发下只有一个 worker 引导成功
+            _state_store.save_full(key, self._state_to_payload(payload), 0)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError,
+                TimeoutError, RecursionError):
+            logger.debug("工作流状态 DB 引导跳过（key=%s）", key, exc_info=True)
 
-        这是所有自保存容器写入点（12 处 _flush）的统一兜底边界：
-        持久化是辅助能力，任何失败都必须静默降级，绝不反噬创作主流程。
-        内存热缓存仍然是权威的运行时状态，落盘失败不影响本次请求。
+    def _write_file_snapshot(self, key: str, payload: Dict[str, Any]) -> None:
+        """双写：把新 payload 原子写回 JSON 文件（回滚快照），失败只告警。"""
+        try:
+            with cross_process_lock.exclusive_file_lock(self._state_file(key)):
+                _atomic_write_json(self._state_file(key), payload)
+        except (OSError, TypeError, ValueError, RecursionError, TimeoutError):
+            logger.debug("工作流状态文件快照跳过（key=%s）", key, exc_info=True)
+
+    def _sync_cache(self, key: str, payload: Dict[str, Any]) -> None:
+        """用最新 payload 刷新进程内热缓存，保证后续读取立刻看到合并结果。"""
+        state = self._payload_to_state(payload)
+        if state is None:
+            return
+        with _state_lock:
+            self._wrap_containers(key, state)
+            _workflow_states[key] = state
+            _workflow_states.move_to_end(key)
+            while len(_workflow_states) > MAX_WORKFLOW_STATES:
+                evicted_key, _ = _workflow_states.popitem(last=False)
+                self._persist_state(evicted_key)
+
+    def _wrap_containers(self, key: str, state: Dict[str, Any]) -> Dict[str, Any]:
+        """装上自保存容器：原地 append / [key]= 自动走增量操作。"""
+        state["phase_history"] = _PersistentList(
+            _trim_history(state["phase_history"]),
+            _sink=self._apply_operation, _key=key,
+        )
+        state["user_confirmations"] = _PersistentDict(
+            state["user_confirmations"],
+            _sink=self._apply_operation, _key=key,
+        )
+        return state
+
+    def _apply_operation(self, key: str, operation) -> None:
+        """把一次增量变更原子应用到权威状态（DB 乐观锁 / 文件整段锁）。
+
+        两个 worker 并发 append 时，各自都在「读到的最新版本」上重放自己的
+        操作，因此历史条数 == 请求数——这正是阶段一要消除的 L3 丢失更新。
+        """
+        if _state_store.is_enabled():
+            if _state_store.load(key) is None:
+                self._bootstrap_db_from_file(key)
+            result = _state_store.mutate(key, operation)
+            if result is not None:
+                payload, _ = result
+                self._write_file_snapshot(key, payload)
+                self._sync_cache(key, payload)
+                return
+        # DB 关闭 / 不可用：文件降级路径也要把「读-改-写」整段包进跨进程锁
+        self._apply_operation_file(key, operation)
+
+    def _apply_operation_file(self, key: str, operation) -> None:
+        """纯文件模式的整段原子读-改-写（跨进程锁覆盖整段，不丢更新）。"""
+        path = self._state_file(key)
+        try:
+            with cross_process_lock.exclusive_file_lock(path):
+                payload = None
+                if os.path.exists(path):
+                    with open(path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    # 与读路径同款校验：损坏结构直接丢弃，用 INIT 重建
+                    state = self._payload_to_state(data)
+                    if state is not None:
+                        payload = self._state_to_payload(state)
+                if payload is None:
+                    payload = _state_store.empty_payload()
+                operation(payload)
+                payload["phase_history"] = _trim_history(
+                    payload.get("phase_history", [])
+                )
+                _atomic_write_json(path, payload)
+            self._sync_cache(key, payload)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError,
+                RecursionError, TimeoutError):
+            logger.debug("工作流状态文件增量落盘跳过（key=%s）", key, exc_info=True)
+
+    def _persist_state(self, key: str, state: Optional[Dict[str, Any]] = None) -> None:
+        """整段覆盖写（兼容入口）：LRU 淘汰前的兜底落盘。
+
+        业务写入已全部改走 _apply_operation 的增量路径；这里只做 best-effort
+        快照，DB 与文件都写，任何失败静默降级，不反噬主流程。
         """
         with _state_lock:
             try:
                 target = state if state is not None else _workflow_states.get(key)
                 if target is None:
                     return
-                # 历史裁剪：保留自保存容器，避免裁剪后 append 不再落盘
+                # 保留旧契约：就地裁剪并维持自保存容器，避免裁剪后 append 不再落盘
                 trimmed = _trim_history(target["phase_history"])
                 if len(trimmed) != len(target["phase_history"]):
                     target["phase_history"] = _PersistentList(
-                        trimmed, _sink=self._persist_state, _key=key
+                        trimmed, _sink=self._apply_operation, _key=key
                     )
-                phase = target["current_phase"]
-                payload = {
-                    "current_phase": phase.value if isinstance(phase, Phase) else phase,
-                    "phase_history": [
-                        _serialize_phase_result(r) for r in target["phase_history"]
-                    ],
-                    "phase_locked": target["phase_locked"],
-                    "user_confirmations": dict(target["user_confirmations"]),
-                }
-                # 多 worker / 共享卷下的跨进程写锁；锁失败只跳过本次持久化
-                with cross_process_lock.exclusive_file_lock(self._state_file(key)):
-                    _atomic_write_json(self._state_file(key), payload)
+                payload = self._state_to_payload(target)
+                self._write_file_snapshot(key, payload)
+                if _state_store.is_enabled():
+                    loaded = _state_store.load(key)
+                    version = loaded[1] if loaded is not None else 0
+                    if version == 0:
+                        self._bootstrap_db_from_file(key)
+                        loaded = _state_store.load(key)
+                        version = loaded[1] if loaded is not None else 0
+                    _state_store.save_full(key, payload, version)
             except (OSError, TypeError, ValueError, AttributeError, KeyError,
                     RecursionError, TimeoutError):
-                # 序列化脏数据 / 磁盘不可写 / 状态结构异常 / 递归过深 / 锁超时
-                # 都只影响持久化，不阻断业务；下一次状态变更会重新尝试落盘。
-                logger.debug("工作流状态落盘跳过（key=%s）", key, exc_info=True)
+                logger.debug("工作流状态整段落盘跳过（key=%s）", key, exc_info=True)
 
     def _state(self) -> Dict[str, Any]:
         key = self._state_key()
@@ -442,15 +592,7 @@ class WorkflowEngine:
                         "phase_locked": False,
                         "user_confirmations": {},
                     }
-                loaded["phase_history"] = _trim_history(loaded["phase_history"])
-                # 装上自保存容器：append / [key]= 等原地修改会自动落盘
-                loaded["phase_history"] = _PersistentList(
-                    loaded["phase_history"], _sink=self._persist_state, _key=key
-                )
-                loaded["user_confirmations"] = _PersistentDict(
-                    loaded["user_confirmations"], _sink=self._persist_state, _key=key
-                )
-                _workflow_states[key] = loaded
+                _workflow_states[key] = self._wrap_containers(key, loaded)
             _workflow_states.move_to_end(key)
             while len(_workflow_states) > MAX_WORKFLOW_STATES:
                 evicted_key, _ = _workflow_states.popitem(last=False)
@@ -465,9 +607,9 @@ class WorkflowEngine:
     @current_phase.setter
     def current_phase(self, value: Phase) -> None:
         key = self._state_key()
-        state = self._state()
-        state["current_phase"] = value
-        self._persist_state(key, state)
+        self._state()  # 确保缓存已初始化
+        raw = value.value if isinstance(value, Phase) else value
+        self._apply_operation(key, lambda p: p.__setitem__("current_phase", raw))
 
     @property
     def phase_history(self) -> List[PhaseResult]:
@@ -480,9 +622,8 @@ class WorkflowEngine:
     @phase_locked.setter
     def phase_locked(self, value: bool) -> None:
         key = self._state_key()
-        state = self._state()
-        state["phase_locked"] = value
-        self._persist_state(key, state)
+        self._state()
+        self._apply_operation(key, lambda p: p.__setitem__("phase_locked", bool(value)))
 
     @property
     def user_confirmations(self) -> Dict[str, bool]:
@@ -702,4 +843,5 @@ def purge_project_state(project_id: str) -> None:
                     os.remove(path)
         except (OSError, TimeoutError):
             logger.warning("清理工作流状态文件失败：%s", path, exc_info=True)
+        _state_store.delete(key)
         _workflow_states.pop(key, None)

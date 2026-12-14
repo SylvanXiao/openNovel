@@ -322,6 +322,53 @@ def upsert(table: str, columns: Sequence[str], values: Sequence[Any],
     return execute(sql, values, commit=commit)
 
 
+class transaction:
+    """写事务（上下文管理器），用于「读-改-写」整段原子化。
+
+    SQLite 用 BEGIN IMMEDIATE 在事务开始就拿到 RESERVED 写锁，多个 worker
+    的写事务在此串行排队，从根上杜绝「两连接读同一版本 → 后写覆盖」；
+    PostgreSQL 用普通 BEGIN，配合调用方 SELECT ... FOR UPDATE 锁目标行。
+
+    仅供 workflow_state_store 等整段隔离场景使用，同一线程内不可嵌套；
+    普通 execute()/fetchone() 不受影响。
+    """
+
+    def __init__(self):
+        self.conn = None
+        self.started = False
+
+    def __enter__(self):
+        self.conn = connect()
+        try:
+            if dialect() == "sqlite":
+                self.conn.execute("BEGIN IMMEDIATE")
+            else:
+                self.conn.execute("BEGIN")
+        except Exception:
+            # BEGIN 失败（如锁竞争）时连接可能处于不确定状态，丢弃以便重试重建
+            _close_quietly(self.conn)
+            if getattr(_local, "conn", None) is self.conn:
+                _local.conn = None
+            self.conn = None
+            raise
+        self.started = True
+        return self.conn
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self.conn is None:
+            return False
+        try:
+            if self.started:
+                if exc_type is None:
+                    self.conn.commit()
+                else:
+                    self.conn.rollback()
+        finally:
+            if exc_type is not None and self.started:
+                _drop_after_failure()
+        return False
+
+
 def healthcheck() -> dict:
     """就绪检查用：真实读写一次，返回结构化结果（异常抛出由调用方处理）
 

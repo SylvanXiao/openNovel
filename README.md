@@ -291,17 +291,23 @@ start.bat -stop     # 停止 8003 / 3001 上的服务
 ## 运行测试
 
 ```bash
-# 后端测试
-python tests/test_api.py
+# 后端：默认测试（含进程内端到端冒烟，无需启动服务）
+python -m pytest tests/ -m "not slow and not live" -q
+
+# 后端：实时端到端回归（需先启动后端，并准备 test/test123 账号）
+OPENNOVEL_LIVE_TESTS=1 python -m pytest tests/ -m "live and not slow" -q
 
 # 前端构建检查
 cd web && npm run build
 ```
 
+测试分类说明见 `tests/README.md`。
+
 ## 监控与运维
 
 - **请求统计**：`GET /metrics`（免认证）返回进程内请求总数、按方法/状态码分布、错误率、平均延迟与慢请求（>2s）计数，供监控探针或运维脚本轮询。
-- **日志**：结构化格式 `时间 | 级别 | logger | 消息`；`RequestLogMiddleware` 记录每次请求的方法/路径/状态码/耗时，超 2s 的慢请求自动告警。
+- **日志与链路**：结构化格式 `时间 | 级别 | trace_id | logger | 消息`；每个响应都带 `X-Trace-Id` 与 W3C `traceparent`，用户报障时可直接提供该 ID 检索日志。详见 `docs/OBSERVABILITY.md`。
+- **请求日志**：`RequestLogMiddleware` 记录每次请求的方法/路径/状态码/耗时，超 2s 的慢请求自动告警。
 - **启动自动备份**：设置环境变量 `BACKUP_ON_START=1` 后，服务启动前自动执行一次数据备份（输出至 `~/.opennovel/backups`，保留最近 10 份；失败仅告警不影响启动）。
 
 ## 数据目录迁移（强烈建议，脱离同步盘）

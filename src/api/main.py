@@ -24,12 +24,17 @@ _PROCESS_START = time.monotonic()
 # 配置日志（结构化格式：时间 / 级别 / logger / 消息；容器内统一输出到 stdout）
 logging.basicConfig(
     level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
-    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+    # trace_id 由 trace_context.TraceIdFilter 注入；请求外显示为 '-'
+    format="%(asctime)s | %(levelname)-7s | %(trace_id)s | %(name)s | %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
     handlers=[logging.StreamHandler(sys.stdout)],
     force=True,
 )
 logger = logging.getLogger(__name__)
+
+# 让每条日志都带上当前请求的 trace_id（最外层 TraceContextMiddleware 负责绑定）
+from src.core import trace_context
+trace_context.install_log_filter()
 
 # 进程内请求统计（/metrics 端点数据源）
 _stats = {
@@ -269,6 +274,31 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
         )
         return response
 
+class TraceContextMiddleware(BaseHTTPMiddleware):
+    """链路追踪中间件（最外层）：绑定 trace_id、注入日志、回写响应头。
+
+    放在 CORS 之外，认证失败/限流/异常也能拿到同一个 trace_id；
+    即使下游抛异常也补一个带 trace_id 的 500，便于用户截图报障。
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        ctx = trace_context.bind(request.headers)
+        try:
+            try:
+                response = await call_next(request)
+            except Exception:
+                logger.exception("未处理异常 trace_id=%s %s %s", ctx.trace_id,
+                                 request.method, request.url.path)
+                response = JSONResponse(
+                    status_code=500,
+                    content={"detail": "内部服务器错误", "trace_id": ctx.trace_id},
+                )
+            response.headers.update(ctx.response_headers())
+            return response
+        finally:
+            ctx.reset()
+
+
 app = FastAPI(
     title="OpenNovel API",
     description="AI小说家 - 多Agent协同创作系统",
@@ -333,6 +363,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+# 最后添加 = 最外层：链路上下文要覆盖 CORS 预检、认证失败与限流分支
+app.add_middleware(TraceContextMiddleware)
+
 # ============== 路由挂载（按域拆分） ==============
 
 from src.api.routers.basic import router as basic_router

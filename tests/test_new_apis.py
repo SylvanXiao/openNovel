@@ -24,6 +24,9 @@ import pytest
 from datetime import datetime
 from unittest.mock import MagicMock, AsyncMock, patch
 
+# 需要外部运行中的后端；默认 CI 跳过，设置 OPENNOVEL_LIVE_TESTS=1 才执行
+pytestmark = pytest.mark.live
+
 # 确保可以导入 src 模块
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

@@ -1,8 +1,15 @@
 # -*- coding: utf-8 -*-
-"""测试模型连接"""
+"""测试模型连接（手动探测脚本：需要外部模型 API）"""
 import asyncio
 import aiohttp
 import json
+import os
+import pytest
+
+pytestmark = pytest.mark.live
+
+if not os.path.exists("config/agent-config.json"):
+    pytest.skip("缺少 config/agent-config.json，跳过模型连接探测", allow_module_level=True)
 
 async def test_model():
     # 加载配置

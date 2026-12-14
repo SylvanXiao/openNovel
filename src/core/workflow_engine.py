@@ -11,6 +11,7 @@ from collections import OrderedDict
 import asyncio
 import json
 import threading
+import hashlib
 
 
 class _PersistentDict(dict):
@@ -133,8 +134,14 @@ def _json_safe(value: Any) -> Any:
     try:
         json.dumps(value)
         return value
+    except RecursionError:
+        # 深层嵌套：repr() 同样会递归爆炸，必须降级为固定占位串
+        return "<unserializable: recursion depth exceeded>"
     except (TypeError, ValueError):
-        return repr(value)
+        try:
+            return repr(value)
+        except RecursionError:
+            return "<unserializable: recursion depth exceeded>"
 
 
 def _serialize_phase_result(result: "PhaseResult") -> Any:
@@ -298,32 +305,55 @@ class WorkflowEngine:
 
     @staticmethod
     def _state_file(key: str) -> str:
-        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in key)
-        return os.path.join(_state_root, f"workflow_{safe}.json")
+        # 可读前缀 + key 全量哈希：不同 key 即使过滤后同名也不会碰撞，
+        # 同时仍可从文件名大致看出是哪个项目/用户，便于排查。
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in key)[:40]
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+        return os.path.join(_state_root, f"workflow_{safe}_{digest}.json")
 
     def _load_state_from_disk(self, key: str) -> Optional[Dict[str, Any]]:
+        """从磁盘读取状态；任何损坏都返回 None，让调用方用 INIT 干净重建。
+
+        持久化是辅助能力：磁盘文件可能被外部改写、版本升级留下旧格式、
+        或介质损坏。这里必须对字段类型做防御性校验，绝不把 TypeError /
+        ValueError 冒泡到创作主流程。损坏时静默丢弃该文件，下一次状态
+        变更会用正确结构重新落盘，实现自愈。
+        """
         path = self._state_file(key)
         if not os.path.exists(path):
             return None
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, ValueError):
+            if not isinstance(data, dict):
+                return None
+
+            # current_phase：非法值回退 INIT
+            try:
+                phase = Phase(data.get("current_phase", Phase.INIT.value))
+            except (ValueError, TypeError):
+                phase = Phase.INIT
+
+            # phase_history：必须是 list，否则视为损坏
+            raw_history = data.get("phase_history", [])
+            if not isinstance(raw_history, list):
+                return None
+            history = [_deserialize_phase_result(r) for r in raw_history]
+
+            # user_confirmations：必须是 dict，否则视为损坏
+            raw_confirmations = data.get("user_confirmations", {})
+            if not isinstance(raw_confirmations, dict):
+                return None
+
+            return {
+                "current_phase": phase,
+                "phase_history": history,
+                "phase_locked": bool(data.get("phase_locked", False)),
+                "user_confirmations": dict(raw_confirmations),
+            }
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            # 读取/解析/结构异常统一降级：丢弃损坏状态，重建 INIT
             return None
-        if not isinstance(data, dict):
-            return None
-        try:
-            phase = Phase(data.get("current_phase", Phase.INIT.value))
-        except ValueError:
-            phase = Phase.INIT
-        return {
-            "current_phase": phase,
-            "phase_history": [
-                _deserialize_phase_result(r) for r in data.get("phase_history", [])
-            ],
-            "phase_locked": bool(data.get("phase_locked", False)),
-            "user_confirmations": dict(data.get("user_confirmations", {})),
-        }
 
     def _persist_state(self, key: str, state: Optional[Dict[str, Any]] = None) -> None:
         """把指定 key 的状态原子落盘；state 为 None 时从热缓存取。
@@ -347,8 +377,8 @@ class WorkflowEngine:
                     "user_confirmations": dict(target["user_confirmations"]),
                 }
                 _atomic_write_json(self._state_file(key), payload)
-            except (OSError, TypeError, ValueError, AttributeError, KeyError):
-                # 序列化脏数据 / 磁盘不可写 / 状态结构异常都只影响持久化，
+            except (OSError, TypeError, ValueError, AttributeError, KeyError, RecursionError):
+                # 序列化脏数据 / 磁盘不可写 / 状态结构异常 / 递归过深都只影响持久化，
                 # 不阻断业务；下一次状态变更会重新尝试落盘。
                 pass
 

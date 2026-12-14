@@ -135,6 +135,87 @@ def test_persist_never_breaks_business_on_unserializable_content():
         json.dumps(payload)  # 整份 payload 必须可序列化
 
 
+def test_corrupt_state_fields_never_crash_and_self_heal():
+    """三轮自审 P0 回归：磁盘状态文件字段类型损坏时不得击穿业务，且能自愈。"""
+    import json
+    import os
+
+    base = {
+        "current_phase": "init",
+        "phase_history": [],
+        "phase_locked": False,
+        "user_confirmations": {},
+    }
+    # fuzz 出的全部击穿值 + 正常值，覆盖两个可变字段
+    bad_values = [None, 123, "str", [], {}, [None], {"a": None}, [[1, 2]], True]
+    with _isolated_workflow_state():
+        pm = SimpleNamespace(current_project=SimpleNamespace(project_id="corrupt-fuzz"))
+        probe = workflow.WorkflowEngine({}, pm)
+        state_file = probe._state_file(probe._state_key())
+
+        for field in ("phase_history", "user_confirmations"):
+            for value in bad_values:
+                payload = dict(base)
+                payload[field] = value
+                with open(state_file, "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+
+                workflow._workflow_states.clear()
+                try:
+                    engine = workflow.WorkflowEngine({}, pm)
+                    # 三个典型业务操作都必须照常工作
+                    engine.current_phase = workflow.Phase.WRITING
+                    engine.phase_history.append("ok")
+                    engine.user_confirmations["k"] = True
+                except Exception as ex:
+                    raise AssertionError(
+                        f"{field}={value!r} 击穿业务: {type(ex).__name__}: {ex}"
+                    )
+                assert engine.current_phase == workflow.Phase.WRITING
+                # 自愈：磁盘文件被重写为合法结构
+                with open(state_file, encoding="utf-8") as f:
+                    healed = json.load(f)
+                assert isinstance(healed["phase_history"], list)
+                assert isinstance(healed["user_confirmations"], dict)
+
+
+def test_deeply_nested_content_never_crashes():
+    """三轮自审 P1 回归：深层嵌套 content 不得触发 RecursionError 击穿业务。"""
+    import json
+
+    with _isolated_workflow_state():
+        pm = SimpleNamespace(current_project=SimpleNamespace(project_id="deepnest"))
+        engine = workflow.WorkflowEngine({}, pm)
+
+        deep = {}
+        cursor = deep
+        for _ in range(3000):
+            cursor["x"] = {}
+            cursor = cursor["x"]
+
+        result = workflow.PhaseResult(
+            phase=workflow.Phase.WRITING,
+            success=True,
+            content=deep,
+            timestamp="t",
+        )
+        engine.phase_history.append(result)  # 不应抛异常
+        assert len(engine.phase_history) == 1
+
+        state_file = engine._state_file(engine._state_key())
+        with open(state_file, encoding="utf-8") as f:
+            payload = json.load(f)
+        json.dumps(payload)  # 整份 payload 必须可序列化（脏值已降级）
+        assert len(payload["phase_history"]) == 1
+
+
+def test_state_file_names_are_unique_for_colliding_keys():
+    """三轮自审 P2 回归：过滤后同名的 key 不得碰撞到同一状态文件。"""
+    keys = ["project:a/b", "project:a?b", "project:a*b", "project:a|b"]
+    paths = [workflow.WorkflowEngine._state_file(k) for k in keys]
+    assert len(set(paths)) == len(keys), "不同 key 碰撞到同一状态文件"
+
+
 def test_memory_manager_token_reset_restores_previous_binding():
     """P1 回归：请求内二次 set 后，reset 仍恢复到绑定前的值。"""
     token = base_agent.set_request_memory_manager("request-a")

@@ -1350,24 +1350,6 @@ async def get_chapter_logs(project_id: str, volume: int, chapter: int, user: dic
     
     return {"logs": chapter_logs}
 
-@router.get("/projects/{project_id}/logs")
-async def get_all_logs(project_id: str, user: dict = Depends(require_auth)):
-    """获取项目所有修改记录"""
-    project_id = _validate_project_id(project_id)
-    project_dir = os.path.join(project_manager.projects_root, project_id)
-    
-    if not os.path.exists(project_dir):
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    log_file = os.path.join(project_dir, "修改记录", "modifications.json")
-    
-    if not os.path.exists(log_file):
-        return {"logs": []}
-    
-    with open(log_file, "r", encoding="utf-8") as f:
-        logs = json.load(f)
-    
-    return {"logs": logs}
 
 class VersionCleanupRequest(BaseModel):
     """版本清理请求"""
@@ -1375,6 +1357,7 @@ class VersionCleanupRequest(BaseModel):
     chapter: Optional[int] = None
     keep_count: int = 10  # 保留最近N个版本
     before_date: Optional[str] = None  # 只清理此日期之前的版本
+
 
 @router.post("/projects/{project_id}/chapters/{volume}/{chapter}/versions/cleanup")
 async def cleanup_chapter_versions(

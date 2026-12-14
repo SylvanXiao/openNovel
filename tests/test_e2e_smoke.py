@@ -70,6 +70,11 @@ def test_register_project_chapters_export_chain(api_client, smoke_headers, monke
     detail = api_client.get(f"/projects/{project_id}", headers=smoke_headers)
     assert detail.status_code == 200, detail.text
 
+    # /logs 必须是 tracking.py 的实现（含 statistics），不是被移除的 extras 版本
+    logs = api_client.get(f"/projects/{project_id}/logs", headers=smoke_headers)
+    assert logs.status_code == 200, logs.text
+    assert "logs" in logs.json() and "statistics" in logs.json()
+
     chapters = api_client.get(f"/projects/{project_id}/chapters", headers=smoke_headers)
     assert chapters.status_code == 200, chapters.text
     # 该路径实际命中 writing.py 的实现（chapter_editor.py 同名路由被遮蔽）

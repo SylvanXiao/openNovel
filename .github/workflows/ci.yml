@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: ["**"]
   pull_request:
@@ -29,16 +30,15 @@ jobs:
       - name: Compile check
         run: python -m compileall -q src/
 
-      - name: Run tests (unit, no live API)
+      - name: Run tests (local + in-process e2e, no live API)
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
+        # 不再用 --ignore 屏蔽文件：实时脚本统一用 live marker 收口，
+        # 默认跳过但可以显式执行；进程内端到端冒烟测试（test_e2e_smoke.py）必跑。
         run: |
-          python -m pytest tests/ -m "not slow" -q --no-header -p no:cacheprovider \
-            --ignore=tests/test_models.py --ignore=tests/test_full_flow.py \
-            --ignore=tests/test_connection.py --ignore=tests/test_new_apis.py \
-            --ignore=tests/test_api.py
+          python -m pytest tests/ -m "not slow and not live" -q --no-header -p no:cacheprovider
 
   frontend:
     name: Frontend (Next.js)
@@ -92,3 +92,66 @@ jobs:
           file: web/Dockerfile
           push: false
           tags: opennovel-frontend:ci
+
+  # 手动触发的实时端到端回归：默认 CI 不跑（需要启动后端 + 种子账号），
+  # 但不再被 --ignore 永久屏蔽。可在 Actions 页点 Run workflow 执行。
+  backend-live:
+    name: Backend (live API, manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      REGISTRATION_MODE: open
+      OPENNOVEL_LIVE_TESTS: "1"
+      OPENNOVEL_SKIP_STARTUP_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Start backend
+        run: |
+          python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8003 > /tmp/opennovel-backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8003/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/opennovel-backend.log
+          exit 1
+
+      - name: Seed live test account and project
+        run: |
+          python - <<'PY'
+          import requests
+
+          base = "http://127.0.0.1:8003"
+          auth = {"username": "test", "password": "test123"}
+          r = requests.post(f"{base}/auth/register", json={**auth, "email": "test@example.com"}, timeout=10)
+          if r.status_code != 200:
+              r = requests.post(f"{base}/auth/login", json=auth, timeout=10)
+          r.raise_for_status()
+          token = r.json()["token"]
+          headers = {"Authorization": f"Bearer {token}"}
+          projects = requests.get(f"{base}/projects", headers=headers, timeout=10).json().get("projects", [])
+          if not projects:
+              r = requests.post(f"{base}/projects", headers=headers, json={
+                  "name": "CI实时回归", "genre": "科幻", "style": "硬核",
+                  "target_words": 100000, "chapter_words": 2000,
+              }, timeout=30)
+              r.raise_for_status()
+          print("live test account and project ready")
+          PY
+
+      - name: Run live tests
+        run: python -m pytest tests/ -m "live and not slow" -q --no-header -p no:cacheprovider
+
+      - name: Backend log
+        if: failure()
+        run: cat /tmp/opennovel-backend.log

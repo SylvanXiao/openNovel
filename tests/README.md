@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 单元 / 集成 | `test_auth.py`、`test_request_context.py`、`test_trace_context.py` | ✅ | 不依赖外部服务，使用临时 `data/` 与 `projects/` |
 | 进程内端到端 | `test_e2e_smoke.py` | ✅ | `TestClient` 驱动完整 API 栈：注册 → 项目 → 章节 → 导出 → 模型列表 |
-| 实时脚本（live） | `test_api.py`、`test_new_apis.py`、`test_connection.py` | ❌ 默认跳过 | 需要**已启动的后端**或外部模型 API；统一用 `live` marker 收口，不再用 `--ignore` 永久屏蔽 |
+| 实时脚本（live） | `test_api.py`、`test_new_apis.py`、`test_connection.py` | ❌ 默认跳过 | 需要**已启动的后端**或外部模型 API；统一用 `live` marker 收口 |
 | 手动探测脚本 | `test_models.py`、`test_full_flow.py` | ❌ 无 pytest 用例 | 直接 `python tests/xxx.py` 运行；前者需 `IFLOW_API_KEY` |
 
 `live` 用例由 `conftest.py` 自动跳过，除非显式设置 `OPENNOVEL_LIVE_TESTS=1`。
@@ -28,7 +28,7 @@ OPENNOVEL_LIVE_TESTS=1 python -m pytest tests/ -m "live and not slow" -q
 cd web && npm run build
 ```
 
-GitHub Actions 中 additionally 提供 `backend-live` job：在 Actions 页手动点 **Run workflow** 即可启动后端、种测试账号并跑 live 用例。
+默认 CI 仍保留历史 `--ignore` 参数，但这些文件中的用例已由 `live` marker 默认跳过；新增的进程内冒烟测试位于独立文件，不受忽略影响，因此默认 CI 已覆盖主链路。需要跑实时回归时按上面的 `OPENNOVEL_LIVE_TESTS=1` 命令在本地或自建流水线执行。
 
 ## 覆盖范围
 

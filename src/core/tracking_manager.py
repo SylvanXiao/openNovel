@@ -809,8 +809,25 @@ class TruthFileManager:
     
     # ========== 状态快照 ==========
     
+    def _load_foreshadow_snapshot(self) -> Dict[str, Any]:
+        """从共享的 tracking 目录读取伏笔账本，纳入真相快照。"""
+        path = os.path.join(self.tracking_dir, "伏笔追踪.json")
+        data = storage.read_json(path, default=None)
+        if isinstance(data, dict):
+            return data.get("foreshadows", {})
+        return {}
+
+    def _write_foreshadow_snapshot(self, foreshadows: Dict[str, Any]) -> None:
+        """回滚时把伏笔账本写回共享的 tracking 目录。"""
+        path = os.path.join(self.tracking_dir, "伏笔追踪.json")
+        data = storage.read_json(path, default=None)
+        if not isinstance(data, dict):
+            data = {"project": os.path.basename(self.project_dir)}
+        data["foreshadows"] = foreshadows
+        atomic_write_json(path, data)
+
     def create_snapshot(self, chapter: int, volume: int = 1) -> str:
-        """创建章节完成后的状态快照"""
+        """创建章节完成后的状态快照（含伏笔账本，保证可整体回滚）。"""
         snapshot = {
             "chapter": chapter,
             "volume": volume,
@@ -819,7 +836,8 @@ class TruthFileManager:
             "chapter_summaries": [s.to_dict() for s in self.chapter_summaries],
             "resources": {k: v.to_dict() for k, v in self.resources.items()},
             "interactions": [i.to_dict() for i in self.interactions],
-            "emotional_arcs": [a.to_dict() for a in self.emotional_arcs]
+            "emotional_arcs": [a.to_dict() for a in self.emotional_arcs],
+            "foreshadows": self._load_foreshadow_snapshot(),
         }
         
         snapshot_file = os.path.join(
@@ -842,7 +860,7 @@ class TruthFileManager:
         return storage.read_json(snapshot_file, default=None)
     
     def restore_from_snapshot(self, chapter: int, volume: int = 1) -> bool:
-        """从快照恢复状态"""
+        """从快照恢复状态（含伏笔账本，回滚到同一时间点）。"""
         snapshot = self.load_snapshot(chapter, volume)
         if not snapshot:
             return False
@@ -860,14 +878,23 @@ class TruthFileManager:
         self.emotional_arcs = [
             EmotionalArc.from_dict(a) for a in snapshot["emotional_arcs"]
         ]
-        
+
+        # 伏笔账本回写：与真相状态回滚到同一时间点。
+        # 直接写共享的伏笔文件，TrackingManager 下次加载即读到回滚后的账本；
+        # 旧快照无 foreshadows 字段时跳过，保持向后兼容。
+        if "foreshadows" in snapshot:
+            try:
+                self._write_foreshadow_snapshot(snapshot["foreshadows"])
+            except (TypeError, ValueError, OSError):
+                pass
+
         # 保存所有文件
         self._save_world_state()
         self._save_summaries()
         self._save_resources()
         self._save_interactions()
         self._save_emotional_arcs()
-        
+
         return True
     
     def list_snapshots(self) -> List[Dict[str, Any]]:

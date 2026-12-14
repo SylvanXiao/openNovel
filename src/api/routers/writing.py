@@ -1460,7 +1460,58 @@ async def write_chapter(project_id: str, chapter: ChapterWrite, user: dict = Dep
                 current_chapter=chapter.chapter,
                 current_volume=chapter.volume
             )
-            
+
+            # 回写伏笔账本：摘要 → 伏笔追踪 → 下一章召回形成闭环
+            # 去重 + 模糊回收，避免重写同章时伏笔无限累积。
+            from difflib import SequenceMatcher
+
+            tracking = get_tracking_manager(project_id)
+            existing = {f.description.strip(): f for f in tracking.foreshadows.values()}
+            for hook in summary_data.get("hooks_planted", []):
+                if not isinstance(hook, str):
+                    continue
+                description = hook.strip()
+                if not description or description in existing:
+                    continue
+                existing[description] = tracking.add_foreshadow(
+                    description,
+                    chapter.chapter,
+                    f"第{chapter.chapter}章自动提取",
+                )
+
+            unresolved = [
+                f for f in tracking.foreshadows.values()
+                if getattr(f.status, "value", f.status) != "resolved"
+            ]
+            for hook in summary_data.get("hooks_resolved", []):
+                if not isinstance(hook, str) or not hook.strip():
+                    continue
+                text = hook.strip()
+                candidate = next(
+                    (f for f in unresolved if f.description.strip() == text), None
+                )
+                if candidate is None and unresolved:
+                    # 中文短句下 SequenceMatcher 单靠阈值易误命中：
+                    # 提高阈值到 0.75，并要求存在公共汉字，双条件才回收伏笔。
+                    text_chars = set(text)
+                    ratio, best = max(
+                        (
+                            (SequenceMatcher(None, text, f.description).ratio(), f)
+                            for f in unresolved
+                        ),
+                        key=lambda item: item[0],
+                    )
+                    has_overlap = bool(text_chars & set(best.description)) if best else False
+                    candidate = best if (ratio >= 0.75 and has_overlap) else None
+                if candidate is None:
+                    continue
+                tracking.resolve_foreshadow(
+                    candidate.id,
+                    chapter.chapter,
+                    f"第{chapter.chapter}章自动回收",
+                )
+                unresolved.remove(candidate)
+
         except Exception as e:
             # 摘要生成失败不影响主流程
             print(f"生成章节摘要失败: {e}")

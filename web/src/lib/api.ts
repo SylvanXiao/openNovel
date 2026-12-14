@@ -4,6 +4,12 @@
  */
 
 import { API_BASE } from '@/lib/apiBase';
+import {
+  HealthEnvelope,
+  ProjectEnvelope,
+  ProjectListEnvelope,
+  validateResponse,
+} from './schemas';
 
 // ============== 认证辅助函数 ==============
 
@@ -34,7 +40,7 @@ function getCurrentUser(): Record<string, unknown> | null {
 export interface Project {
   project_id: string;
   name: string;
-  book_name?: string;  // 书名（作者视角，可能独立于项目名）
+  book_name?: string | null;  // 书名（作者视角，可能独立于项目名；后端可返回 null）
   genre: string;
   style: string;
   target_words: number;
@@ -45,7 +51,8 @@ export interface Project {
   status: string;
   created_at: string;
   volumes: Volume[];
-  cover?: string;  // 封面引用（/projects/{id}/cover 或外部 URL）
+  cover?: string | null;  // 封面引用（/projects/{id}/cover 或外部 URL；后端可返回 null）
+  owner_id?: string | null;  // 项目归属用户 ID（后端可返回 null）
 }
 
 export interface Volume {
@@ -280,7 +287,7 @@ class ApiClient {
   // ============== 基础 API ==============
 
   async healthCheck(): Promise<{ status: string; agents_loaded: number }> {
-    return this.request('/health');
+    return validateResponse(HealthEnvelope, await this.request('/health'));
   }
 
   // ============== 项目管理 ==============
@@ -296,10 +303,10 @@ class ApiClient {
     heroine_name?: string;
     project_idea?: string;
   }): Promise<{ success: boolean; project: Project; needs_book_name?: boolean }> {
-    return this.request('/projects', {
+    return validateResponse(ProjectEnvelope, await this.request('/projects', {
       method: 'POST',
       body: JSON.stringify(data),
-    });
+    }));
   }
 
   // AI团队讨论书名
@@ -320,11 +327,14 @@ class ApiClient {
   }
 
   async listProjects(scope: 'active' | 'recycle' = 'active'): Promise<{ projects: Project[] }> {
-    return this.request(`/projects${scope === 'recycle' ? '?scope=recycle' : ''}`);
+    return validateResponse(
+      ProjectListEnvelope,
+      await this.request(`/projects${scope === 'recycle' ? '?scope=recycle' : ''}`)
+    );
   }
 
   async getProject(projectId: string): Promise<{ project: Project }> {
-    return this.request(`/projects/${projectId}`);
+    return validateResponse(ProjectEnvelope, await this.request(`/projects/${projectId}`));
   }
 
   async deleteProject(projectId: string): Promise<{ success: boolean; message: string }> {

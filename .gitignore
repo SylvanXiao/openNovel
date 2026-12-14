@@ -98,6 +98,9 @@ web/.next_bak*/
 /.trae/
 /测试事故记录-*.md
 
+# 注：工作流运行时状态（阶段/历史/确认）落在 data/workflow_state/，
+#     已被上面的 /data/ 规则覆盖，无需单独忽略。
+
 # 开源前清理的内部制品（本地保留，不再入库）
 /*.pptx
 /slide-*.xml

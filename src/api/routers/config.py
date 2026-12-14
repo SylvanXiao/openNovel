@@ -25,8 +25,8 @@ from src.core.secret_store import protect_credentials, resolve_secret
 from src.api.deps import (
     project_manager, model_manager, media_generator,
     workflow_engine, agents, memory_managers,
-    get_memory_manager, _validate_project_id, require_auth,
-    get_tracking_manager, get_truth_manager,
+    get_memory_manager, _validate_project_id, require_auth, require_admin,
+    assert_project_access, get_tracking_manager, get_truth_manager,
 )
 from src.core.auth import (
     UserRegister, UserLogin, User,
@@ -101,26 +101,40 @@ def _build_test_request(provider: str, base_url: str, model_name: str, api_key: 
     return url, headers, body
 
 @router.get("/models/config")
-async def get_model_config():
-    """获取当前模型配置"""
+async def get_role_model_config(user: dict = Depends(require_admin)):
+    """获取角色→模型映射与可用模型（管理员）"""
     return {
         "success": True,
         "role_model_mapping": model_manager.role_model_map,
         "available_models": model_manager.get_available_models()
     }
 
+@router.get("/models/available")
+async def list_available_models(user: dict = Depends(require_auth)):
+    """普通用户可读的「可用模型名」列表（只读，不含任何凭证）。
+
+    对话页需要模型下拉选项，但 /models/config 含凭证映射、属管理员端点。
+    这里单独暴露名称子集，避免普通用户拿到 403 或读到敏感配置。
+    """
+    return {
+        "success": True,
+        "available_models": [m for m in model_manager.get_available_models() if m],
+    }
+
+
 @router.get("/projects/{project_id}/models")
-async def get_model_config(project_id: str, user: dict = Depends(require_auth)):
-    """获取模型配置"""
+async def get_project_model_config(project_id: str, user: dict = Depends(require_admin)):
+    """获取项目模型配置（管理员 + 项目归属校验）"""
     project_id = _validate_project_id(project_id)
+    assert_project_access(user, project_id)
     return {
         "role_model_mapping": model_manager.role_model_map,
         "available_models": list(model_manager.credentials.keys())
     }
 
 @router.get("/config/models")
-async def get_model_config(user: dict = Depends(require_auth)):
-    """获取模型配置"""
+async def get_raw_model_config(user: dict = Depends(require_admin)):
+    """获取含凭证的原始模型配置（管理员，含 api_key 解析）"""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             config = json.load(f)
@@ -142,7 +156,7 @@ async def get_model_config(user: dict = Depends(require_auth)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/models/config")
-async def update_models_config_alias(request: ModelConfigRequest, user: dict = Depends(require_auth)):
+async def update_models_config_alias(request: ModelConfigRequest, user: dict = Depends(require_admin)):
     """更新模型配置（兼容旧路径）。
 
     原实现把配置路径写成相对路径 config/agent-config.json（依赖进程 cwd），工作目录一变就
@@ -165,7 +179,7 @@ async def update_models_config_alias(request: ModelConfigRequest, user: dict = D
     return {"success": True}
 
 @router.post("/config/models")
-async def update_model_config(request: ModelConfigUpdate, user: dict = Depends(require_auth)):
+async def update_model_config(request: ModelConfigUpdate, user: dict = Depends(require_admin)):
     """更新模型配置"""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -210,7 +224,7 @@ def _reload_model_manager():
 
 
 @router.post("/config/models/test")
-async def test_model_config(request: ModelTestRequest, user: dict = Depends(require_auth)):
+async def test_model_config(request: ModelTestRequest, user: dict = Depends(require_admin)):
     """模型连通性测试：向供应商发送最小请求验证 key/base_url/model 是否可用"""
     import aiohttp
     try:
@@ -234,7 +248,7 @@ async def test_model_config(request: ModelTestRequest, user: dict = Depends(requ
 
 
 @router.post("/config/models/available")
-async def fetch_available_models(request: FetchModelsRequest, user: dict = Depends(require_auth)):
+async def fetch_available_models(request: FetchModelsRequest, user: dict = Depends(require_admin)):
     """动态拉取供应商可用模型列表（OpenAI 兼容 /v1/models）"""
     import aiohttp
     try:
@@ -285,7 +299,7 @@ async def fetch_available_models(request: FetchModelsRequest, user: dict = Depen
         return {"success": False, "message": f"获取失败: {str(e)[:200]}"}
 
 @router.get("/config/agents")
-async def get_agent_config(user: dict = Depends(require_auth)):
+async def get_agent_config(user: dict = Depends(require_admin)):
     """获取Agent配置"""
     return {
         "success": True,
@@ -301,7 +315,7 @@ async def get_agent_config(user: dict = Depends(require_auth)):
     }
 
 @router.post("/config/agents/{agent_name}/model")
-async def set_agent_model(agent_name: str, model_name: str, user: dict = Depends(require_auth)):
+async def set_agent_model(agent_name: str, model_name: str, user: dict = Depends(require_admin)):
     """设置Agent使用的模型"""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:

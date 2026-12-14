@@ -179,14 +179,24 @@ class AuthMiddleware(BaseHTTPMiddleware):
             # 把「当前项目」绑定到本次请求上下文：并发请求各持一份，不再互相覆盖
             project_manager.set_current_project(project_id)
 
-        # P0-6：把请求的用户/项目绑定到用量上下文，模型网关据此记账与限额
-        from src.core import usage_scope
+        # 请求级上下文统一在入口建立、在 finally 成对清理：
+        # 不依赖"单 worker + Starlette 每请求新 context"的隐式保证，
+        # 这样 BackgroundTasks / create_task 复制 context 时也不会读到上一个请求的资源。
+        from src.core import usage_scope, request_cache
+        from src.agents.base_agent import (
+            set_request_memory_manager, reset_request_memory_manager,
+        )
         uid = user.get("id") if isinstance(user, dict) else getattr(user, "id", None)
-        tokens = usage_scope.bind(uid, project_id)
+        usage_tokens = usage_scope.bind(uid, project_id)
+        cache_token = request_cache.set_request_cache({})
+        memory_token = set_request_memory_manager(None)
         try:
             return await call_next(request)
         finally:
-            usage_scope.reset(tokens)
+            # 逆序清理：记忆 → 资源缓存 → 用量归属
+            reset_request_memory_manager(memory_token)
+            request_cache.reset_request_cache(cache_token)
+            usage_scope.reset(usage_tokens)
             if project_id:
                 project_manager.clear_current_project()
 

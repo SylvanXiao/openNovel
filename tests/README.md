@@ -1,30 +1,40 @@
 # OpenNovel 测试目录
 
-本目录包含 OpenNovel 项目的测试文件。
+## 测试分类
 
-## 测试结构
+| 类别 | 文件示例 | 是否默认 CI 运行 | 说明 |
+|---|---|---|---|
+| 单元 / 集成 | `test_auth.py`、`test_request_context.py`、`test_trace_context.py` | ✅ | 不依赖外部服务，使用临时 `data/` 与 `projects/` |
+| 进程内端到端 | `test_e2e_smoke.py` | ✅ | `TestClient` 驱动完整 API 栈：注册 → 项目 → 章节 → 导出 → 模型列表 |
+| 实时脚本（live） | `test_api.py`、`test_new_apis.py`、`test_connection.py` | ❌ 默认跳过 | 需要**已启动的后端**或外部模型 API；统一用 `live` marker 收口 |
+| 手动探测脚本 | `test_models.py`、`test_full_flow.py` | ❌ 无 pytest 用例 | 直接 `python tests/xxx.py` 运行；前者需 `IFLOW_API_KEY` |
 
-```
-tests/
-├── api/               # API 端点测试
-│   └── test_api.py    # Python后端API测试
-└── unit/             # 单元测试
-    └── test_auth.py # 认证模块测试
-```
+`live` 用例由 `conftest.py` 自动跳过，除非显式设置 `OPENNOVEL_LIVE_TESTS=1`。
 
 ## 运行测试
 
 ```bash
-# Python后端测试
-python -m pytest tests/ -v
+# 默认（CI 同款）
+python -m pytest tests/ -m "not slow and not live" -q
 
-# 前端测试
-cd web && npm test
+# 含慢用例
+python -m pytest tests/ -m "not live" -q
+
+# 实时端到端：先启动后端，再执行
+python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8003
+OPENNOVEL_LIVE_TESTS=1 python -m pytest tests/ -m "live and not slow" -q
+
+# 前端
+cd web && npm run build
 ```
 
-## 测试覆盖
+默认 CI 仍保留历史 `--ignore` 参数，但这些文件中的用例已由 `live` marker 默认跳过；新增的进程内冒烟测试位于独立文件，不受忽略影响，因此默认 CI 已覆盖主链路。需要跑实时回归时按上面的 `OPENNOVEL_LIVE_TESTS=1` 命令在本地或自建流水线执行。
 
-- 后端认证 (login/register)
-- 项目API (CRUD)
-- 章节API (读写/审核)
-- 导出功能
+## 覆盖范围
+
+- 后端认证（register / login / 多租户归属）
+- 项目 API（CRUD）
+- 章节 API（读写 / 审核 / 导出）
+- 请求级状态隔离与工作流持久化（`test_request_context.py`）
+- trace_id 生成、透传、日志注入与并发隔离（`test_trace_context.py`）
+- 性能指标与限流（`test_observability_backup_rate_limit.py`）

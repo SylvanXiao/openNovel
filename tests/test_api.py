@@ -8,6 +8,9 @@ import sys
 import os
 import pytest
 
+# 需要外部运行中的后端；默认 CI 跳过，设置 OPENNOVEL_LIVE_TESTS=1 才执行
+pytestmark = pytest.mark.live
+
 # 配置
 API_BASE = "http://127.0.0.1:8003"
 TEST_USER = "test"

@@ -35,6 +35,26 @@ if not os.getenv("OPENNOVEL_DATA_DIR"):
     os.environ.setdefault("OPENNOVEL_PROJECTS_DIR", os.path.join(_TEST_ROOT, "projects"))
 
 
+# live 测试：依赖「已启动的后端」或外部模型 API，不能放进默认 CI。
+# 统一用 marker 收口，默认跳过；设置 OPENNOVEL_LIVE_TESTS=1 才执行。
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "live: 需要运行中的后端或外部 API（OPENNOVEL_LIVE_TESTS=1 才执行）",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.getenv("OPENNOVEL_LIVE_TESTS", "").lower() in ("1", "true", "yes"):
+        return
+    skip_live = pytest.mark.skip(
+        reason="实时端到端测试：需 OPENNOVEL_LIVE_TESTS=1 与运行中的后端"
+    )
+    for item in items:
+        if "live" in item.keywords:
+            item.add_marker(skip_live)
+
+
 @pytest.fixture
 def temp_project_dir():
     """创建临时项目目录，测试后自动清理"""

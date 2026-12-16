@@ -4,6 +4,13 @@
 >
 > Self-hosted, multi-agent AI novelist — FastAPI + Next.js. [English overview](#english-overview)
 
+[![GitHub Pages](https://img.shields.io/badge/demo-GitHub%20Pages-5B539B?style=flat-square)](https://sylvanxiao.github.io/openNovel/)
+[![Open in Codespaces](https://img.shields.io/badge/Codespaces-一键体验-24292F?style=flat-square&logo=github)](https://codespaces.new/SylvanXiao/openNovel?quickstart=1)
+[![License: MIT](https://img.shields.io/badge/license-MIT-A63A2E?style=flat-square)](LICENSE)
+
+- **展示站**：https://sylvanxiao.github.io/openNovel/ —— 产品介绍与快速入口（静态展示，非在线服务）
+- **一键体验**：点上方 Codespaces 徽章，在浏览器里启动完整前后端（需自备模型 API Key，见下方说明）
+
 ## 项目简介
 
 OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专业创作团队的协作模式，帮助用户从零开始完成一部完整的小说作品。支持章节对话（AI SDK 流式）、意图识别三档策略、能力市场（技能/插件/MCP/伙伴本地挂载）、小说市场（追更/收藏/评论/阅读）、定时任务真实执行、章节版本管理、封面生成修改与发布到本平台书架。
@@ -60,6 +67,20 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 - **AI模型**：OpenAI 兼容通道（DeepSeek / GPT / tokenhub 等，可多通道故障转移）
 
 ## 快速开始
+
+### 免安装体验（GitHub Codespaces）
+
+不想在本地装 Python/Node？点 [Open in Codespaces](https://codespaces.new/SylvanXiao/openNovel?quickstart=1) 创建云端开发环境，容器会自动安装依赖。进入后：
+
+```bash
+# 1. 编辑 .env，填入你自己的模型 API Key（不会入库）
+# 2. 一键启动后端 :8003 + 前端 :3000
+bash .devcontainer/start.sh
+```
+
+端口 3000 会自动转发到浏览器。**注意**：Codespaces 环境关闭后数据不保留，请通过导出功能保存作品。这是开发体验环境，不是长期在线服务。
+
+### 本地部署
 
 ```bash
 # 1. 安装后端依赖

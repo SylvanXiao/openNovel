@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenNovel · AI 小说家</title>
+<meta name="description" content="让每个人都能成为小说家。OpenNovel 是一个自托管的开源多 Agent 小说创作平台，七位专业角色陪你从一句话写到一整本书。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top">
+    <span class="seal">OpenNovel</span>
+    <span class="brand-sub">AI 小说家</span>
+  </a>
+  <nav class="nav-links">
+    <a href="#story">创作团队</a>
+    <a href="#flow">创作流程</a>
+    <a href="#features">能力</a>
+    <a href="#start">开始</a>
+    <a class="nav-ghost" href="https://github.com/SylvanXiao/openNovel" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
+
+<section class="hero" id="top">
+  <div class="hero-paper">
+    <div class="hero-copy">
+      <p class="eyebrow">开源 · 自托管 · 多 Agent 协同创作</p>
+      <h1>让每个人<br>都能成为<span class="ink">小说家</span></h1>
+      <p class="hero-desc">从一句灵感，到一部完整的长篇。七位 AI 创作伙伴——构思、世界观、剧情、角色、主笔、校审、顾问——像一支真正的编辑部，陪你把故事写完。</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://codespaces.new/SylvanXiao/openNovel?quickstart=1" target="_blank" rel="noopener"><span class="btn-ico">▤</span> 在 Codespaces 中体验</a>
+        <a class="btn btn-outline" href="#start">本地部署</a>
+      </div>
+      <p class="hero-hint">体验需自备模型 API Key · 无需配置数据库 · 浏览器即可运行</p>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+      <div class="manuscript">
+        <div class="ms-head">
+          <span class="ms-dot"></span><span class="ms-dot"></span><span class="ms-dot"></span>
+          <span class="ms-title">第一章 · 故事的开始</span>
+        </div>
+        <div class="ms-body">
+          <div class="ms-line w90"></div><div class="ms-line w75"></div><div class="ms-line w85"></div>
+          <div class="ms-gap"></div>
+          <div class="ms-quote">"每一个故事，都始于一个未曾说出口的问题。"</div>
+          <div class="ms-gap"></div>
+          <div class="ms-line w80"></div><div class="ms-line w60"></div>
+        </div>
+        <div class="ms-agent"><span class="ms-avatar">墨</span><span><b>笔墨</b> · 主笔作家<br><small>正在润色段落 3 / 12</small></span></div>
+      </div>
+      <div class="float-badge badge-a">七人创作团队</div>
+      <div class="float-badge badge-b">七阶段工作流</div>
+    </div>
+  </div>
+</section>
+
+<section class="stats">
+  <div class="stat"><b>7</b><span>专业创作 Agent</span></div>
+  <div class="stat"><b>7</b><span>阶段引导流程</span></div>
+  <div class="stat"><b>4</b><span>导出格式</span></div>
+  <div class="stat"><b>MIT</b><span>开源协议</span></div>
+</section>
+
+<section class="section" id="story">
+  <div class="section-head">
+    <p class="kicker">壹 · 一支编辑部</p>
+    <h2>不是单 AI，是<span class="ink">一支创作团队</span></h2>
+    <p class="section-desc">每个角色各司其职，各自持有独立记忆与专业视角，在统一的工作流里接力协作。</p>
+  </div>
+  <div class="team-grid">
+    <div class="agent-card"><span class="agent-seal s1">流</span><h3>流光</h3><p class="role">创作协调者</p><p>接收指令、拆解任务、协调全队，是故事的总导演。</p></div>
+    <div class="agent-card"><span class="agent-seal s2">世</span><h3>世建</h3><p class="role">世界观架构师</p><p>搭建时代背景、规则体系与势力格局，让世界站得住。</p></div>
+    <div class="agent-card"><span class="agent-seal s3">情</span><h3>情策</h3><p class="role">剧情策划师</p><p>规划主线起伏、伏笔回收与高潮节奏，牵引读者情绪。</p></div>
+    <div class="agent-card"><span class="agent-seal s4">人</span><h3>人设</h3><p class="role">角色设计师</p><p>塑造人物性格、关系网与成长弧线，让角色活起来。</p></div>
+    <div class="agent-card"><span class="agent-seal s5">墨</span><h3>笔墨</h3><p class="role">主笔作家</p><p>把设定落成有温度的正文，负责真正的遣词造句。</p></div>
+    <div class="agent-card"><span class="agent-seal s6">校</span><h3>校审</h3><p class="role">编辑校对</p><p>逐段审核逻辑、节奏与重复，提出修订建议。</p></div>
+    <div class="agent-card"><span class="agent-seal s7">科</span><h3>科渊</h3><p class="role">科学 / 历史顾问</p><p>为硬核设定与时代细节把关，让想象经得起推敲。</p></div>
+  </div>
+</section>
+
+<section class="section section-alt" id="flow">
+  <div class="section-head">
+    <p class="kicker">贰 · 从灵感到成稿</p>
+    <h2>七步，把故事<span class="ink">写出来</span></h2>
+    <p class="section-desc">每一步都有专门的 Agent 负责，你只需确认或提出修改意见，系统自动推进。</p>
+  </div>
+  <div class="flow-track">
+    <div class="step"><span class="step-no">01</span><b>构思</b><small>灵感 → 故事雏形</small></div>
+    <div class="step"><span class="step-no">02</span><b>书名</b><small>备选书名与命名</small></div>
+    <div class="step"><span class="step-no">03</span><b>世界观</b><small>时代 · 规则 · 势力</small></div>
+    <div class="step"><span class="step-no">04</span><b>角色</b><small>人物档案与关系</small></div>
+    <div class="step"><span class="step-no">05</span><b>大纲</b><small>章节规划与伏笔</small></div>
+    <div class="step"><span class="step-no">06</span><b>写作</b><small>逐章生成正文</small></div>
+    <div class="step"><span class="step-no">07</span><b>审核</b><small>校对 · 修订 · 成稿</small></div>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="section-head">
+    <p class="kicker">叁 · 不止于写</p>
+    <h2>为长篇创作而<span class="ink">设计</span></h2>
+  </div>
+  <div class="feature-grid">
+    <div class="feature"><div class="f-ico">✒</div><h3>章节对话</h3><p>在正文内与 AI 对话，自动注入设定与前文章节，修订可一键采纳。</p></div>
+    <div class="feature"><div class="f-ico">◷</div><h3>版本管理</h3><p>章节历史、逐版对比与回滚，项目级版本视图，改动有据可查。</p></div>
+    <div class="feature"><div class="f-ico">⌘</div><h3>能力市场</h3><p>本地挂载技能 / 插件 / MCP / 伙伴，模型在对话中自动调用。</p></div>
+    <div class="feature"><div class="f-ico">◈</div><h3>连续性追踪</h3><p>伏笔回收、角色状态与真相文件，人工确认后再写回设定库。</p></div>
+    <div class="feature"><div class="f-ico">▤</div><h3>小说市场</h3><p>平台内发布、追更、收藏与评论，从创作到阅读的闭环。</p></div>
+    <div class="feature"><div class="f-ico">↓</div><h3>多格式导出</h3><p>Markdown / TXT / EPUB / PDF，一键成书，随时带走。</p></div>
+  </div>
+</section>
+
+<section class="section section-alt" id="start">
+  <div class="section-head">
+    <p class="kicker">肆 · 现在开始</p>
+    <h2>选一种方式，<span class="ink">开始你的小说</span></h2>
+  </div>
+  <div class="start-grid">
+    <div class="start-card featured">
+      <span class="tag">无需安装 · 推荐</span>
+      <h3>在浏览器中体验</h3>
+      <p>点击按钮创建云端开发环境，OpenNovel 会自动启动。填入你自己的模型 API Key 即可开始创作。</p>
+      <a class="btn btn-primary" href="https://codespaces.new/SylvanXiao/openNovel?quickstart=1" target="_blank" rel="noopener">Open in Codespaces ↗</a>
+      <ul class="fineprint">
+        <li>需要 GitHub 账号（免费额度可用）</li>
+        <li>模型 API Key 由你提供，不入库</li>
+        <li>关闭环境后数据不保留，请自行导出</li>
+      </ul>
+    </div>
+    <div class="start-card">
+      <span class="tag">本地 · 完全掌控</span>
+      <h3>自托管部署</h3>
+      <p>数据留在你的机器，密钥由你保管。支持一键脚本或 Docker Compose。</p>
+      <pre><code>git clone https://github.com/SylvanXiao/openNovel.git
+cd openNovel
+start.bat          # Windows
+# 或 ./deploy.sh   # Docker</code></pre>
+      <a class="btn btn-outline" href="https://github.com/SylvanXiao/openNovel#readme" target="_blank" rel="noopener">查看部署文档 ↗</a>
+    </div>
+  </div>
+</section>
+
+<section class="links-section">
+  <a href="https://github.com/SylvanXiao/openNovel" target="_blank" rel="noopener"><b>源码</b><span>GitHub Repository</span></a>
+  <a href="https://github.com/SylvanXiao/openNovel/blob/main/README.md" target="_blank" rel="noopener"><b>文档</b><span>README & Guides</span></a>
+  <a href="https://github.com/SylvanXiao/openNovel/issues" target="_blank" rel="noopener"><b>反馈</b><span>Issues & Ideas</span></a>
+  <a href="https://github.com/SylvanXiao/openNovel/blob/main/LICENSE" target="_blank" rel="noopener"><b>协议</b><span>MIT License</span></a>
+</section>
+
+<footer>
+  <p>OpenNovel · 让每个人都能成为小说家</p>
+  <p class="muted">开源项目 · 自托管 · 数据由你掌控 · © 2026 SylvanXiao</p>
+</footer>
+
+</body>
+</html>

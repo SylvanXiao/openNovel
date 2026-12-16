@@ -348,6 +348,15 @@ python scripts/backup.py --keep 20       # 调整保留份数
 
 建议通过 Windows 任务计划 / cron 每周执行一次。恢复时将备份 zip 内的 `data/`、`projects/` 解压回项目根目录即可。
 
+**恢复演练**（不碰真实数据，在临时沙箱完成备份→破坏→恢复→逐字节校验）：
+
+```bash
+python scripts/drill_restore.py                    # 一键演练，退出码 0 表示通过
+python scripts/drill_restore.py --keep-sandbox D:\drill  # 保留沙箱供人工检查
+```
+
+也可手动 dry-run 后再决定：`python scripts/restore.py <zip>`（默认不改文件），确认无误后加 `--apply`。
+
 补充：后端启动时自带每日 03:00 定时备份（`src/api/main.py`，输出到 `~/.opennovel/backups`，保留 10 份，
 `BACKUP_ENABLED=0` 关闭 / `BACKUP_HOUR` / `BACKUP_KEEP` 可调）。若后端不长期运行，可双击
 `scripts/setup_backup_task.bat` 注册 Windows 计划任务（每日 03:30）作为兜底。
@@ -448,6 +457,8 @@ docker compose down               # 停止并移除容器（数据卷保留）
 - `config/agent-config.json` 与 `.env` 均已加入 `.gitignore`，不入库；请勿把真实密钥提交到仓库
 - 曾误入库的 `config/agent-config.json` 已从 git 历史移除（filter-repo 重写 + force push）；如你 Fork/克隆过旧历史，建议轮换对应模型 Key
 - 首个注册账号自动成为管理员（空库引导，无需邀请码）；之后默认邀请制，请及时生成邀请码或按需切换 `REGISTRATION_MODE`
+- **接口限流**：全局默认 120/min（`OPENNOVEL_RATE_LIMIT_ENABLED=1` 开启）；登录/注册/令牌刷新用独立桶，默认 10/min/IP（`OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE`），防爆破。公网部署完整基线见 [SECURITY.md](SECURITY.md)
+- **对外提供在线服务**：代码不内置用户协议/隐私政策/内容标识；这些是运营方义务。如需以自己名义公开推广，请先按 [docs/LEGAL_TEMPLATES.md](docs/LEGAL_TEMPLATES.md) 交由法律顾问定稿并完成所需备案/登记
 
 ## 开源协议
 

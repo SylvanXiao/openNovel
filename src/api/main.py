@@ -223,10 +223,18 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
         from src.core import distributed_rate_limit
         decision = None
         if distributed_rate_limit.enabled():
+            # 登录/注册/令牌刷新属于认证前的高风险端点：用独立命名空间 + 更严额度，
+            # 防止爆破密码占用全局 120/min 的宽松额度。此时 AuthMiddleware 尚未注入
+            # request.state.user，identity_from_request 会按真实 IP 计数。
+            auth_sensitive = path in (
+                "/auth/login", "/auth/register", "/auth/refresh"
+            )
             try:
                 decision = distributed_rate_limit.check(
                     distributed_rate_limit.identity_from_request(request),
-                    limit=distributed_rate_limit.limit_per_minute(),
+                    limit=(distributed_rate_limit.auth_limit_per_minute()
+                           if auth_sensitive else distributed_rate_limit.limit_per_minute()),
+                    namespace="auth" if auth_sensitive else "global",
                 )
             except Exception:
                 # 限流存储故障时放行并告警，避免整站不可用；监控看 rate_limit_enabled 与错误日志

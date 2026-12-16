@@ -49,14 +49,31 @@ def limit_per_minute() -> int:
         return 120
 
 
+def auth_limit_per_minute() -> int:
+    """登录/注册/令牌刷新专用额度，默认 10/min，远低于全局 120/min。
+
+    防暴力破解：全局额度按「已认证用户」或匿名 IP 共享，登录接口在认证之前，
+    若沿用全局额度，攻击者可用 120 次/分钟反复试密码。这里用独立命名空间 +
+    更严额度，且强制按 IP 计数（登录时还没有用户身份）。
+    """
+    try:
+        return max(1, int((os.getenv("OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE") or "10").strip()))
+    except ValueError:
+        return 10
+
+
 def check(identity: str, *, limit: int, window_seconds: int = 60,
-          now: int | None = None) -> Dict[str, Any]:
-    """消费一次额度；返回 allowed、remaining、retry_after。"""
+          now: int | None = None, namespace: str = "global") -> Dict[str, Any]:
+    """消费一次额度；返回 allowed、remaining、retry_after。
+
+    namespace 用于隔离不同用途的计数桶：全局接口用 ``global``，
+    登录/注册用 ``auth``，避免一类请求挤占另一类的额度。
+    """
     if not _schema_ready:
         init_db()
     now = int(now if now is not None else time.time())
     window_start = now - (now % max(1, window_seconds))
-    key = f"{identity}:{window_seconds}"
+    key = f"ns:{namespace}:{identity}:{window_seconds}"
     updated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     cur = db.execute_returning(
         "INSERT INTO rate_limit_buckets (bucket_key, window_start, count, updated_at) "

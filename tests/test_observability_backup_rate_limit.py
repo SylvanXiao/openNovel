@@ -25,8 +25,16 @@ def test_request_middleware_returns_429_with_headers(monkeypatch):
 
     monkeypatch.setenv("OPENNOVEL_RATE_LIMIT_ENABLED", "1")
     monkeypatch.setenv("OPENNOVEL_RATE_LIMIT_PER_MINUTE", "2")
+    monkeypatch.setenv("OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE", "2")
     monkeypatch.delenv("OPENNOVEL_TRUST_PROXY", raising=False)
     monkeypatch.setattr(distributed_rate_limit, "_schema_ready", False)
+    # 每个用例绑定固定且唯一的 identity：同一用例内三次请求共用，
+    # 不同用例之间隔离，避免 testclient IP 桶计数泄漏
+    _fixed_identity = f"pytest-ip:{time.time_ns()}"
+    monkeypatch.setattr(
+        distributed_rate_limit, "identity_from_request",
+        lambda req: _fixed_identity,
+    )
 
     client = TestClient(app)
     first = client.post("/auth/login", json={"username": "nobody", "password": "bad"})
@@ -132,3 +140,55 @@ def test_restore_rejects_path_traversal(tmp_path):
         _safe_extract(str(evil), str(target))
     assert not (tmp_path / "escape.txt").exists()
     assert not (target / "escape.txt").exists()
+
+
+def test_restore_drill_end_to_end():
+    from scripts.drill_restore import main as drill
+
+    assert drill([]) == 0
+
+
+def test_auth_rate_limit_default_is_ten(monkeypatch):
+    monkeypatch.delenv("OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE", raising=False)
+    assert distributed_rate_limit.auth_limit_per_minute() == 10
+    monkeypatch.setenv("OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE", "3")
+    assert distributed_rate_limit.auth_limit_per_minute() == 3
+    monkeypatch.setenv("OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE", "bad")
+    assert distributed_rate_limit.auth_limit_per_minute() == 10
+
+
+def test_auth_and_global_buckets_are_isolated(monkeypatch):
+    monkeypatch.setattr(distributed_rate_limit, "_schema_ready", False)
+    key = f"iso-{time.time_ns()}"
+    # 同一 identity：global 桶与 auth 桶互不影响
+    for _ in range(3):
+        assert distributed_rate_limit.check(key, limit=3, namespace="auth")["allowed"] is True
+    assert distributed_rate_limit.check(key, limit=3, namespace="auth")["allowed"] is False
+    assert distributed_rate_limit.check(key, limit=3, namespace="global")["allowed"] is True
+
+
+def test_login_uses_auth_bucket_stricter_than_global(monkeypatch):
+    from fastapi.testclient import TestClient
+    from src.api.main import app
+
+    monkeypatch.setenv("OPENNOVEL_RATE_LIMIT_ENABLED", "1")
+    monkeypatch.setenv("OPENNOVEL_RATE_LIMIT_PER_MINUTE", "100")
+    monkeypatch.setenv("OPENNOVEL_AUTH_RATE_LIMIT_PER_MINUTE", "2")
+    monkeypatch.delenv("OPENNOVEL_TRUST_PROXY", raising=False)
+    monkeypatch.setattr(distributed_rate_limit, "_schema_ready", False)
+    _fixed_identity = f"pytest-ip:{time.time_ns()}"
+    monkeypatch.setattr(
+        distributed_rate_limit, "identity_from_request",
+        lambda req: _fixed_identity,
+    )
+
+    client = TestClient(app)
+    # 登录两次成功后第三次被独立桶拦截（与全局 100 无关）
+    codes = [
+        client.post("/auth/login", json={"username": "nobody", "password": "bad"}).status_code
+        for _ in range(3)
+    ]
+    assert codes[0] != 429 and codes[1] != 429
+    assert codes[2] == 429
+    resp = client.post("/auth/login", json={"username": "nobody", "password": "bad"})
+    assert resp.headers["X-RateLimit-Limit"] == "2"

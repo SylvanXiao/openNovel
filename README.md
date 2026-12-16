@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-A63A2E?style=flat-square)](LICENSE)
 
 - **展示站**：https://sylvanxiao.github.io/openNovel/ —— 产品介绍与快速入口（静态展示，非在线服务）
-- **一键体验**：点上方 Codespaces 徽章，在浏览器里启动完整前后端（需自备模型 API Key，见下方说明）
+- **一键体验**：点上方 Codespaces 徽章，在浏览器里启动完整前后端。登录后点「一键体验示例」即可载入内容完整的示例小说《长夜将明》，**无需任何模型 Key**；想让 AI 继续创作时再配置自己的 Key（见下方说明）
 
 ## 项目简介
 
@@ -73,14 +73,19 @@ OpenNovel 是一个基于多AI模型协同的小说创作Agent，通过模拟专
 不想在本地装 Python/Node？点 [Open in Codespaces](https://codespaces.new/SylvanXiao/openNovel?quickstart=1) 创建云端开发环境，容器会自动安装依赖。进入后：
 
 ```bash
-# 1. 编辑 .env，填入你自己的模型 API Key（不会入库）
-# 2. 一键启动后端 :8003 + 前端 :3000
+# 1. 一键启动后端 :8003 + 前端 :3000
 bash .devcontainer/start.sh
 ```
+
+打开前端、注册首个账号后，在项目页点 **「一键体验示例」**，立刻载入含 3 章正文、世界观、角色档案与伏笔追踪的示例小说《长夜将明》——**这一步不需要任何模型 Key**，可以先完整逛一遍产品。
+
+当你想让 AI 真正动笔续写时，再编辑 `.env` 填入你自己的模型 API Key（不会入库），或到前端「模型设置」页接入免费的 WorkBuddy 通道（无需 Key）。
 
 端口 3000 会自动转发到浏览器。**注意**：Codespaces 环境关闭后数据不保留，请通过导出功能保存作品。这是开发体验环境，不是长期在线服务。
 
 ### 本地部署
+
+> 💡 想先看效果？启动后登录，在项目页点「一键体验示例」即可载入完整示例小说，**无需先配 Key**。配置模型只是为了让 AI 继续创作。
 
 ```bash
 # 1. 安装后端依赖

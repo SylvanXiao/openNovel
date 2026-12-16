@@ -130,7 +130,7 @@ async def _is_public_path(path: str, method: str = "GET") -> bool:
 _PROJECT_PATH_RE = re.compile(r"^/(?:api/)?projects/([A-Za-z0-9_-]{1,64})(?:/|$)")
 
 # /projects 下的静态子路径，不是 project_id：不参与归属校验，否则会被误判 403
-_RESERVED_PROJECT_SEGMENTS = {"import", "recycle"}
+_RESERVED_PROJECT_SEGMENTS = {"import", "recycle", "demo"}
 
 
 def _project_id_from_path(path: str) -> str | None:

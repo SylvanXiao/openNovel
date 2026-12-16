@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Loader2, Plus, BookOpen, FileText, Globe, ArrowRight, LogOut, Feather, PenLine, Upload } from 'lucide-react';
+import { Loader2, Plus, BookOpen, FileText, Globe, ArrowRight, LogOut, Feather, PenLine, Upload, Sparkles } from 'lucide-react';
 import { PlatformSidebar } from '@/components/layout/PlatformSidebar';
 import { api, Project } from '@/lib/api';
 
@@ -113,6 +113,8 @@ export default function ProjectsPage() {
   // 导入项目
   const [importBusy, setImportBusy] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
+  // 一键体验示例项目（零门槛，无需模型 Key）
+  const [demoBusy, setDemoBusy] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -162,6 +164,22 @@ export default function ProjectsPage() {
     localStorage.removeItem('user');
     api.setToken(null);
     router.push('/login');
+  };
+
+  const handleLoadDemo = async () => {
+    setDemoBusy(true);
+    try {
+      const result = await api.loadDemoProject();
+      if (result.project?.project_id) {
+        localStorage.setItem('opennovel-selected-project', result.project.project_id);
+      }
+      await loadProjects();
+      router.push('/workspace');
+    } catch (e) {
+      alert((e as Error).message || '载入示例项目失败');
+    } finally {
+      setDemoBusy(false);
+    }
   };
 
   const getProjectStats = (project: Project) => {
@@ -214,14 +232,26 @@ export default function ProjectsPage() {
             </p>
           </div>
           {tab !== 'recycle' && (
-            <Link
-              href="/new-project"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm hover:opacity-90 transition-opacity"
-              style={{ backgroundColor: 'var(--primary)' }}
-            >
-              <Plus size={18} />
-              新建项目
-            </Link>
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={handleLoadDemo}
+                disabled={demoBusy}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border font-medium hover:bg-[var(--muted)] transition-colors disabled:opacity-60"
+                style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+                title="无需配置模型 Key，立即载入一个内容完整的示例小说"
+              >
+                {demoBusy ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
+                {demoBusy ? '载入中…' : '一键体验示例'}
+              </button>
+              <Link
+                href="/new-project"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm hover:opacity-90 transition-opacity"
+                style={{ backgroundColor: 'var(--primary)' }}
+              >
+                <Plus size={18} />
+                新建项目
+              </Link>
+            </div>
           )}
         </div>
 
@@ -360,15 +390,29 @@ export default function ProjectsPage() {
           <div className="empty-state py-20">
             <BookOpen size={52} className="mb-4" style={{ color: 'var(--muted-foreground)' }} />
             <h2 className="text-xl font-semibold mb-2" style={{ fontFamily: 'var(--font-serif)' }}>开始您的创作之旅</h2>
-            <p className="mb-6 text-sm">创建一个新项目，让 AI 团队协助您完成小说创作</p>
-            <Link
-              href="/new-project"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm"
-              style={{ backgroundColor: 'var(--primary)' }}
-            >
-              <Plus size={20} />
-              创建第一个项目
-            </Link>
+            <p className="mb-6 text-sm">先载入示例项目逛一圈，或创建一个新项目让 AI 团队协助创作</p>
+            <div className="flex items-center justify-center gap-3 flex-wrap">
+              <button
+                onClick={handleLoadDemo}
+                disabled={demoBusy}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg border font-medium hover:bg-[var(--muted)] transition-colors disabled:opacity-60"
+                style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+              >
+                {demoBusy ? <Loader2 size={20} className="animate-spin" /> : <Sparkles size={20} />}
+                {demoBusy ? '载入中…' : '一键体验示例（无需配置）'}
+              </button>
+              <Link
+                href="/new-project"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-[var(--primary-foreground)] font-medium shadow-sm"
+                style={{ backgroundColor: 'var(--primary)' }}
+              >
+                <Plus size={20} />
+                创建第一个项目
+              </Link>
+            </div>
+            <p className="mt-4 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              示例《长夜将明》含 3 章正文、世界观、角色档案与伏笔追踪，无需模型 Key 即可查看
+            </p>
           </div>
         ) : (
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">

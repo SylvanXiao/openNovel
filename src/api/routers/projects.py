@@ -818,6 +818,98 @@ async def import_project_zip(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+_DEMO_SEED_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+    "seed", "demo",
+)
+_DEMO_MARKER = "is_demo"  # 写入 project.json 的标记，用于防重复
+
+
+@router.post("/projects/demo/load")
+async def load_demo_project(user: dict = Depends(require_auth)):
+    """一键载入示例项目《长夜将明》。
+
+    零门槛体验入口：直接使用内置种子数据创建一个内容完整的示例项目，
+    无需任何模型 API Key。重复调用时复用当前用户已有的示例项目，不重复创建。
+    """
+    seed_dir = _DEMO_SEED_DIR
+    if not os.path.isdir(seed_dir):
+        raise HTTPException(status_code=500, detail="示例项目种子数据缺失（seed/demo）")
+
+    # 防重复：当前用户已有示例项目则直接返回，不重复创建
+    allowed = set(get_user_projects(user["id"]))
+    for pid in allowed:
+        meta_path = os.path.join(project_manager.projects_root, pid, "project.json")
+        try:
+            if os.path.exists(meta_path):
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                if meta.get(_DEMO_MARKER):
+                    existing = next(
+                        (p for p in project_manager.list_projects()
+                         if p.get("project_id") == pid),
+                        meta,
+                    )
+                    return {
+                        "success": True,
+                        "project": existing,
+                        "reused": True,
+                        "message": "示例项目已存在，已为你打开",
+                    }
+        except Exception:
+            continue
+
+    try:
+        # 读取种子元数据
+        with open(os.path.join(seed_dir, "project.json"), "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        meta[_DEMO_MARKER] = True
+        meta["name"] = meta.get("name") or "示例项目·长夜将明"
+
+        # 复用既有导入逻辑建项目（强制新 id + 字段白名单 + 枚举校验）
+        result = project_manager.import_project(meta)
+        project_dir = os.path.join(project_manager.projects_root, result.project_id)
+
+        # import_project 按 ProjectInfo 白名单过滤字段，is_demo 会被丢弃；
+        # 显式写回磁盘，作为后续防重复判断的依据。
+        meta_path = os.path.join(project_dir, "project.json")
+        with open(meta_path, "r", encoding="utf-8") as f:
+            saved_meta = json.load(f)
+        saved_meta[_DEMO_MARKER] = True
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(saved_meta, f, ensure_ascii=False, indent=2)
+
+        # 复制种子目录下全部文本文件（保留相对目录结构）
+        copied = []
+        for root, _dirs, files in os.walk(seed_dir):
+            for filename in files:
+                if filename == "project.json":
+                    continue
+                src_path = os.path.join(root, filename)
+                rel = os.path.relpath(src_path, seed_dir)
+                dst_path = os.path.join(project_dir, rel)
+                os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+                with open(src_path, "r", encoding="utf-8") as src, \
+                        open(dst_path, "w", encoding="utf-8") as dst:
+                    dst.write(src.read())
+                copied.append(rel)
+
+        # 关联到当前用户（多用户隔离）
+        add_project_to_user(user["id"], result.project_id)
+        return {
+            "success": True,
+            "project": result.to_dict(),
+            "reused": False,
+            "files": len(copied),
+            "message": f"示例项目《{result.name}》已载入（{len(copied)} 个文件）",
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.getLogger(__name__).exception("载入示例项目失败")
+        raise HTTPException(status_code=500, detail=f"载入示例项目失败：{e}")
+
+
 @router.post("/projects/{project_id}/restore")
 async def restore_project(project_id: str, user: dict = Depends(require_auth)):
     """从回收站恢复项目"""

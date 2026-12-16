@@ -377,6 +377,17 @@ class ApiClient {
     });
   }
 
+  // 零门槛体验：一键载入内置示例项目《长夜将明》，无需模型 Key
+  async loadDemoProject(): Promise<{
+    success: boolean;
+    project: Project;
+    reused?: boolean;
+    files?: number;
+    message?: string;
+  }> {
+    return this.request('/projects/demo/load', { method: 'POST' });
+  }
+
   // v1.63：ZIP 整包导入（章节 / 设定库 / 角色 / 成书等目录结构 + project.json）
   async importProjectZip(file: File, name?: string, idea?: string): Promise<{
     success: boolean;
